@@ -650,6 +650,8 @@ declare namespace lightcode {
       env(name: string): string;
       /** The path of the running lightcode (what a new terminal runs to open a session). */
       executable(): string;
+      /** `path` with its links resolved when it exists, as given otherwise. */
+      realpath(path: string): string;
       /** A folder's entries, by name, with their size and when they changed; [] when it cannot be read. */
       list(dir: string): { name: string; file: boolean; size: number; mtimeMs: number }[];
       /** A file's size and when it changed; null when there is none. */

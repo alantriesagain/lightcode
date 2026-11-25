@@ -6,6 +6,7 @@ import { closeSync, openSync, readdirSync, readFileSync, statSync } from "node:f
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readAt, readWindow } from "@lightstart/workspace/window.ts";
+import { realPath } from "@lightstart/lib/fs.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { answer, answerText, json, listText, num, objectText, str, strs } from "./values.ts";
@@ -27,6 +28,8 @@ export const answerFs = (_rt: JsRuntime, name: string, a: unknown[]): HostAnswer
       return answer(process.env[str(a[0])] ?? "");
     case "fs.executable":
       return answer(process.execPath);
+    case "fs.realpath":
+      return answer(realPath(str(a[0])));
     case "fs.list": {
       const dir = str(a[0]);
       const out: string[] = [];
@@ -87,6 +90,7 @@ export const answerFs = (_rt: JsRuntime, name: string, a: unknown[]): HostAnswer
 export const NAMESPACE_FS = new PreludePart("fs", `        home: () => call("fs.home"),
         env: (name) => call("fs.env", String(name)),
         executable: () => call("fs.executable"),
+        realpath: (path) => call("fs.realpath", String(path)),
         list: (dir) => call("fs.list", String(dir)),
         stat: (path) => call("fs.stat", String(path)),
         read: (path, start, length) => call("fs.read", String(path), Number(start ?? 0), Number(length ?? 0)),

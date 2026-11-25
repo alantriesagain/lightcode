@@ -2,7 +2,7 @@
 // lives), the state file a client reads, the control API behind its token, pairing between two
 // daemons over the loopback, and the stop that removes the file.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,7 +103,7 @@ const main = async (): Promise<void> => {
   const sharedA = await a.share(srcA, "", "live", null, null);
   ok("a shares its clone of it", typeof sharedA !== "string");
   const level = await client.request("POST", "/api/peer/sync", { peerId: b.identity.id });
-  ok("a sync answers with the peer's repositories", level.ok && level.text.includes('"local":"' + srcA + '"'));
+  ok("a sync answers with the peer's repositories", level.ok && level.text.includes('"local":"' + realpathSync(srcA) + '"'));
   ok("level: nothing to fetch, nothing ahead", level.text.includes('"ahead":0') && level.text.includes('"behind":0') && level.text.includes('"branch":"main"') && level.text.includes('"remote":"mac"'));
   eq("the remote named after the peer points at its copy", spawnSync("git", ["-C", srcA, "remote", "get-url", "mac"], { encoding: "utf8" }).stdout.trim(), "http://127.0.0.1:" + String(b.port) + "/" + (typeof sharedSrc === "string" ? "" : sharedSrc.key));
   spawnSync("sh", ["-c", "echo y > '" + src + "/b.txt' && git -C '" + src + "' add . && git -C '" + src + "' -c user.email=t@t -c user.name=t commit -qm 'second, on b'"], { encoding: "utf8" });
@@ -118,8 +118,8 @@ const main = async (): Promise<void> => {
   const mirrored = await spawnCapped("env", ["GIT_TERMINAL_PROMPT=0", "git", "-C", src, "-c", "credential.helper=", "-c", "http.extraHeader=Authorization: Bearer " + aToken, "push", "-q", "http://127.0.0.1:" + String(b.port) + "/h/src-mirror", "main"], po);
   eq("src is pushed into it", mirrored.err, "");
   const withMirror = await client.request("POST", "/api/peer/sync", { peerId: b.identity.id });
-  ok("the mirror is listed beside the live copy, hosted, with no local path", withMirror.ok && withMirror.text.includes('"key":"h/src-mirror"') && withMirror.text.includes('"name":"src-mirror","repoId":"' + a.registry.repoByPath(srcA)!.repoId + '","mode":"hosted","local":""'));
-  ok("while the live copy is the one compared", withMirror.text.includes('"local":"' + srcA + '"') && withMirror.text.includes('"behind":1'));
+  ok("the mirror is listed beside the live copy, hosted, with no local path", withMirror.ok && withMirror.text.includes('"key":"h/src-mirror"') && withMirror.text.includes('"name":"src-mirror","repoId":"' + a.registry.repoByPath(realpathSync(srcA))!.repoId + '","mode":"hosted","local":""'));
+  ok("while the live copy is the one compared", withMirror.text.includes('"local":"' + realpathSync(srcA) + '"') && withMirror.text.includes('"behind":1'));
   // A repository b has and a lacks is listed as such, and /api/clone brings it here, shared live.
   const other = join(root, "other");
   mkdirSync(other);
@@ -129,9 +129,9 @@ const main = async (): Promise<void> => {
   ok("a repository this machine lacks has no local path", notHere.ok && notHere.text.includes('"name":"other"') && notHere.text.includes('"local":""'));
   ok("a sync limited to one key keeps the others' last state", notHere.text.includes('"name":"src"') && notHere.text.includes('"behind":1'));
   const cloned = await client.request("POST", "/api/clone", { peerId: b.identity.id, key: typeof sharedOther === "string" ? "" : sharedOther.key, path: join(root, "other-a") });
-  ok("clone answers with the share", cloned.ok && cloned.text.includes('"path":"' + join(root, "other-a") + '"'));
-  ok("the clone is here, shared live, its origin named after the peer", existsSync(join(root, "other-a", "c.txt")) && a.registry.repoByPath(join(root, "other-a")) !== null && spawnSync("git", ["-C", join(root, "other-a"), "remote"], { encoding: "utf8" }).stdout.trim() === "mac");
-  ok("and the sync now sees it here, level", (await client.request("POST", "/api/peer/sync", { peerId: b.identity.id })).text.includes('"local":"' + join(root, "other-a") + '"'));
+  ok("clone answers with the share", cloned.ok && cloned.text.includes('"path":"' + realpathSync(join(root, "other-a")) + '"'));
+  ok("the clone is here, shared live, its origin named after the peer", existsSync(join(root, "other-a", "c.txt")) && a.registry.repoByPath(realpathSync(join(root, "other-a"))) !== null && spawnSync("git", ["-C", join(root, "other-a"), "remote"], { encoding: "utf8" }).stdout.trim() === "mac");
+  ok("and the sync now sees it here, level", (await client.request("POST", "/api/peer/sync", { peerId: b.identity.id })).text.includes('"local":"' + realpathSync(join(root, "other-a")) + '"'));
   eqn("cloning onto a folder with files is 400", (await client.request("POST", "/api/clone", { peerId: b.identity.id, key: typeof sharedOther === "string" ? "" : sharedOther.key, path: srcA })).status, 400);
   const shareNothing = await client.request("POST", "/api/share", { path: join(root, "nowhere") });
   eqn("sharing a missing folder is 400", shareNothing.status, 400);

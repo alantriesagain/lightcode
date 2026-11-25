@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { hostname, networkInterfaces } from "node:os";
 import { basename, join } from "node:path";
-import { writeAtomic } from "@lightstart/lib/fs.ts";
+import { realPath, writeAtomic } from "@lightstart/lib/fs.ts";
 import { errorMessage, listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { ProcessRun, SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { GitServer, bearerOf, isPrivateAddress, json, plain, remoteAddressOf, RequestUrl, urlHost } from "./git-http.ts";
@@ -384,7 +384,9 @@ export class Daemon {
   async rootCommitOf(path: string): Promise<string> {
     const o = new SpawnOptions();
     o.timeoutMs = 20000;
-    const run: ProcessRun = await spawnCapped(this.git, ["-C", path, "rev-list", "--max-parents=0", "HEAD"], o);
+    let run: ProcessRun = await spawnCapped(this.git, ["-C", path, "rev-list", "--max-parents=0", "HEAD"], o);
+    // A bare repository made empty still has its default branch's HEAD unborn after a push of another name: its refs hold the commits.
+    if (!run.ok) run = await spawnCapped(this.git, ["-C", path, "rev-list", "--max-parents=0", "--all"], o);
     if (!run.ok) return "";
     const lines = run.text.split("\n").filter((l: string) => l.trim().length > 0);
     return lines.length > 0 ? lines[lines.length - 1].trim() : "";
@@ -408,6 +410,8 @@ export class Daemon {
   /** Share the repository at `path`: the record, or why not. A hosted one must be bare; a live one must not. */
   async share(path: string, name: string, mode: string, branches: string[] | null, allow: string[] | null): Promise<SharedRepo | string> {
     if (!existsSync(path) || !statSync(path).isDirectory()) return "not a folder: " + path;
+    // The path as git itself names it (the checkout's root, a child's process.cwd), so a share reached through a link compares with it.
+    path = realPath(path);
     const bare = await this.isBare(path);
     const repoId = await this.rootCommitOf(path);
     if (repoId.length === 0 && !(mode === "hosted" && bare)) return "not a git repository with a commit: " + path;

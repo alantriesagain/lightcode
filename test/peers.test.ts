@@ -9,7 +9,7 @@
 // lacks shows as "not here" and /peers clone brings it; /peers forget removes the peer and its token
 // stops working.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
@@ -105,7 +105,7 @@ const main = async (): Promise<void> => {
   app.host.kernel.commands.run("/peers share");
   await until(() => rows().some((r) => r.includes("◆ repo") && r.includes("live")));
   ok("/peers share: the repository is listed as shared, live, marked as this folder's", rows().some((r) => r.includes("◆ repo") && r.includes("live")) && !has("share this folder"));
-  eq("the daemon shares it at its root", a.registry.repos[0].path, repo);
+  eq("the daemon shares it at its root", a.registry.repos[0].path, realpathSync(repo));
 
   // The other machine pairs in with the code this one shows.
   app.host.kernel.commands.run("/peers pair");
@@ -153,7 +153,7 @@ const main = async (): Promise<void> => {
   ok("/peers share <path>: another repository of this machine is shared too", rows().some((r) => r.includes("• other") && r.includes("live")) && a.registry.repos.length === 2);
   app.host.kernel.commands.run("/peers share " + repoB);
   await until(() => message().includes("already shared"));
-  ok("a second checkout of this folder's repository is refused with the reason", message().includes("already shared from " + repo));
+  ok("a second checkout of this folder's repository is refused with the reason", message().includes("already shared from " + realpathSync(repo)));
 
   // A repository the other machine has and this one lacks: listed under it as not here, cloned beside this folder.
   const repoD = join(root, "theirs-only");
@@ -168,7 +168,7 @@ const main = async (): Promise<void> => {
   ok("it is listed under the peer as not here", rows().some((r) => r.includes("• theirs-only") && r.includes("not here")));
   app.host.kernel.commands.run("/peers clone mac theirs-only " + join(root, "cloned"));
   await until(() => message().startsWith("cloned theirs-only"), 600);
-  ok("/peers clone brings it, shared here", message().includes("to " + join(root, "cloned") + ", shared here as well") && existsSync(join(root, "cloned", "d.txt")) && a.registry.repoByPath(join(root, "cloned")) !== null);
+  ok("/peers clone brings it, shared here", message().includes("to " + join(root, "cloned") + ", shared here as well") && existsSync(join(root, "cloned", "d.txt")) && a.registry.repoByPath(realpathSync(join(root, "cloned"))) !== null);
   await until(() => rows().some((r) => r.includes("• theirs-only") && r.includes("level")));
   ok("and its row now says level", rows().some((r) => r.includes("• theirs-only") && r.includes("level")));
 

@@ -10,7 +10,7 @@
 // as opencode 1.2 did (modes and models, set_mode, a plan update) beside it. The chat and models
 // plugins work from what each offers: /plan and Shift+Tab, /effort, /model by a part of a name or
 // chosen from its list as it is typed, F5 through the config's list for the agent. Switched off, its agents are gone.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "../src/conversation/model.ts";
@@ -26,6 +26,7 @@ const kinds = (items: Item[]): string => items.map((i: Item) => (i.kind === THIN
 
 const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "lightcode-acp-"));
+  const real = realpathSync(folder);
   writeFileSync(join(folder, "a.txt"), "one\n");
   const log = join(folder, "fake.log");
   const oldLog = join(folder, "old.log");
@@ -96,8 +97,8 @@ const main = async (): Promise<void> => {
   eq("the session, its model, effort and mode, its commands", c.sessionId + " " + c.info.modelId + " " + c.info.effort + " " + c.model.permissionMode + " " + c.model.slashCommands.join(","), "fake-1 fake/small default build init,review");
   const r = last().result;
   eq("the turn's end", r === null ? "none" : r.subtype + " " + String(r.isError), "end_turn false");
-  ok("the handshake: initialize, then a session in the folder", sent().includes('"method":"initialize"') && sent().includes('"method":"session/new","params":{"cwd":"' + folder + '"'));
-  ok("then from the agent, the new one first", await until(() => sessionRows()[0] === "● Session fake-1" && sessionRows()[2] === "An earlier session" && sent().includes('"method":"session/list","params":{"cwd":"' + folder + '"}')));
+  ok("the handshake: initialize, then a session in the folder", sent().includes('"method":"initialize"') && sent().includes('"method":"session/new","params":{"cwd":"' + real + '"'));
+  ok("then from the agent, the new one first", await until(() => sessionRows()[0] === "● Session fake-1" && sessionRows()[2] === "An earlier session" && sent().includes('"method":"session/list","params":{"cwd":"' + real + '"}')));
 
   ok("two messages", await turn("two"));
   eq("as two blocks", kinds(last().body.children) + " " + last().body.children.map((i: Item) => i.text).join(" "), "text,text First. Second.");
@@ -111,8 +112,8 @@ const main = async (): Promise<void> => {
   ok("an edit", await turn("edit"));
   const edit = c.model.tool("call_edit");
   const hunks = edit === null || edit.result === null ? "" : edit.result.patch.map((h) => String(h.oldStart) + "," + String(h.newStart) + ":" + h.lines.join("|")).join(" ");
-  eq("its file, its line, its diff over the whole file (its lines' numbers)", (edit === null ? "" : edit.category + " " + edit.paths.join(",") + " " + edit.summary) + " " + hunks, "edit " + join(folder, "a.txt") + " a.txt 6,6: l6| l7| one|+two| l9| l10");
-  eq("the code column follows it", c.model.lastEdit, join(folder, "a.txt"));
+  eq("its file, its line, its diff over the whole file (its lines' numbers)", (edit === null ? "" : edit.category + " " + edit.paths.join(",") + " " + edit.summary) + " " + hunks, "edit " + join(real, "a.txt") + " a.txt 6,6: l6| l7| one|+two| l9| l10");
+  eq("the code column follows it", c.model.lastEdit, join(real, "a.txt"));
 
   w.host.roles.chat.submit("ask");
   ok("a permission asked", await until(() => c.model.openRequests().length === 1));

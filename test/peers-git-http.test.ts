@@ -3,7 +3,7 @@
 // works, a fetch forced through the chunked gzip path works, a branch filter hides the other
 // branch, an allow list that leaves the peer out answers 404, a hosted bare repository takes a
 // push while the live one refuses it, and /repos lists what the peer may fetch with the tips.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,7 +139,7 @@ const main = async (): Promise<void> => {
   await daemon.share(repo, "live", "live", null, null);
 
   const twice = await daemon.share(clone, "", "live", null, null);
-  ok("a second checkout of the same repository is refused, not swapped in", typeof twice === "string" && twice.includes("already shared from " + repo));
+  ok("a second checkout of the same repository is refused, not swapped in", typeof twice === "string" && twice.includes("already shared from " + realpathSync(repo)));
   const pushLive = await git("-C", clone, "-c", auth, "push", "-q", url, "HEAD:refs/heads/from-mac");
   ok("a push to a live repository is refused", pushLive.code !== 0 && pushLive.err.includes("403"));
 

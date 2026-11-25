@@ -14,6 +14,7 @@
 // threshold; the file keeps the compaction, and a load starts the context from it. A prompt
 // template of the session's, `/name words`, is expanded as the user's message (the built-in
 // commands win).
+import { realPath } from "@lightstart/lib/fs.ts";
 import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
 import { existsSync } from "node:fs";
@@ -466,7 +467,7 @@ export class AcpAgent {
         return;
       }
       case "session/list": {
-        const cwd = p !== null ? str(p["cwd"]) : "";
+        const cwd = realPath(p !== null ? str(p["cwd"]) : "");
         this.server.answer(m.idText, '{"sessions":' + sessionsJson(this.storeFor(cwd).list(cwd)) + "}");
         return;
       }
@@ -491,7 +492,7 @@ export class AcpAgent {
 
   private make(p: Record<string, unknown> | null): HarnessSession {
     const s = new HarnessSession(newId(), this.defaults());
-    s.cwd = p !== null ? str(p["cwd"]) : "";
+    s.cwd = realPath(p !== null ? str(p["cwd"]) : "");
     const servers = p !== null ? p["mcpServers"] : null;
     s.mcpServersText = Array.isArray(servers) ? JSON.stringify(servers) : "[]";
     this.takeMeta(s, p);
@@ -648,6 +649,7 @@ export class AcpAgent {
 
   /** A session from its file: its messages, the model and mode it was last on, its title; a batch its process left unfinished gets its results. */
   private restore(id: string, cwd: string, p: Record<string, unknown> | null): HarnessSession | null {
+    cwd = realPath(cwd);
     const got = this.storeFor(cwd).load(id);
     if (got === null) return null;
     const s = new HarnessSession(id, this.defaults());

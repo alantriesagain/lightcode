@@ -7,7 +7,7 @@
 // built-in replaced by a store plugin of the same id, a plugin switched off by config.json, the
 // plugin's settings, a plugin's top-level lightcode.util and lightcode.theme, and a session with no
 // agent parts making no engine.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "@lightstart/lib/log.ts";
@@ -47,6 +47,8 @@ const notifyStarting = async (rig: Rig, prefix: string): Promise<string> => {
 
 class Rig {
   folder = "";
+  /** `folder` as the harness names it: its links resolved, which the session's commands and files use. */
+  real = "";
   home = "";
   out: string[] = [];
   client: FakeClient | null = null;
@@ -58,6 +60,7 @@ class Rig {
 
   constructor(fixture: string, builtins: PluginSource[] = []) {
     this.folder = mkdtempSync(join(tmpdir(), "harness-ext-"));
+    this.real = realpathSync(this.folder);
     this.home = join(this.folder, "home");
     this.paths = new HarnessPaths(this.home);
     openLog(join(this.folder, "log.txt"));
@@ -231,7 +234,7 @@ const main = async (): Promise<void> => {
     await rig.prompt(sid, "calltool");
     const turn = rig.taken();
     eq("the registered tool runs, its text the result", toolText(turn), "echo: hi");
-    const kept = readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8");
+    const kept = readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8");
     ok("its details are in the session file's outcome", kept.includes("detailsJson") && kept.includes('seen') && kept.includes("hi"));
     const before = rig.asks().length;
     await rig.prompt(sid, "/hello world");
@@ -683,7 +686,7 @@ const main = async (): Promise<void> => {
     eq("a timeout kills the child", String((await rig.uiNotification("notify"))["message"]), "to:true");
     ok("and answers well under five seconds", elapsed < 3000);
     await rig.prompt(sid, "/execpwd");
-    eq("cwd defaults to the session's folder", String((await rig.uiNotification("notify"))["message"]), "pwd:" + rig.folder);
+    eq("cwd defaults to the session's folder", String((await rig.uiNotification("notify"))["message"]), "pwd:" + rig.real);
     await rig.prompt(sid, "/exectrunc");
     eq("a long stream is cut and says so", String((await rig.uiNotification("notify"))["message"]), "tr:true");
     rig.close();
@@ -794,7 +797,7 @@ const main = async (): Promise<void> => {
     rig.taken();
     await rig.prompt(sid, "/save");
     await rig.uiNotification("notify");
-    const store = new SessionStore(rig.paths!.sessionsDir(rig.folder));
+    const store = new SessionStore(rig.paths!.sessionsDir(rig.real));
     const file = store.pathOf(sid);
     const kept = readFileSync(file, "utf8");
     ok("appendEntry writes a custom entry with its data", kept.includes('"kind":"custom"') && kept.includes('"customType":"note"') && kept.includes('"data":{"count":3,"marker":"custom-marker"}'));
@@ -829,14 +832,14 @@ const main = async (): Promise<void> => {
     const sid = rig.session({ cwd: rig.folder, mcpServers: [] });
     rig.taken();
     await rig.prompt(sid, "hello");
-    const store = new SessionStore(rig.paths!.sessionsDir(rig.folder));
+    const store = new SessionStore(rig.paths!.sessionsDir(rig.real));
     await until(() => readFileSync(store.pathOf(sid), "utf8").includes('"kind":"title"'));
     await rig.prompt(sid, "/save");
     await rig.prompt(sid, "/inspect");
     const params = await rig.uiNotification("notify");
     const got = JSON.parse(String(params["message"]).slice("inspect:".length)) as Record<string, unknown>;
-    ok("the manager names the session, its file, folder and leaf", got["id"] === sid && String(got["file"]).endsWith(sid + ".jsonl") && got["cwd"] === rig.folder && String(got["leaf"]).length > 0);
-    eq("the header is pi's session header", String((got["header"] as Record<string, unknown>)["type"]) + ":" + String((got["header"] as Record<string, unknown>)["cwd"]), "session:" + rig.folder);
+    ok("the manager names the session, its file, folder and leaf", got["id"] === sid && String(got["file"]).endsWith(sid + ".jsonl") && got["cwd"] === rig.real && String(got["leaf"]).length > 0);
+    eq("the header is pi's session header", String((got["header"] as Record<string, unknown>)["type"]) + ":" + String((got["header"] as Record<string, unknown>)["cwd"]), "session:" + rig.real);
     eq("the branch's types in order", (got["branch"] as string[]).join(","), "model_change,message,message,custom,session_info,custom");
     eq("every entry is there, the request's usage among them as a custom entry", String(got["entries"]), "6");
     const custom = got["custom"] as Record<string, unknown>;
@@ -862,7 +865,7 @@ const main = async (): Promise<void> => {
     const lines = rig.taken();
     ok("the session_info_update names it", lines.some((line) => line.includes('"sessionUpdate":"session_info_update","name":"Fresh name"')));
     eq("getSessionName reads it back", String(named["message"]), "name:Fresh name");
-    ok("the title entry is written", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8").includes('"kind":"title"') && rig.agent !== null && rig.agent.titleOf(sid) === "Fresh name");
+    ok("the title entry is written", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8").includes('"kind":"title"') && rig.agent !== null && rig.agent.titleOf(sid) === "Fresh name");
     rig.close();
   }
 
@@ -939,7 +942,7 @@ const main = async (): Promise<void> => {
     await prompted;
     const asks = rig.asks();
     ok("the custom message is what the model reads", asks[asks.length - 1].messages.some((m) => m.role === "user" && m.text() === "custom words"));
-    ok("it is written with its type and details", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8").includes('"customType":"note"') && readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8").includes('"details":{"a":1}'));
+    ok("it is written with its type and details", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8").includes('"customType":"note"') && readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8").includes('"details":{"a":1}'));
     rig.close();
   }
   {
@@ -955,7 +958,7 @@ const main = async (): Promise<void> => {
     await until(() => rig.asks().length >= 2);
     const asks = rig.asks();
     ok("a steered custom message is the next request's user turn", asks[1].messages.some((m) => m.role === "user" && m.text() === "injected words"));
-    ok("it is kept with its custom type", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8").includes('"customType":"inject"'));
+    ok("it is kept with its custom type", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8").includes('"customType":"inject"'));
     eq("both replies stream", text(rig.taken()), "First answer.Injected answer.");
     rig.close();
   }
@@ -976,7 +979,7 @@ const main = async (): Promise<void> => {
     const asks = rig.asks();
     const texts = asks[1].messages.map((m) => m.text());
     ok("the next turn carries the custom message before its prompt", texts.includes("next words") && texts.indexOf("next words") < texts.indexOf("after"));
-    ok("it is kept with its custom type", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8").includes('"customType":"later"'));
+    ok("it is kept with its custom type", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8").includes('"customType":"later"'));
     rig.close();
   }
 
@@ -1018,7 +1021,7 @@ const main = async (): Promise<void> => {
     await rig.prompt(sid, "/hello");
     eq("the first code answers first", await notifyStarting(rig, "hello:"), "hello:v1");
     rig.extension(code("hello:v2"));
-    await rig.agent!.extensions.forSession(rig.folder, false).syncNow();
+    await rig.agent!.extensions.forSession(rig.real, false).syncNow();
     const updated = rig.taken();
     ok("the commands are announced again after the reload", updated.some((line) => line.includes("available_commands_update")));
     await rig.prompt(sid, "/hello");
@@ -1049,7 +1052,7 @@ const main = async (): Promise<void> => {
     await rig.prompt(sid, "/b");
     eq("the second plugin counts from 1", await notifyStarting(rig, "b:"), "b:1");
     rig.extensionFile("a.js", counter("a"));
-    await rig.agent!.extensions.forSession(rig.folder, false).syncNow();
+    await rig.agent!.extensions.forSession(rig.real, false).syncNow();
     await rig.prompt(sid, "/a");
     eq("the reloaded file starts its state again", await notifyStarting(rig, "a:"), "a:1");
     await rig.prompt(sid, "/b");
@@ -1066,7 +1069,7 @@ const main = async (): Promise<void> => {
     const made = rig.taken();
     ok("the command is there first", made.some((line) => line.includes('"name":"gone"')));
     rmSync(join(rig.home, "plugins", "ext.js"));
-    const group = rig.agent!.extensions.forSession(rig.folder, false);
+    const group = rig.agent!.extensions.forSession(rig.real, false);
     await group.syncNow();
     ok("the file's entry is gone", !group.entries.some((entry) => entry.id === "ext"));
     const updated = rig.taken().filter((line) => line.includes("available_commands_update"));
@@ -1092,7 +1095,7 @@ const main = async (): Promise<void> => {
     rig.taken();
     ok("the busy loop switches the plugin off", readFileSync(logFile, "utf8").includes("switched off"));
     rig.extension('lightcode.plugin({ id: "ext", agent(agent) { agent.registerCommand("fixed", { handler: (a, ctx) => { ctx.ui.notify("fixed:ok"); } }); } });');
-    await rig.agent!.extensions.forSession(rig.folder, false).syncNow();
+    await rig.agent!.extensions.forSession(rig.real, false).syncNow();
     await rig.prompt(sid, "/fixed");
     eq("the fixed code runs after the change", await notifyStarting(rig, "fixed:"), "fixed:ok");
     rig.close();
@@ -1321,7 +1324,7 @@ const main = async (): Promise<void> => {
     ok("a handler's summary is used without asking the model", text(rig.taken()).includes("Compacted"));
     eq("session_compact carries the handler's summary", notes.filter((m) => m.startsWith("compact:")).join(","), "compact:Plugin summary: keep:true");
     ok("the summary is the context's", rig.agent!.contextOf(sid).includes("Plugin summary: keep"));
-    ok("the file keeps the compaction entry", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8").includes('"kind":"compaction"') && readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.folder)).pathOf(sid), "utf8").includes("Plugin summary: keep"));
+    ok("the file keeps the compaction entry", readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8").includes('"kind":"compaction"') && readFileSync(new SessionStore(rig.paths!.sessionsDir(rig.real)).pathOf(sid), "utf8").includes("Plugin summary: keep"));
     eq("no summarizer request was made", String(rig.client!.requests.filter((r) => r.system.length > 0 && r.system[0].startsWith("You summarize")).length), "0");
     rig.close();
   }

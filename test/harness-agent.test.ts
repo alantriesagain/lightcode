@@ -12,7 +12,7 @@
 // folder's skill shows in the Skills tab and a Skill call is a run of it, AskUser over lightcode's
 // MCP server puts its question in the request panel and takes the answer back,
 // /compact summarizes the conversation and the status bar shows the context after.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Item, TEXT, THINKING, TOOL, Turn } from "../src/conversation/model.ts";
@@ -29,6 +29,7 @@ const kinds = (items: Item[]): string => items.map((i: Item) => (i.kind === THIN
 
 const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "lightcode-harness-"));
+  const real = realpathSync(folder);
   const home = mkdtempSync(join(tmpdir(), "lightcode-harness-home-"));
   writeFileSync(join(folder, "a.txt"), "one\n");
   mkdirSync(join(folder, ".claude", "skills", "greet"), { recursive: true });
@@ -121,16 +122,16 @@ const main = async (): Promise<void> => {
   ok("a turn with an edit", await turn("edit it"));
   const edit = last().body.children.find((i: Item) => i.kind === TOOL) ?? null;
   const hunks = edit === null || edit.result === null ? "" : edit.result.patch.map((h) => String(h.oldStart) + "," + String(h.newStart) + ":" + h.lines.join("|")).join(" ");
-  eq("its file, its line, its diff with the file's line numbers", (edit === null ? "" : edit.category + " " + edit.paths.join(",") + " " + edit.summary) + " " + hunks, "edit " + join(folder, "a.txt") + " a.txt 1,1: one|+two");
-  eq("the code column follows it", c.model.lastEdit, join(folder, "a.txt"));
+  eq("its file, its line, its diff with the file's line numbers", (edit === null ? "" : edit.category + " " + edit.paths.join(",") + " " + edit.summary) + " " + hunks, "edit " + join(real, "a.txt") + " a.txt 1,1: one|+two");
+  eq("the code column follows it", c.model.lastEdit, join(real, "a.txt"));
   eq("the file changed", readFileSync(join(folder, "a.txt"), "utf8"), "one\ntwo\n");
 
   // The skills: the folder's in the Skills tab from the skills command, a Skill call a run of it.
   ok("the folder's skill in the Skills tab, from the skills command", await until(() => c.model.skillsKnown && c.model.skills.some((k) => k.name === "greet")));
-  eq("with its description, its source and its file", c.model.skills.filter((k) => k.name === "greet").map((k) => k.description + " | " + k.source + " | " + k.path).join(""), "Greet the user | project | " + join(folder, ".claude", "skills", "greet", "SKILL.md"));
+  eq("with its description, its source and its file", c.model.skills.filter((k) => k.name === "greet").map((k) => k.description + " | " + k.source + " | " + k.path).join(""), "Greet the user | project | " + join(real, ".claude", "skills", "greet", "SKILL.md"));
   ok("a turn loading it", await turn("greet me"));
   const loaded = last().body.children.find((i: Item) => i.kind === TOOL) ?? null;
-  eq("the call: a skill, the skill's text as its result", loaded === null || loaded.result === null ? "" : loaded.category + " " + loaded.summary + " | " + loaded.result.text, "skill greet | The skill greet, from " + join(folder, ".claude", "skills", "greet") + ":\n\nSay hello warmly.");
+  eq("the call: a skill, the skill's text as its result", loaded === null || loaded.result === null ? "" : loaded.category + " " + loaded.summary + " | " + loaded.result.text, "skill greet | The skill greet, from " + join(real, ".claude", "skills", "greet") + ":\n\nSay hello warmly.");
   eq("a run of it in the Skills tab", skillRuns(c.model).map((r) => r.name + " " + r.state).join(","), "greet done");
 
   // lightcode's own tools over its MCP server: AskUser's question in the request panel, the answer back to the model.
@@ -204,7 +205,7 @@ const main = async (): Promise<void> => {
   const open = w.host.kernel.actions.find("sessions.resume");
   if (open !== null) open.onRun(new KeyEvent("enter", "", false, false, false), 1);
   ok("opened again: the same session, its turns shown from the file (session/load)", await until(() => c.sessionId === firstSession && c.model.turns.length >= 5 && chat().some((l) => l.includes("Hello, world.")) && sent().includes('"method":"session/load"')));
-  const files = (): string[] => readdirSync(join(home, "harness", "sessions", folder.replace(/[^A-Za-z0-9]/g, "-"))).sort();
+  const files = (): string[] => readdirSync(join(home, "harness", "sessions", real.replace(/[^A-Za-z0-9]/g, "-"))).sort();
   eq("one file: the first session's (the one left with /new was never written)", String(files().length), "1");
   w.host.roles.chat.submit("/title Hello world session");
   ok("/title names it, the tab following", await until(() => sessionRows().some((l) => l.includes("Hello world session"))));

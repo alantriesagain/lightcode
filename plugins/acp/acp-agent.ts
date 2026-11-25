@@ -958,13 +958,15 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
 
   /** Start the process and initialize it, then `then`; "" or why it could not start. */
   const spawn = (folder: string, then: () => void): string => {
-    cwd = folder;
+    // The folder as the agent's own commands name it (a child's process.cwd, pwd, git): its links resolved, so the sessions and skills it reports compare with it.
+    const where = api.fs.realpath(folder);
+    cwd = where;
     // Sessions made and left by processes before this one go (not the one this process loads again).
     sweep(api, entries, fresh);
     // Its lines and its end are heard while it is the process (one killed is replaced at once).
     const seq = ++processes;
     const command = resolved(api, entry.command);
-    const p = api.process.spawn(command, { cwd: folder }, {
+    const p = api.process.spawn(command, { cwd: where }, {
       lines: (ls) => {
         if (seq === processes) lines(ls);
       },
@@ -1252,8 +1254,10 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       flush();
     },
     sessions(folder) {
-      if (folder !== listedFolder || Date.now() - listedAt > LISTING_MS) readSessions(folder);
-      return folder === listedFolder ? listed : [];
+      // The folder as the agent's own commands name it, as `spawn` sets `cwd`.
+      const where = api.fs.realpath(folder);
+      if (where !== listedFolder || Date.now() - listedAt > LISTING_MS) readSessions(where);
+      return where === listedFolder ? listed : [];
     },
     loadSubagent(callId) {
       // A Task run keeps its own transcript under the session it started in; read it back under
