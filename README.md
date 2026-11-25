@@ -1,6 +1,6 @@
 # lightcode
 
-lightcode, a native app on [`light`](https://github.com/alantriesagain/light) compiled by scriptc
+lightcode, a native app on [`light`](https://github.com/alantriesagain/lightstart) compiled by scriptc
 into a static binary with **no JavaScript engine** (no Node, Bun or Deno at
 runtime). The repository root is the app, in a pnpm workspace that links light: `light` is the
 checkout beside this one (`../light` on `main`, consumed as `@lightstart/light`), and light's
