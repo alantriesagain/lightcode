@@ -209,7 +209,10 @@ const main = async (): Promise<void> => {
 
   app.shell.handleKey(key("char", "c"));
   lines = screen();
-  const sideRows = lines.map((l) => l.slice(app.shell.xOf("side"), app.shell.xOf("side") + app.shell.widthOf("side")));
+  const sideCells = lines.map((l) => l.slice(app.shell.xOf("side"), app.shell.xOf("side") + app.shell.widthOf("side")));
+  // The column's own rows, down to its bottom edge: the status table under it names the open file.
+  const edge = sideCells.findIndex((r, i) => i > 1 && r.startsWith("▆"));
+  const sideRows = edge > 0 ? sideCells.slice(0, edge) : sideCells;
   ok("changed only: README.md hidden, the changed files shown", !has(sideRows, "README.md") && has(sideRows, "notes.md U") && has(sideRows, "app.js M"));
   app.shell.handleKey(key("char", "c"));
 
@@ -235,7 +238,8 @@ const main = async (): Promise<void> => {
   ok("the highlighted session's details show in the code column, with the ways to open it", has(lines, "Session · Helper rename · Esc back") && has(lines, "when    just now") && has(lines, "Enter  open it here") && has(lines, "no terminal to open it in") && app.host.roles.code.inAgent());
   app.shell.handleKey(key("down", ""));
   lines = screen();
-  ok("↓ shows the next one's: its folder and its first prompt", has(lines, "Session · Rename the helper") && has(lines, "folder  " + repo) && has(lines, "First prompt") && has(lines, "Please look at the failing build on CI"));
+  // The folder's row wraps a long path onto the rows under it (macOS's temp folders are long): its start is on the row.
+  ok("↓ shows the next one's: its folder and its first prompt", has(lines, "Session · Rename the helper") && has(lines, "folder  " + repo.slice(0, 16)) && has(lines, "First prompt") && has(lines, "Please look at the failing build on CI"));
   app.shell.handleKey(key("up", ""));
   app.shell.handleKey(key("enter", ""));
   lines = screen();
