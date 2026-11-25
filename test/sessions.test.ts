@@ -8,7 +8,7 @@
 // the subagent its Agent call ran, from the subagent's meta file, and says when another Claude runs
 // it: a live process in Claude Code's records (sessions/<pid>.json) that lightcode did not start.
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOTICE, TOOL } from "../src/conversation/model.ts";
@@ -227,31 +227,35 @@ const loaded = call !== null && c.loadSubagent(call);
 ok("its subagent's steps read into the call, from the meta file naming it (a broken one skipped)", loaded && call !== null && call.children.length === 2);
 ok("an item no subagent ran for: nothing read", !c.loadSubagent(c.model.turns[0].body));
 
-const sessions = join(base, "sessions");
-mkdirSync(sessions);
-const startOf = (pid: number): string => {
-  const fd = openSync("/proc/" + String(pid) + "/stat", "r");
-  const stat = readAt(fd, 0, 1024).toString("utf8");
-  closeSync(fd);
-  return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-};
-const record = (pid: number, procStart: string): void => writeFileSync(join(sessions, String(pid) + ".json"), JSON.stringify({ pid, sessionId: subId, cwd: home, procStart, status: "busy" }));
-const warned = (): string => {
-  c.resume(subId, "");
-  return c.model.turns.flatMap((t) => t.after.children.concat(t.body.children)).filter((i) => i.kind === NOTICE).map((i) => i.text).join("|");
-};
-record(1, startOf(1));
-eq("a live Claude that lightcode did not start: named by its pid", warned(), "Another Claude (pid 1) is running this session.");
-record(1, String(Number(startOf(1)) + 1));
-eq("a record whose pid now belongs to a later process: no warning", warned(), "");
-rmSync(join(sessions, "1.json"));
-record(99999999, "1");
-eq("a record whose process ended: no warning", warned(), "");
-const own = spawn("sleep", ["30"]);
-const ownPid = own.pid ?? 0;
-record(ownPid, startOf(ownPid));
-eq("lightcode's own Claude, still stopping: no warning", warned(), "");
-own.kill();
+// Another Claude running the session is told by its process's start time in /proc, which Linux has
+// and macOS does not (Claude Code keeps no session records there either), so this part is Linux's.
+if (existsSync("/proc/self/stat")) {
+  const sessions = join(base, "sessions");
+  mkdirSync(sessions);
+  const startOf = (pid: number): string => {
+    const fd = openSync("/proc/" + String(pid) + "/stat", "r");
+    const stat = readAt(fd, 0, 1024).toString("utf8");
+    closeSync(fd);
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+  };
+  const record = (pid: number, procStart: string): void => writeFileSync(join(sessions, String(pid) + ".json"), JSON.stringify({ pid, sessionId: subId, cwd: home, procStart, status: "busy" }));
+  const warned = (): string => {
+    c.resume(subId, "");
+    return c.model.turns.flatMap((t) => t.after.children.concat(t.body.children)).filter((i) => i.kind === NOTICE).map((i) => i.text).join("|");
+  };
+  record(1, startOf(1));
+  eq("a live Claude that lightcode did not start: named by its pid", warned(), "Another Claude (pid 1) is running this session.");
+  record(1, String(Number(startOf(1)) + 1));
+  eq("a record whose pid now belongs to a later process: no warning", warned(), "");
+  rmSync(join(sessions, "1.json"));
+  record(99999999, "1");
+  eq("a record whose process ended: no warning", warned(), "");
+  const own = spawn("sleep", ["30"]);
+  const ownPid = own.pid ?? 0;
+  record(ownPid, startOf(ownPid));
+  eq("lightcode's own Claude, still stopping: no warning", warned(), "");
+  own.kill();
+}
 
 closeLightcode(w);
 rmSync(base, { recursive: true, force: true });

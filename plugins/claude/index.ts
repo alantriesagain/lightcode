@@ -232,7 +232,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
   };
   const projectDir = (f: string): string => projectsRoot() + "/" + f.replace(/[^A-Za-z0-9]/g, "-");
   const fileOf = (sid: string): string => (safeId(sid) ? projectDir(folder || api.state.active().folder) + "/" + sid + ".jsonl" : "");
-  /** The pid of a live Claude running `sid` that lightcode did not start, from the records Claude Code keeps beside its projects folder (sessions/<pid>.json); 0 when none. */
+  /** The pid of a live Claude running `sid` that lightcode did not start, from the records Claude Code keeps beside its projects folder (sessions/<pid>.json) and its process in /proc; 0 when none, and always 0 without /proc (macOS). */
   const runningElsewhere = (sid: string): number => {
     const dir = projectsRoot().replace(/\/[^/]*$/, "") + "/sessions";
     const self = api.fs.read("/proc/self/stat", 0, 1024);
@@ -603,7 +603,8 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
 
   const start = (o: lightcode.AgentStart): string => {
     if (proc !== null) return "";
-    folder = o.cwd;
+    // The folder as Claude's own process names it (its project folder under ~/.claude/projects): its links resolved.
+    folder = api.fs.realpath(o.cwd);
     reader.folder = folder;
     const command = [executableOf(o.executable), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose"];
     if (o.model.length > 0) command.push("--model", o.model);

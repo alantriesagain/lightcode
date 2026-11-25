@@ -5,7 +5,7 @@
 // they say: the prompt taken up, the reply, a call with its command and result, the turn's end, the
 // model and context. A request's reply reaches the plugin; the screen names the agent; /new stops
 // its process; choosing Claude Code again, or an agent no plugin brought, says so.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Answer, Reply } from "../src/conversation/requests.ts";
@@ -129,7 +129,9 @@ const main = async (): Promise<void> => {
   ok("/new stops its process", !c.started);
 
   eq("Claude Code again", w.host.session.useAgent("claude") + c.agent.id(), "claude");
-  eq("an agent no plugin brought: said", w.host.session.useAgent("nope"), "no agent named nope (there are opencode, dsh, harness, claude, pi, echo)");
+  // pi's plugin brings its agent only where the pi program is on PATH, as it decides.
+  const pi = (process.env["PATH"] ?? "").split(":").some((dir) => dir.length > 0 && existsSync(join(dir, "pi")));
+  eq("an agent no plugin brought: said", w.host.session.useAgent("nope"), "no agent named nope (there are opencode, dsh, harness, claude, " + (pi ? "pi, " : "") + "echo)");
 
   closeLightcode(w);
   rmSync(folder, { recursive: true, force: true });
