@@ -617,6 +617,13 @@ declare namespace lightcode {
       moveColumn(id: string, index: number): boolean;
       /** Ring the terminal's bell (BEL), which terminals turn into a sound, a flash or an urgent hint. */
       bell(): void;
+      /**
+       * A notification written through the terminal (an OSC sequence), so it reaches the user's own
+       * terminal locally and over SSH. `protocol` is "osc777", "osc9", "osc99", or anything else for
+       * no write; controls in `title` and `body` become spaces, each is cut to 200 characters, and in
+       * osc777 a ";" becomes ",".
+       */
+      notify(title: string, body: string, protocol: string): void;
       /** Draw a segment any plugin added (null when none has the name). */
       drawSegment(name: string, ctx: SegmentContext): Run[] | null;
       /** Press a segment any plugin added; false when it has no press. */

@@ -104,6 +104,37 @@ const main = async (): Promise<void> => {
   eq("notify false: the bell rings, no command runs", (await quiet(app)) + " " + app.rings.join(""), " " + "\x07");
   closeLightcode(app.w);
 
+  // The terminal notification: OSC bytes written through the clipboard's write, per protocol.
+  app = await make({ alerts: { bell: false, via: "terminal", terminalProtocol: "osc777", notifyCommand: [recorder] } });
+  open(app, "req-1", "question", "AskUserQuestion", "Pick one");
+  eq("via terminal with osc777 writes its sequence and runs no command", await until(() => app.rings.length > 0, 3000) ? app.rings.join("") + " " + (await quiet(app)) : "", "\x1b]777;notify;lightcode: question;Pick one\x07 ");
+  closeLightcode(app.w);
+
+  app = await make({ alerts: { bell: false, via: "terminal", terminalProtocol: "osc9", notifyCommand: [recorder] } });
+  open(app, "req-1", "question", "AskUserQuestion", "Pick one");
+  eq("via terminal with osc9 writes its sequence", await until(() => app.rings.length > 0, 3000) ? app.rings.join("") : "", "\x1b]9;lightcode: question: Pick one\x07");
+  closeLightcode(app.w);
+
+  app = await make({ alerts: { bell: false, via: "terminal", terminalProtocol: "osc99", notifyCommand: [recorder] } });
+  open(app, "req-1", "question", "AskUserQuestion", "Pick one");
+  eq("via terminal with osc99 writes both its sequences", await until(() => app.rings.length > 0, 3000) ? app.rings.join("") : "", "\x1b]99;i=1:d=0;lightcode: question\x1b\\\x1b]99;i=1:d=1:p=body;Pick one\x1b\\");
+  closeLightcode(app.w);
+
+  app = await make({ alerts: { bell: false, via: "command", terminalProtocol: "osc9", notifyCommand: [recorder] } });
+  open(app, "req-1", "question", "AskUserQuestion", "Pick one");
+  eq("via command writes nothing to the terminal and runs notifyCommand", (await capture(app)) + " " + String(app.rings.length), "lightcode: question\nPick one\n 0");
+  closeLightcode(app.w);
+
+  app = await make({ alerts: { bell: false, via: "both", terminalProtocol: "osc9", notifyCommand: [recorder] } });
+  open(app, "req-1", "question", "AskUserQuestion", "Pick one");
+  eq("via both writes the terminal's sequence and runs notifyCommand", (await capture(app)) + " " + app.rings.join(""), "lightcode: question\nPick one\n \x1b]9;lightcode: question: Pick one\x07");
+  closeLightcode(app.w);
+
+  app = await make({ alerts: { bell: false, via: "terminal", terminalProtocol: "osc777", on: ["que;stion"] } });
+  open(app, "req-1", "que;stion", "AskUserQuestion", "Pick; one\x1b\x07\u009c");
+  eq("a title and summary with ; ESC BEL and U+009C come out sanitized", await until(() => app.rings.length > 0, 3000) ? app.rings.join("") : "", "\x1b]777;notify;lightcode: que,stion;Pick, one   \x07");
+  closeLightcode(app.w);
+
   app = await make({ alerts: false });
   open(app, "req-1", "permission", "Bash", "Bash ls: allow it?");
   eq("the plugin switched off alerts nothing", (await quiet(app)) + " " + String(app.rings.length), " 0");

@@ -33,6 +33,22 @@ interface Suggested {
 
 const TOKENIZERS = ["javascript", "typescript", "css", "html", "markdown"];
 
+/** `text` with C0 controls, DEL and C1 controls as spaces, cut to 200 characters. */
+const clean = (text: string): string => {
+  const stripped = text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+  return Array.from(stripped).slice(0, 200).join("");
+};
+
+/** The bytes a terminal notification writes for `title`, `body` under `protocol` ("" for none). */
+const notification = (title: string, body: string, protocol: string): string => {
+  const t = clean(title);
+  const b = clean(body);
+  if (protocol === "osc777") return "\x1b]777;notify;" + t.replace(/;/g, ",") + ";" + b.replace(/;/g, ",") + "\x07";
+  if (protocol === "osc9") return "\x1b]9;" + t + ": " + b + "\x07";
+  if (protocol === "osc99") return "\x1b]99;i=1:d=0;" + t + "\x1b\\" + "\x1b]99;i=1:d=1:p=body;" + b + "\x1b\\";
+  return "";
+};
+
 type Tokenize = (text: string, state: HlState, peek: Peek) => Token[];
 
 const tokenizerFor = (name: string): Tokenize | null => {
@@ -239,6 +255,16 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       if (write !== null) write("\x07");
       return answer(null);
     }
+    case "ui.notify": {
+      // A notification written through the terminal (an OSC sequence), so it reaches the user's own
+      // terminal locally and over SSH; an unknown protocol writes nothing.
+      const write = rt.host.screen.clipboard.onWrite;
+      if (write !== null) {
+        const bytes = notification(str(a[0]), str(a[1]), str(a[2]));
+        if (bytes.length > 0) write(bytes);
+      }
+      return answer(null);
+    }
     case "ui.notice":
       // A notice in the chat, as /help answers: idle, after the last turn.
       h.conversation.model.notice(str(a[0]), "info", str(a[1]), "");
@@ -321,6 +347,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
         notice: (text, detail) => call("ui.notice", String(text), String(detail ?? "")),
         moveColumn: (column, index) => call("ui.moveColumn", id, String(column), Number(index)),
         bell: () => call("ui.bell"),
+        notify: (title, body, protocol) => call("ui.notify", String(title), String(body), String(protocol)),
         drawSegment: (name, ctx) => call("ui.drawSegment", String(name), ctx),
         pressSegment: (name) => call("ui.pressSegment", String(name)),
 `);
