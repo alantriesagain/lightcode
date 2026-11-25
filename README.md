@@ -308,6 +308,47 @@ is a short guide to using it; PLUGINS.md's "The agent part" has the API.
 
 The package is `src/harness` (its README has the files).
 
+## Over SSH
+
+lightcode is a terminal program, so it runs on a machine you reach over SSH with nothing installed
+on the machine you type on but an SSH client and a terminal. Install lightcode on the host
+(`pnpm light install` there), with Claude Code installed and logged in on the host as well, then:
+
+```
+ssh -t host 'cd ~/Projects/foo && ~/.local/bin/lightcode'
+```
+
+`-t` gives the session a terminal. A command given to `ssh` runs in a shell that reads no login
+files, so `~/.local/bin` is usually not on its PATH: name the binary by its path, or put
+`~/.local/bin` on PATH in a file such a shell reads (`~/.zshenv` for zsh, the top of `~/.bashrc`
+for bash). The screen, the keys, the mouse, pasting and the window's size all travel over the
+connection.
+
+Everything else happens on the host, where lightcode runs:
+
+- Copying goes to your terminal by OSC 52, so it reaches the machine you type on when your terminal
+  takes OSC 52 (kitty, WezTerm, foot, Ghostty, Alacritty, iTerm2). VTE's terminals (Guake, GNOME
+  Terminal) do not, and a copy made there over SSH is lost.
+- Opening a link or a file (`xdg-open`) and a path attached with `@` are the host's.
+- The bell rings in your terminal, and so does a notification when a request waits: over SSH the
+  alerts plugin writes it as an OSC sequence your terminal shows (OSC 99 for kitty, OSC 9 for
+  iTerm2, OSC 777 for foot, Ghostty, WezTerm and the rest) instead of running `notify-send` on the
+  host. Its `via` and `terminalProtocol` settings choose otherwise (PLUGINS.md, the `alerts` row).
+  Inside `tmux` or `zellij` the sequence may stop at the multiplexer.
+- A dropped connection ends lightcode and the turn it was running, as closing the terminal does.
+  Run it inside `tmux` or `zellij` on the host, or connect with `mosh`, to keep it across drops;
+  `/resume` takes a session up again after one.
+
+To make a key open lightcode and nothing else, give it a command in the host's
+`~/.ssh/authorized_keys`, so `ssh host` (with that key) starts lightcode in that folder:
+
+```
+command="cd ~/Projects/foo && exec ~/.local/bin/lightcode",restrict,pty ssh-ed25519 AAAA... you@laptop
+```
+
+`restrict` turns off forwarding and the rest of what the key could do, and `pty` gives it back its
+terminal. The folder's trust question is asked on the first launch there, as it is locally.
+
 ## Peers: the machines on your network
 
 lightcode shares a machine's repositories with the machines paired with it over the LAN, in place and read-only, and the other side fetches. Each machine runs one daemon (`lightcode --peers-daemon`, started by the app when the bridge is in use or asked for) that serves git's smart HTTP protocol out of the shared checkouts, announces itself over mDNS (avahi on Linux, dns-sd on macOS) and keeps a registry under `~/.lightcode/peers/`: its keypair, the peers it paired with and their tokens, what it shares. Nothing is written into a repository, and a working tree is never touched: a fetch writes refs.
