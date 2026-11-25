@@ -36,6 +36,9 @@ const main = async (): Promise<void> => {
 
   w.host.kernel.stop();
   w.js.stopWatching();
+  // As the app's quit does: the harness's watch on the folder's .lightcode/ keeps the process alive
+  // on macOS otherwise (Linux drops it when the folder is removed).
+  w.host.harness.stopWatching();
   w.host.workspace.close();
   rmSync(folder, { recursive: true, force: true });
   done();
