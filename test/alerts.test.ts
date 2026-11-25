@@ -38,7 +38,7 @@ const main = async (): Promise<void> => {
     const dir = join(folder, name);
     mkdirSync(dir);
     const path = join(dir, "notify-send");
-    writeFileSync(path, "#!/bin/sh\n{ printf 'args\\n'; printf '%s\\n' \"$@\"; printf 'parent\\n'; tr '\\0' '\\n' < /proc/$PPID/cmdline; } >> \"$LIGHTCODE_ALERTS_LOG\"\n");
+    writeFileSync(path, "#!/bin/sh\n{ printf 'args\\n'; printf '%s\\n' \"$@\"; printf 'parent\\n'; ps -o args= -p $PPID; } >> \"$LIGHTCODE_ALERTS_LOG\"\n");
     chmodSync(path, 0o755);
     return path;
   };
@@ -174,25 +174,25 @@ const main = async (): Promise<void> => {
   ok("a question under an earlier turn's card alerts too", await until(() => app.rings.length === 3, 3000));
   closeLightcode(app.w);
 
-  // notify-send's own expire time and the coreutils timeout around the line, from its parent's argv.
+  // notify-send's own expire time and the coreutils timeout around the line, from its parent's command line (ps, on Linux and macOS alike).
   app = await make({ alerts: { notifyCommand: [notifier("default-expire")] } });
   open(app, "req-1", "permission", "Bash", "Bash ls: allow it?");
   const defaultLine = await capture(app);
   eq("the default expire is -t 600000", defaultLine.split("parent\n")[0], "args\n-t\n600000\nlightcode: permission\nBash ls: allow it?\n");
-  ok("the default expire line runs under timeout 605", defaultLine.includes("parent\ntimeout\n605\n") && defaultLine.includes("\n-t\n600000\nlightcode: permission\n"));
+  ok("the default expire line runs under timeout 605", defaultLine.includes("parent\ntimeout 605 ") && defaultLine.includes(" -t 600000 lightcode: permission "));
   closeLightcode(app.w);
 
   app = await make({ alerts: { notifyCommand: [notifier("configured-expire")], expireSeconds: 30 } });
   open(app, "req-1", "permission", "Bash", "Bash ls: allow it?");
   const configuredLine = await capture(app);
   eq("a configured expireSeconds is -t 30000", configuredLine.split("parent\n")[0], "args\n-t\n30000\nlightcode: permission\nBash ls: allow it?\n");
-  ok("a configured expireSeconds bounds timeout at 35", configuredLine.includes("parent\ntimeout\n35\n") && configuredLine.includes("\n-t\n30000\n"));
+  ok("a configured expireSeconds bounds timeout at 35", configuredLine.includes("parent\ntimeout 35 ") && configuredLine.includes(" -t 30000 "));
   closeLightcode(app.w);
 
   app = await make({ alerts: { notifyCommand: [notifier("bad-expire")], expireSeconds: "soon" } });
   open(app, "req-1", "permission", "Bash", "Bash ls: allow it?");
   const badLine = await capture(app);
-  ok("an invalid expireSeconds falls back to the default", badLine.includes("parent\ntimeout\n605\n") && badLine.includes("\n-t\n600000\n"));
+  ok("an invalid expireSeconds falls back to the default", badLine.includes("parent\ntimeout 605 ") && badLine.includes(" -t 600000 "));
   closeLightcode(app.w);
 
   app = await make({ alerts: { notifyCommand: [recorder] } });

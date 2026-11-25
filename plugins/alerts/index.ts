@@ -5,7 +5,8 @@
 //   { "bell": true, "notify": true, "on": ["permission", "question"], "notifyCommand": ["notify-send"], "onClick": "guake --show", "expireSeconds": 600, "via": "auto", "terminalProtocol": "auto" }
 // where `on` names the request categories that alert ("permission", "question", "plan"),
 // `notifyCommand` is the program to run (the name and then its arguments) with the title and the
-// summary as its last two arguments, `onClick` is a shell line to run when the notification is
+// summary as its last two arguments (notify-send by default; osascript's `display notification`
+// on macOS, which has no notify-send), `onClick` is a shell line to run when the notification is
 // clicked ("" or absent for none; notify-send waits for the click and says `open`), for example
 // "guake --show" to bring the terminal up, and `expireSeconds` is how long the notification stays
 // on screen (600 by default; a non-number or a value <= 0 falls back to the default). notify-send
@@ -36,6 +37,12 @@ interface AlertsSection {
 const quote = (text: string): string => "'" + text.replace(/'/g, "'\\''") + "'";
 
 /** `value` as the list of strings it holds, else `fallback` (a non-empty list). */
+/** macOS's notification by AppleScript: the title and the summary are its last two arguments, as notify-send's. */
+const OSASCRIPT = ["osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run"];
+
+/** Whether `program` is a file in one of PATH's folders. */
+const onPath = (api: lightcode.Api, program: string): boolean => api.fs.env("PATH").split(":").some((dir) => dir.length > 0 && api.fs.stat(dir + "/" + program) !== null);
+
 const stringsOf = (value: unknown, fallback: string[]): string[] => {
   if (!Array.isArray(value)) return fallback;
   const out: string[] = [];
@@ -52,7 +59,9 @@ lightcode.plugin({
     const bell = section.bell !== false;
     const notify = section.notify !== false;
     const categories = stringsOf(section.on, ["permission", "question"]);
-    const command = stringsOf(section.notifyCommand, ["notify-send"]);
+    // notify-send where it is installed; on macOS, which has none, its own notifications by osascript.
+    const fallback = !onPath(api, "notify-send") && api.fs.stat("/usr/bin/osascript") !== null ? OSASCRIPT : ["notify-send"];
+    const command = stringsOf(section.notifyCommand, fallback);
     const onClick = typeof section.onClick === "string" ? section.onClick : "";
     const configured = section.expireSeconds;
     const expireSeconds = typeof configured === "number" && Number.isFinite(configured) && configured > 0 ? configured : 600;
@@ -84,7 +93,7 @@ lightcode.plugin({
       const title = "lightcode: " + request.category;
       if (terminal) api.ui.notify(title, summary, protocol);
       if (!desktop) return;
-      const action = onClick.length > 0 ? " -A open=Open" : "";
+      const action = onClick.length > 0 && program !== "osascript" ? " -A open=Open" : "";
       const line = command.map(quote).join(" ") + action + expire + " " + quote(title) + " " + quote(summary);
       // A missing notify-send fails quietly: the bell already carried the alert. With onClick,
       // notify-send waits for the click: its `open` runs that line and shows the request. Coreutils'
