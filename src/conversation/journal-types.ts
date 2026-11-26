@@ -1,0 +1,133 @@
+// What lightcode records about a session, agent-neutral (ASSISTANT.md, Records): the session's
+// meta (a whole record, written over as it changes) and its events (a timeline, appended). The
+// conversation's journal makes them (journal.ts) and hands them to a sink; the app's records store
+// (src/services/records.ts) keeps them under ~/.lightcode/records/sessions/<agent>-<id>/, as
+// meta.json and events.jsonl. An event line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`.
+//
+// The kinds and their fields (every field always present, "" / 0 / [] when unknown):
+//   turn.start      from ("user" | "assistant" | "queue" | "task" | another sender), text (the
+//                   prompt's first 500 characters)
+//   turn.end        ms, costUsd, tokensIn, tokensOut, cacheRead, cacheWrite, thinking (this turn's
+//                   own, not the session's running totals), outcome ("ok" | "error" |
+//                   "interrupted" | "limit"), reason (the agent's words for a turn that did not end
+//                   ok), calls (tool calls the turn made)
+//   request.open    id, kind (the request's category: "permission" | "question" | "plan" | ...),
+//                   name, summary
+//   request.answer  id, kind, waitedMs, by ("user" | "assistant" | "agent" for one the agent
+//                   withdrew or answered itself), outcome ("answered" | "cancelled")
+//   files           paths (folder-relative, the files the turn changed)
+//   commit          sha, subject (one event per commit HEAD gained during the turn)
+//   todos           items ([{text, status}]: the agent's todo list as it last wrote it)
+//   subagent.start  id (the call), agentType, description, background (boolean)
+//   subagent.end    id, status ("done" | "failed" | "stopped"), summary
+//   limit           resetsAt (epoch seconds, 0 unknown), text
+//   note            tag ("decision" | "finding" | "outcome" | "blocker" | "remember" | "user"),
+//                   text, by ("agent" | "user"); a field of an event never takes the names v, at or kind
+//   summary         scope ("turn" | "session"), text
+//   message.in      from, text (a message another session or the assistant sent this one)
+//   folder.add      path, mode ("read" | "write")
+//   access.request  id, path, mode, reason
+//   access.answer   id, granted (boolean), by
+//   state           state (the meta's state as it changed; see SessionRecordMeta.state)
+
+/** The version an event line and a meta carry (`v`). */
+export const JOURNAL_VERSION = 1;
+
+export const TURN_START = "turn.start";
+export const TURN_END = "turn.end";
+export const REQUEST_OPEN = "request.open";
+export const REQUEST_ANSWER = "request.answer";
+export const FILES = "files";
+export const COMMIT = "commit";
+export const TODOS = "todos";
+export const SUBAGENT_START = "subagent.start";
+export const SUBAGENT_END = "subagent.end";
+export const LIMIT = "limit";
+export const NOTE = "note";
+export const SUMMARY = "summary";
+export const MESSAGE_IN = "message.in";
+export const FOLDER_ADD = "folder.add";
+export const ACCESS_REQUEST = "access.request";
+export const ACCESS_ANSWER = "access.answer";
+export const STATE = "state";
+
+/** A session's states: a turn runs; a request waits for the user; nothing runs; the last turn failed; a rate limit holds it; its process ended. */
+export const WORKING = "working";
+export const WAITING = "waiting";
+export const IDLE = "idle";
+export const FAILED = "failed";
+export const LIMITED = "limited";
+export const STOPPED = "stopped";
+
+/** A session's record as meta.json keeps it (toJson builds the literal written). */
+export class SessionRecordMeta {
+  /** The agent's session id, and the agent's id ("claude", or a plugin agent's). */
+  id = "";
+  agent = "";
+  /** The project's id (records' projects/<id>/) and the folder the session started in (its real path). */
+  project = "";
+  folder = "";
+  /** Every folder the session may write in, the one it started in first. */
+  folders: string[] = [];
+  title = "";
+  /** One of WORKING, WAITING, IDLE, FAILED, LIMITED, STOPPED. */
+  state = "";
+  /** The task it works on (a task id in projects/<project>/tasks.jsonl; "" for none). */
+  task = "";
+  startedMs = 0;
+  updatedMs = 0;
+  turns = 0;
+  /** Running totals across the session's turns. */
+  costUsd = 0;
+  tokensIn = 0;
+  tokensOut = 0;
+  cacheRead = 0;
+  cacheWrite = 0;
+  thinking = 0;
+  /** The last turn's outcome and reason (turn.end's). */
+  outcome = "";
+  reason = "";
+  model = "";
+  /** The process running it now (0 when none), and the lightcode it runs in (its pid). */
+  pid = 0;
+  /** Where the agent keeps the transcript ("" when it does not say). */
+  transcript = "";
+
+  toJson(): unknown {
+    const folders: unknown[] = [];
+    for (const f of this.folders) folders.push(f);
+    return {
+      v: JOURNAL_VERSION,
+      id: this.id,
+      agent: this.agent,
+      project: this.project,
+      folder: this.folder,
+      folders,
+      title: this.title,
+      state: this.state,
+      task: this.task,
+      startedMs: this.startedMs,
+      updatedMs: this.updatedMs,
+      turns: this.turns,
+      costUsd: this.costUsd,
+      tokensIn: this.tokensIn,
+      tokensOut: this.tokensOut,
+      cacheRead: this.cacheRead,
+      cacheWrite: this.cacheWrite,
+      thinking: this.thinking,
+      outcome: this.outcome,
+      reason: this.reason,
+      model: this.model,
+      pid: this.pid,
+      transcript: this.transcript,
+    };
+  }
+}
+
+/** Where a session's journal goes: the app's records store, or a test's. */
+export abstract class JournalSink {
+  /** Append event `kind` at `at` (epoch ms) with `fields`, a literal of the kind's fields (no class instances). */
+  abstract event(agent: string, session: string, kind: string, at: number, fields: unknown): void;
+  /** Write session `m.agent`/`m.id`'s meta whole. */
+  abstract meta(m: SessionRecordMeta): void;
+}
