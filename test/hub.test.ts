@@ -1,0 +1,192 @@
+// The hub over a temp store and records root: one start per store; the state file behind its token
+// (401 without it); two fake lightcodes' control endpoints registered and listed; a message sent to
+// each by session key and by pid, and to a target that is not there; a registered pid that is gone
+// dropped from the state; tasks added, moved, refused for a bad state, listed, and written one line
+// per revision; stop removing the state file.
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { HubClient } from "../src/hub/client.ts";
+import { HubOptions, startHub } from "../src/hub/daemon.ts";
+import { LiveLightcode, SendRequest, TaskChange } from "../src/hub/protocol.ts";
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(() => resolve(), ms);
+  });
+
+class FakeControl {
+  readonly port: number;
+  readonly server: ReturnType<typeof createServer>;
+
+  constructor(port: number, server: ReturnType<typeof createServer>) {
+    this.port = port;
+    this.server = server;
+  }
+
+  close(): void {
+    this.server.close();
+  }
+
+  static async start(token: string, answer: unknown): Promise<FakeControl> {
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      let body = "";
+      req.on("data", (c: Buffer) => {
+        body += c.toString("utf8");
+      });
+      req.on("end", () => {
+        if (req.headers.authorization !== "Bearer " + token) {
+          res.writeHead(401, { "content-type": "text/plain" });
+          res.end("unauthorized");
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(answer));
+      });
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve(address !== null && typeof address === "object" ? address.port : 0);
+      });
+    });
+    return new FakeControl(port, server);
+  }
+}
+
+const lightcode = (pid: number, port: number, token: string, session: string): LiveLightcode => {
+  const l = new LiveLightcode();
+  l.pid = pid;
+  l.port = port;
+  l.token = token;
+  l.folder = "/tmp/project";
+  l.project = "p1";
+  l.agent = "claude";
+  l.session = session;
+  l.state = "idle";
+  l.title = "a session";
+  l.registeredMs = Date.now();
+  return l;
+};
+
+const keys = (client: HubClient): Promise<string> =>
+  client.state().then((s) => {
+    const out: string[] = [];
+    for (const l of s.lightcodes) out.push(l.key());
+    out.sort();
+    return out.join(",");
+  });
+
+const main = async (): Promise<void> => {
+  const root = mkdtempSync(join(tmpdir(), "lightcode-hub-"));
+  const store = join(root, "store");
+  const records = join(root, "records");
+  mkdirSync(store);
+  const options = new HubOptions();
+  options.recordsRoot = records;
+
+  const hub = await startHub(store, options);
+  if (typeof hub === "string") throw new Error(hub);
+  const statePath = join(store, "hub", "hub.json");
+  ok("the state file is there", existsSync(statePath));
+  eq("written for this user alone", (statSync(statePath).mode & 0o777).toString(8), "600");
+
+  const second = await startHub(store, options);
+  ok("a second start finds the first and refuses", typeof second === "string" && second.includes("another hub"));
+  if (typeof second !== "string") second.stop();
+
+  const unauthorized = await fetch("http://127.0.0.1:" + String(hub.port) + "/api/state");
+  eq("a request without the token is refused", String(unauthorized.status), "401");
+
+  const a = await FakeControl.start("token-a", { delivered: true, queued: false, why: "" });
+  const b = await FakeControl.start("token-b", { delivered: false, queued: true, why: "" });
+  const client = new HubClient(store);
+  ok("the client probes the hub", await client.probe());
+
+  const la = lightcode(process.pid, a.port, "token-a", "one");
+  const lb = lightcode(process.ppid, b.port, "token-b", "two");
+  ok("register a", await client.register(la));
+  ok("register b", await client.register(lb));
+  eq("both live lightcodes are listed", await keys(client), "claude-one,claude-two");
+
+  const byKey = new SendRequest();
+  byKey.target = la.key();
+  byKey.text = "hello";
+  byKey.from = "assistant";
+  const answerA = await client.send(byKey);
+  ok("sent by session key: delivered", answerA.delivered && !answerA.queued);
+
+  const byPid = new SendRequest();
+  byPid.target = String(lb.pid);
+  byPid.text = "later";
+  byPid.from = "assistant";
+  const answerB = await client.send(byPid);
+  ok("sent by pid: queued behind the running turn", !answerB.delivered && answerB.queued);
+
+  const nowhere = new SendRequest();
+  nowhere.target = "claude-missing";
+  nowhere.text = "hello";
+  nowhere.from = "assistant";
+  const answerNone = await client.send(nowhere);
+  ok("an unknown target is not delivered, with a reason", !answerNone.delivered && answerNone.why.length > 0);
+
+  const again = lightcode(process.pid, a.port, "token-a", "three");
+  ok("register the same pid again", await client.register(again));
+  eq("it replaces the entry of that pid", await keys(client), "claude-three,claude-two");
+
+  const dead = lightcode(999999, a.port, "token-a", "gone");
+  ok("register a pid that is not alive", await client.register(dead));
+  ok("the state read drops it", !(await keys(client)).includes("claude-gone"));
+
+  const added = new TaskChange();
+  added.project = "p1";
+  added.title = "First task";
+  added.by = "user";
+  const task = await client.addTask(added);
+  ok("a task is added", task !== null && task.rev === 1 && task.state === "todo" && task.id.startsWith("t-"));
+  eq("its project is the one given", task !== null ? task.project : "", "p1");
+
+  const move = new TaskChange();
+  move.project = "p1";
+  move.id = task !== null ? task.id : "";
+  move.state = "doing";
+  move.by = "assistant";
+  const moved = await client.updateTask(move);
+  ok("the task moves to another state, one revision on", moved !== null && moved.rev === 2 && moved.state === "doing");
+
+  const bad = new TaskChange();
+  bad.project = "p1";
+  bad.id = task !== null ? task.id : "";
+  bad.state = "somewhere";
+  ok("a state outside TASK_STATES is refused", (await client.updateTask(bad)) === null);
+
+  const unknownTask = new TaskChange();
+  unknownTask.project = "p1";
+  unknownTask.id = "t-nope";
+  unknownTask.state = "done";
+  ok("an unknown id is refused", (await client.updateTask(unknownTask)) === null);
+
+  const listed = await client.tasks("p1");
+  eq("the latest revision is listed", String(listed.length), "1");
+  eq("with its moved state", listed.length > 0 ? listed[0].state : "", "doing");
+  eq("and no more than one revision of it", listed.length > 0 ? String(listed[0].rev) : "", "2");
+
+  const lines = readFileSync(join(records, "projects", "p1", "tasks.jsonl"), "utf8").split("\n").filter((l: string) => l.length > 0);
+  eq("the file holds one line per revision", String(lines.length), "2");
+
+  ok("stop is answered", await client.stop());
+  for (let i = 0; i < 100 && existsSync(statePath); i++) await wait(20);
+  ok("stop removes the state file", !existsSync(statePath));
+
+  a.close();
+  b.close();
+  rmSync(root, { recursive: true, force: true });
+  done();
+};
+
+main().catch((err: unknown) => {
+  console.log("FAIL " + (err instanceof Error ? err.message : String(err)));
+  process.exit(1);
+});

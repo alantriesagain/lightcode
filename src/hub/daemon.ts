@@ -1,0 +1,258 @@
+// The hub (ASSISTANT.md, The hub): one per store, started detached with `lightcode --hub` and found
+// through its state file (hub/hub.json, written atomically and readable by the user alone). It
+// answers loopback HTTP behind that file's bearer token, keeps the registry of live lightcodes,
+// forwards a message to the control endpoint of the one a SendRequest names, and is the only writer
+// of each project's tasks file (src/hub/tasks.ts). A second start that finds this one answering
+// refuses, as the peers daemon does; stop removes the state file only when it is still this hub's.
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { writeAtomic } from "@lightstart/lib/fs.ts";
+import { errorMessage, num, parseJson, recordOf } from "@lightstart/lib/json.ts";
+import { trail } from "@lightstart/lib/log.ts";
+import { newToken } from "../peers/identity.ts";
+import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
+import { processAlive } from "../peers/daemon.ts";
+import { HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { TaskBook } from "./tasks.ts";
+
+const MAX_BODY = 1048576;
+
+export class HubOptions {
+  /** Where the task files go ("" for `join(storeRoot, "records")`, the records store's default). */
+  recordsRoot = "";
+}
+
+/** The state file the hub writes and a lightcode reads. */
+export const readHubState = (paths: HubPaths): HubState | null => (existsSync(paths.state) ? HubState.parse(readFileSync(paths.state, "utf8")) : null);
+
+/** Whether the hub a state file names is there: its process lives and its API answers with the file's token. */
+export const hubAnswers = async (state: HubState): Promise<boolean> => {
+  if (!processAlive(state.pid)) return false;
+  try {
+    const res = await fetch("http://127.0.0.1:" + String(state.port) + "/api/state", { headers: { authorization: "Bearer " + state.token } });
+    return res.status === 200;
+  } catch {
+    return false;
+  }
+};
+
+const listenOn = (server: Server): Promise<number> =>
+  new Promise((resolve) => {
+    let settled = false;
+    const done = (p: number): void => {
+      if (settled) return;
+      settled = true;
+      resolve(p);
+    };
+    server.on("error", () => done(0));
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      done(address !== null && typeof address === "object" ? address.port : 0);
+    });
+  });
+
+const readBody = (req: IncomingMessage): Promise<string> =>
+  new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size <= MAX_BODY) chunks.push(c);
+    });
+    req.on("end", () => resolve(size > MAX_BODY ? "" : Buffer.concat(chunks).toString("utf8")));
+  });
+
+export class Hub {
+  readonly paths: HubPaths;
+  readonly tasks: TaskBook;
+  readonly token = newToken();
+  readonly startedMs = Date.now();
+  port = 0;
+  private readonly lightcodes = new Map<number, LiveLightcode>();
+  private server: Server | null = null;
+  private stateWritten = false;
+  /** Hears a line for the log. */
+  onLog: ((line: string) => void) | null = null;
+  /** Hears that the hub stopped (stop was asked, or its state file went away). */
+  onStop: (() => void) | null = null;
+
+  constructor(paths: HubPaths, recordsRoot: string) {
+    this.paths = paths;
+    this.tasks = new TaskBook(recordsRoot);
+  }
+
+  note(line: string): void {
+    const fn = this.onLog;
+    if (fn !== null) fn(line);
+  }
+
+  /** Listen on the loopback, then write the state file. */
+  async start(): Promise<string> {
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      void this.request(req, res);
+    });
+    const port = await listenOn(server);
+    if (port === 0) return "cannot listen on the loopback";
+    this.server = server;
+    this.port = port;
+    mkdirSync(this.paths.dir, { recursive: true, mode: 0o700 });
+    writeAtomic(this.paths.state, JSON.stringify(new HubState(process.pid, port, this.token, this.startedMs).toJson(), null, 2) + "\n");
+    chmodSync(this.paths.state, 0o600);
+    this.stateWritten = true;
+    this.note("listening on 127.0.0.1:" + String(port));
+    return "";
+  }
+
+  /** Whether the state file is still ours (a stop removes it; another hub may have replaced it). */
+  ownsState(): boolean {
+    const s = readHubState(this.paths);
+    return s !== null && s.pid === process.pid && s.token === this.token;
+  }
+
+  stop(): void {
+    const server = this.server;
+    this.server = null;
+    if (server !== null) server.close();
+    if (this.stateWritten && this.ownsState()) rmSync(this.paths.state, { force: true });
+    this.stateWritten = false;
+    const fn = this.onStop;
+    if (fn !== null) fn();
+  }
+
+  /** An entry whose pid is gone is dropped before the state is answered. */
+  private live(): LiveLightcode[] {
+    const dead: number[] = [];
+    this.lightcodes.forEach((_l: LiveLightcode, pid: number) => {
+      if (!processAlive(pid)) dead.push(pid);
+    });
+    for (const pid of dead) this.lightcodes.delete(pid);
+    const out: LiveLightcode[] = [];
+    this.lightcodes.forEach((l: LiveLightcode) => out.push(l));
+    return out;
+  }
+
+  private stateJson(): unknown {
+    const lightcodes: unknown[] = [];
+    for (const l of this.live()) lightcodes.push(l.toJson());
+    const v: unknown = { pid: process.pid, startedMs: this.startedMs, lightcodes };
+    return v;
+  }
+
+  private register(l: LiveLightcode): void {
+    this.lightcodes.set(l.pid, l);
+    this.note("registered " + l.key() + " (pid " + String(l.pid) + ")");
+  }
+
+  private find(target: string): LiveLightcode | null {
+    if (target.length === 0) return null;
+    for (const l of this.live()) if (l.key() === target) return l;
+    for (const l of this.live()) if (String(l.pid) === target) return l;
+    return null;
+  }
+
+  /** The SendRequest posted to its target's control endpoint, its answer, or why it was not delivered. */
+  private async send(req: SendRequest): Promise<SendAnswer> {
+    const target = this.find(req.target);
+    if (target === null) {
+      const a = new SendAnswer();
+      a.why = "no lightcode " + req.target;
+      return a;
+    }
+    try {
+      const res = await fetch("http://127.0.0.1:" + String(target.port) + "/control/send", {
+        method: "POST",
+        headers: { authorization: "Bearer " + target.token, "content-type": "application/json" },
+        body: JSON.stringify(req.toJson()),
+      });
+      const text = await res.text();
+      const a = SendAnswer.of(parseJson(text));
+      if (res.status !== 200 && a.why.length === 0) a.why = "status " + String(res.status);
+      return a;
+    } catch (err) {
+      const a = new SendAnswer();
+      a.why = errorMessage(err, "no answer");
+      return a;
+    }
+  }
+
+  private async request(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const depth = trail.enter("hub", (req.method ?? "") + " " + (req.url ?? "/"));
+    try {
+      await this.route(req, res);
+    } catch (err) {
+      json(res, 500, { error: errorMessage(err, "error") });
+    } finally {
+      trail.leave(depth);
+    }
+  }
+
+  private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (bearerOf(req) !== this.token) return plain(res, 401, "unauthorized");
+    const url = new RequestUrl(req.url ?? "/");
+    if (req.method === "GET" && url.path === "/api/state") return json(res, 200, this.stateJson());
+    if (req.method === "GET" && url.path === "/api/tasks") {
+      const tasks: unknown[] = [];
+      for (const t of this.tasks.list(url.param("project"))) tasks.push(t.toJson());
+      const v: unknown = { tasks };
+      return json(res, 200, v);
+    }
+    if (req.method !== "POST") return plain(res, 405, "only POST");
+    const body = recordOf(parseJson(await readBody(req))) ?? {};
+    const now = Date.now();
+    switch (url.path) {
+      case "/api/register": {
+        const l = LiveLightcode.of(body);
+        if (l === null) return json(res, 400, { error: "a lightcode needs a pid, a port and a token" });
+        this.register(l);
+        return json(res, 200, { ok: true });
+      }
+      case "/api/unregister": {
+        const pid = num(body["pid"], 0);
+        this.lightcodes.delete(pid);
+        return json(res, 200, { ok: true });
+      }
+      case "/api/send":
+        return json(res, 200, (await this.send(SendRequest.of(body))).toJson());
+      case "/api/tasks/add": {
+        const r = this.tasks.add(TaskChange.of(body), now);
+        if (typeof r === "string") return json(res, 400, { error: r });
+        return json(res, 200, r.toJson());
+      }
+      case "/api/tasks/update": {
+        const r = this.tasks.update(TaskChange.of(body), now);
+        if (typeof r === "string") return json(res, 400, { error: r });
+        return json(res, 200, r.toJson());
+      }
+      case "/api/stop":
+        json(res, 200, { ok: true });
+        setTimeout(() => {
+          const d = trail.enter("hub", "stop");
+          try {
+            this.stop();
+          } finally {
+            trail.leave(d);
+          }
+        }, 50);
+        return;
+    }
+    plain(res, 404, "not found");
+  }
+}
+
+/**
+ * Start the store's hub over `storeRoot`: the Hub, or why not (another one is running, or nothing
+ * could listen). Its tasks go under `options.recordsRoot` (the records store's default otherwise).
+ */
+export const startHub = async (storeRoot: string, options: HubOptions): Promise<Hub | string> => {
+  const paths = new HubPaths(storeRoot);
+  const running = readHubState(paths);
+  if (running !== null && (await hubAnswers(running))) return "another hub is running (pid " + String(running.pid) + ", port " + String(running.port) + ")";
+  const recordsRoot = options.recordsRoot.length > 0 ? options.recordsRoot : join(storeRoot, "records");
+  const hub = new Hub(paths, recordsRoot);
+  const why = await hub.start();
+  return why.length > 0 ? why : hub;
+};
+
+/** The records root a hub over `storeRoot` uses when its options name none. */
+export const hubRecordsRoot = (storeRoot: string): string => join(storeRoot, "records");
