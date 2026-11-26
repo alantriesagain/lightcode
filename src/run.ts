@@ -21,6 +21,8 @@ export class Run {
   real = true;
   /** Where the records store lives ("" for this run's memory only). The real app's is ~/.lightcode/records. */
   recordsRoot = "";
+  /** Where the hub's state file is read ("" for no hub: a test, a selftest or --ephemeral). The real app's is ~/.lightcode. */
+  hubRoot = "";
   /** A test's: config.json's "plugins" (null for none), what plugins keep, compiled plugins after the JS ones. */
   plugins: unknown = null;
   state: StateFile = new NoStateFile();
@@ -40,6 +42,7 @@ export class Run {
     next.batchMs = this.batchMs;
     next.real = this.real;
     next.recordsRoot = this.recordsRoot;
+    next.hubRoot = this.hubRoot;
     next.plugins = this.plugins;
     next.state = this.state;
     next.extra = this.extra;

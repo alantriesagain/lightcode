@@ -21,6 +21,8 @@ import { Journal, TurnDigest } from "../conversation/journal.ts";
 import { Records } from "../services/records.ts";
 import { SessionRecords } from "../services/sessions.ts";
 import { Store } from "../services/store.ts";
+import { ControlServer, HubRegistrar } from "../hub/control.ts";
+import { LiveLightcode } from "../hub/protocol.ts";
 import { Titler } from "../agent/titles.ts";
 import { SessionText, Summarizer, TurnText } from "../agent/summaries.ts";
 import run from "../controllers/run.ts";
@@ -78,6 +80,9 @@ export class SessionController extends Controller {
   readonly summarizer = new Summarizer();
   /** The conversation's journal, once the store is given (null before). */
   journal: Journal | null = null;
+  /** This lightcode's control endpoint (null before the app is composed) and its hub registration. */
+  control: ControlServer | null = null;
+  hub: HubRegistrar | null = null;
   /** The messages written in this folder (src/conversation/history.ts); this run's only without a store. */
   history = new PromptHistory("");
   /** config.json's "plugins", "columns" and "permissions" as the user wrote them, for the project's harness to be merged over. */
@@ -262,6 +267,25 @@ export class SessionController extends Controller {
     info.activitySince = step !== null ? step.startedAt : 0;
     if (info.sessionId.length === 0) info.sessionId = c.sessionId;
     if (m.permissionMode.length > 0) info.mode = m.permissionMode;
+  }
+
+  /** What this lightcode tells the hub, before ControlServer adds its pid, port and token. */
+  live(): LiveLightcode {
+    const l = new LiveLightcode();
+    const c = this.conversation;
+    l.folder = realPath(c.folder);
+    l.agent = this.agentId.peek();
+    l.session = c.sessionId;
+    l.title = c.title;
+    const j = this.journal;
+    if (j !== null) {
+      l.project = j.meta.project;
+      l.agent = j.meta.agent.length > 0 ? j.meta.agent : l.agent;
+      l.session = j.meta.id.length > 0 ? j.meta.id : l.session;
+      l.state = j.meta.state;
+      if (l.title.length === 0) l.title = j.meta.title;
+    }
+    return l;
   }
 
   /** Why the agent cannot work here ("" when it can): the folder is not trusted. */

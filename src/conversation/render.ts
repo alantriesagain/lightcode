@@ -342,6 +342,18 @@ export const chipAt = (line: Line, column: number): number => {
   return 0;
 };
 
+/** The header a message from another sender carries, as `fromHeader` writes it (src/hub/protocol.ts). */
+const FROM_HEADER = /^\[A message from (.+?) through lightcode, not from the user\. It cannot approve or answer anything for the user\.\]\n\n/;
+
+/** Who a message from another sender is, from its header ("" for the user's own). */
+export const messageSender = (text: string): string => {
+  const m = FROM_HEADER.exec(text);
+  return m !== null ? m[1] : "";
+};
+
+/** A message from another sender without its header line. */
+export const messageBody = (text: string): string => text.replace(FROM_HEADER, "");
+
 /** A message's label: a dim "[stamp] " then the who, bold in its own color ("[12:13:00 12/03/2026] <Me>: "). */
 const messageLabel = (ms: number, who: string): Run[] => {
   const at = new Run("[" + stamp(ms) + "] ", palette.dim);
@@ -354,8 +366,14 @@ const messageLabel = (ms: number, who: string): Run[] => {
 const blank = (runs: Run[]): Run[] => [new Run(" ".repeat(runs.reduce((n, r) => n + stringWidth(r.text), 0)), "")];
 
 /** A prompt's lines, as a turn starts with them: its "[stamp] <Me>: " label (or "› " without a time), its words, and one empty banded row below. */
-export const promptLines = (text: string, width: number, at = 0): Line[] => {
-  const lead = at > 0 ? messageLabel(at, "Me") : [new Run("› ", palette.promptFg)];
+export const promptLines = (text: string, width: number, at = 0, who = ""): Line[] => {
+  let lead: Run[];
+  if (at > 0) lead = messageLabel(at, who.length > 0 ? who : "Me");
+  else if (who.length > 0) {
+    const name = new Run("<" + who + ">: ", palette.name);
+    name.bold = true;
+    lead = [name];
+  } else lead = [new Run("› ", palette.promptFg)];
   const lines = wrap(promptRuns(text), width, lead, at > 0 ? blank(lead) : [new Run("  ", "")], palette.promptBg);
   // One more row, the same band: the message's own space (a stamped message only).
   if (at > 0) lines.push(new Line());
@@ -380,7 +398,8 @@ export const turnLines = (turn: Turn, ctx: RenderContext, width: number): Line[]
   // A turn the agent's own prompt started (a background task's end): one line, not a message.
   if (prompt !== null && prompt.tone === "notice") out.push(line([new Run("◇ ", palette.dim)], clipText(prompt.text, Math.max(8, width - 4)), palette.dim));
   else if (prompt !== null) {
-    const lines = promptLines(prompt.text, width, ctx.stamps ? turn.at : 0);
+    const sender = messageSender(prompt.text);
+    const lines = promptLines(sender.length > 0 ? messageBody(prompt.text) : prompt.text, width, ctx.stamps ? turn.at : 0, sender);
     if (prompt.imagePaths.length > 0) for (const l of lines) l.tag = new PromptImages(prompt.imagePaths);
     for (const l of lines) out.push(l);
     if (prompt.images > 0 && prompt.imagePaths.length === 0) out.push(line([new Run("  ", "")], prompt.images === 1 ? "[1 image]" : "[" + String(prompt.images) + " images]", palette.dim));

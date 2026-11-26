@@ -18,6 +18,7 @@ import { FLUSH_AFTER, FLUSH_RENDER, FLUSH_VIEWS, Renderer, TInput, frames } from
 import { Selftest } from "../selftest.ts";
 import { Store } from "../services/store.ts";
 import type { Config } from "../services/store.ts";
+import { ControlServer, HubRegistrar } from "../hub/control.ts";
 import { Controller } from "@lightstart/light/controller/class.ts";
 import { BUILD } from "../build.ts";
 import { flushBeforeExit, QuitFlusher } from "../quit.ts";
@@ -91,6 +92,26 @@ export class LightcodeController extends Controller {
     w.host.kernel.stop();
     plugins.current.close();
     w.host.workspace.close();
+    const hub = w.host.session.hub;
+    if (hub !== null) {
+      w.host.session.hub = null;
+      void hub.stop();
+    }
+    const control = w.host.session.control;
+    if (control !== null) {
+      w.host.session.control = null;
+      control.close();
+    }
+  }
+
+  /** This lightcode's control endpoint, and its registration with the hub `run.current` names (none for a test that does not ask). */
+  private async startControl(w: Lightcode): Promise<void> {
+    const control = new ControlServer(w.host.conversation, () => w.host.session.live());
+    w.host.session.control = control;
+    await control.start();
+    const hub = new HubRegistrar(() => control.live(), run.current.hubRoot);
+    w.host.session.hub = hub;
+    hub.start();
   }
 
   /**
@@ -143,6 +164,7 @@ export class LightcodeController extends Controller {
     w.host.keys.tell = (text: string) => w.host.screen.tell(text);
     this.w = w;
     this.closed = false;
+    await this.startControl(w);
     w.host.onOpen = (target: string) => this.reopen(target);
     const before = current.before;
     if (before !== null) await before(w);
@@ -176,6 +198,7 @@ export class LightcodeController extends Controller {
     plugins.seed();
     this.w = w;
     this.closed = false;
+    await this.startControl(w);
     host.onOpen = (next: string) => this.reopen(next);
     this.takeOver(w);
     await host.session.useStore(store);
@@ -344,8 +367,15 @@ export class LightcodeController extends Controller {
           const title = host.conversation.title.length > 0 ? " (" + host.conversation.title + ")" : "";
           console.log("To come back to this session" + title + ":\n " + basename(process.execPath) + " --resume " + id);
         }
-        w.js.mcp.close();
-        process.exit(0);
+        const done = (): void => {
+          w.js.mcp.close();
+          process.exit(0);
+        };
+        const hub = host.session.hub;
+        if (hub !== null) {
+          host.session.hub = null;
+          void hub.stop().then(done, done);
+        } else done();
       };
       const records = host.session.records;
       flushBeforeExit(records !== null ? new QuitFlusher(() => records.settled()) : null, finish);

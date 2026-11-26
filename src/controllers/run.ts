@@ -8,6 +8,7 @@ import { Controller } from "@lightstart/light/controller/class.ts";
 import app from "../app.ts";
 import { Carry, Run } from "../run.ts";
 import { Records } from "../services/records.ts";
+import { Store } from "../services/store.ts";
 
 export class RunController extends Controller {
   /** The run the next start takes, set by a test; the real app's when null. */
@@ -33,6 +34,8 @@ export class RunController extends Controller {
     const run = new Run();
     run.folder = resolve(app.args.string("dir") ?? process.cwd());
     run.recordsRoot = Records.defaultRoot();
+    // The hub's state file lives in the user's store; a selftest and --ephemeral register with none.
+    if (!app.args.flag("ephemeral") && (app.args.string("selftest") ?? "").length === 0) run.hubRoot = Store.defaultRoot();
     if (!existsSync(run.folder) || !statSync(run.folder).isDirectory()) {
       console.error("lightcode: not a folder: " + run.folder);
       process.exit(2);
