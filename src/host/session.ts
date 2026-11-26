@@ -6,6 +6,7 @@
 // merged over. The agent chosen and the trust are signals; the hooks announce the conversation's
 // changes to plugins. One of light's controllers, as the app's state is.
 import { join } from "node:path";
+import app from "../app.ts";
 import { computed, signal } from "@lightstart/light/native/tui";
 import type { Signal } from "@lightstart/light/native/tui";
 import { Controller } from "@lightstart/light/controller/class.ts";
@@ -16,11 +17,13 @@ import { event } from "@lightstart/light/signals";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { Harness, mergePermissions, PermissionRules } from "../services/harness.ts";
 import { PromptHistory } from "../conversation/history.ts";
-import { Journal } from "../conversation/journal.ts";
+import { Journal, TurnDigest } from "../conversation/journal.ts";
 import { Records } from "../services/records.ts";
 import { SessionRecords } from "../services/sessions.ts";
 import { Store } from "../services/store.ts";
 import { Titler } from "../agent/titles.ts";
+import { SessionText, Summarizer, TurnText } from "../agent/summaries.ts";
+import run from "../controllers/run.ts";
 import type { McpTool } from "../agent/mcp.ts";
 import type { SessionsRow, SkillsRow } from "../../.light/models.ts";
 import type { FolderController } from "@lightstart/workspace/folder.ts";
@@ -71,6 +74,10 @@ export class SessionController extends Controller {
   /** The folder's skill run rows (the records write them as they land). */
   readonly skillRows = signal<readonly SkillsRow[]>([]);
   readonly titler = new Titler();
+  /** The summaries of turns and of the session, written by the same cheap model as the titles. */
+  readonly summarizer = new Summarizer();
+  /** The conversation's journal, once the store is given (null before). */
+  journal: Journal | null = null;
   /** The messages written in this folder (src/conversation/history.ts); this run's only without a store. */
   history = new PromptHistory("");
   /** config.json's "plugins", "columns" and "permissions" as the user wrote them, for the project's harness to be merged over. */
@@ -114,6 +121,42 @@ export class SessionController extends Controller {
     c.onNote = (text: string) => this.note(text);
   }
 
+  /** The journal asks the summarizer for a turn or a session, and its answer becomes the journal's summary. A test turns the summarizer on with a fake; the real app reads config.json's setting. */
+  private wireSummaries(journal: Journal): void {
+    const summarizer = this.summarizer;
+    summarizer.executable = this.conversation.executable;
+    // A test or a selftest never starts a real Claude for this; a test turns it on with a fake.
+    summarizer.enabled = run.current.real && (app.args.string("selftest") ?? "").length === 0;
+    summarizer.allowed = this.store !== null;
+    summarizer.onNote = (text: string) => this.note(text);
+    summarizer.onSummary = (scope: string, text: string) => {
+      const j = this.journal;
+      if (j !== null) j.summary(scope, text);
+    };
+    journal.onTurnSummary = (digest: TurnDigest) => {
+      const input = new TurnText();
+      input.prompt = digest.prompt;
+      input.reply = digest.reply;
+      for (const file of digest.files) input.files.push(file);
+      for (const note of digest.notes) input.notes.push(note);
+      summarizer.requestTurn(input);
+    };
+    journal.onSessionSummary = (title: string, previous: string, turns: TurnDigest[]) => {
+      const input = new SessionText();
+      input.title = title;
+      input.previous = previous;
+      for (const digest of turns) {
+        const turn = new TurnText();
+        turn.prompt = digest.prompt;
+        turn.reply = digest.reply;
+        for (const file of digest.files) turn.files.push(file);
+        for (const note of digest.notes) turn.notes.push(note);
+        input.turns.push(turn);
+      }
+      summarizer.requestSession(input);
+    };
+  }
+
   /** Give the session its store (the entry does, before the first conversation starts); `folder` is the one open. */
   async useStore(store: Store | null, folder: string = this.conversation.folder): Promise<void> {
     this.store = store;
@@ -132,7 +175,11 @@ export class SessionController extends Controller {
     await kept.open(folder);
     this.conversation.store = kept;
     if (store !== null && this.recordsRoot.length > 0) historyDir = records.historyPath(record.id);
-    new Journal(records, this.conversation, this.agentId.peek(), record.id, [realPath(folder)]);
+    const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realPath(folder)]);
+    this.journal = journal;
+    const config = store !== null ? store.readConfig() : null;
+    journal.summaries = config !== null ? config.summaries : "session";
+    this.wireSummaries(journal);
     this.history = new PromptHistory(historyDir);
     // A fresh status that starts from the limits the store saw last.
     this.conversation.reset();

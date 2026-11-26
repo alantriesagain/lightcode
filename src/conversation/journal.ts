@@ -2,6 +2,7 @@
 // conversation applies and hands the session's meta and timeline to a JournalSink, agent-neutral.
 // Events that happen before the agent names its session are held and written once it does; a
 // resumed session's history is read through the same path and produces nothing.
+import { trail } from "@lightstart/lib/log.ts";
 import type { Conversation } from "./conversation.ts";
 import type { ChatModel, Item } from "./model.ts";
 import { EDIT } from "./model.ts";
@@ -38,6 +39,7 @@ import {
   STOPPED,
   SUBAGENT_END,
   SUBAGENT_START,
+  SUMMARY,
   TODOS,
   TURN_END,
   TURN_START,
@@ -123,6 +125,18 @@ class LimitInfo {
   }
 }
 
+/** What a turn's summary is drawn from: its prompt, the end event's text, the files it changed and the notes taken in it. */
+export class TurnDigest {
+  prompt = "";
+  reply = "";
+  files: string[] = [];
+  notes: string[] = [];
+}
+
+/** The turns a session summary is drawn from, kept bounded; the oldest drop first. */
+const DIGESTS_KEPT = 8;
+const DIGEST_NOTE_MAX = 8;
+
 /** The first line of `text`. */
 const firstLine = (text: string): string => {
   const at = text.indexOf("\n");
@@ -163,6 +177,23 @@ export class Journal {
   private base = IDLE;
   private info: StatusInfo | null = null;
   private model: ChatModel | null = null;
+  /** How summaries are asked for: "session" (the default), "turn", "both" or "off" (config.json's "summaries"). */
+  summaries = "session";
+  /** Ask for a turn summary when a turn ends (only when `summaries` includes turns). */
+  onTurnSummary: ((digest: TurnDigest) => void) | null = null;
+  /** Ask for a session summary when it is idle (only when `summaries` includes the session). */
+  onSessionSummary: ((title: string, previous: string, turns: TurnDigest[]) => void) | null = null;
+  /** The recent turns, oldest first, and the turn the journal is watching now. */
+  readonly recent: TurnDigest[] = [];
+  private currentTurn: TurnDigest | null = null;
+  /** The idle delay and the least gap between session summaries, in ms; a test moves them. */
+  summaryIdleMs = 30000;
+  summaryEveryMs = 600000;
+  /** When the last turn ended, when the last session summary was written, and the turn count then; a test moves them. */
+  lastTurnEndAt = 0;
+  lastSummaryAt = 0;
+  lastSummaryTurns = 0;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(sink: JournalSink, conversation: Conversation, agent: string, project: string, folders: string[]) {
     this.sink = sink;
@@ -214,6 +245,13 @@ export class Journal {
     this.interrupted = false;
     this.base = IDLE;
     this.meta.state = IDLE;
+    this.recent.length = 0;
+    this.currentTurn = null;
+    this.lastTurnEndAt = 0;
+    this.lastSummaryAt = 0;
+    this.lastSummaryTurns = 0;
+    this.meta.summary = "";
+    this.clearIdleSummary();
     this.writeMeta();
   }
 
@@ -262,6 +300,21 @@ export class Journal {
   /** A note worth keeping about the session (journal-types.ts, note): `tag` says what kind, `by` who wrote it ("agent" or "user"). */
   note(tag: string, text: string, by: string): void {
     this.emit(NOTE, Date.now(), { tag: tag, text: text, by: by });
+    const turn = this.currentTurn;
+    if (turn !== null && by === "agent" && turn.notes.length < DIGEST_NOTE_MAX) turn.notes.push(text);
+  }
+
+  /** A summary of a turn or of the session (journal-types.ts, summary); a session's becomes the meta's summary. */
+  summary(scope: string, text: string): void {
+    const clean = text.trim();
+    if ((scope !== "turn" && scope !== "session") || clean.length === 0) return;
+    const now = Date.now();
+    this.emit(SUMMARY, now, { scope: scope, text: clean });
+    if (scope !== "session") return;
+    this.meta.summary = clean;
+    this.lastSummaryAt = now;
+    this.lastSummaryTurns = this.meta.turns;
+    this.writeMeta();
   }
 
   /** The user asked the agent to stop the turn. */
@@ -271,6 +324,7 @@ export class Journal {
 
   /** The conversation stopped: the process ends. */
   stopped(): void {
+    this.clearIdleSummary();
     this.base = STOPPED;
     this.syncState();
     this.writeMeta();
@@ -419,6 +473,9 @@ export class Journal {
     this.calls = [];
     this.limit = null;
     this.interrupted = false;
+    const digest = new TurnDigest();
+    digest.prompt = event.text;
+    this.currentTurn = digest;
     const sender = this.senderOf(event);
     const from = sender !== null ? sender.from : event.prompt ? "user" : "agent";
     this.emit(TURN_START, at, { from: from, text: event.text.slice(0, 500) });
@@ -498,14 +555,65 @@ export class Journal {
     this.meta.outcome = outcome;
     this.meta.reason = why;
     this.base = outcome === "limit" ? LIMITED : outcome === "error" ? FAILED : IDLE;
+    this.lastTurnEndAt = pending.at;
     const paths: unknown[] = [];
     for (const path of this.files) paths.push(path);
     this.emit(FILES, pending.at, { paths: paths });
+    const digest = this.currentTurn;
+    if (digest !== null) {
+      digest.reply = event.text;
+      for (const path of this.files) digest.files.push(path);
+      this.currentTurn = null;
+      this.recent.push(digest);
+      while (this.recent.length > DIGESTS_KEPT) this.recent.shift();
+    }
     this.files = [];
     this.limit = null;
     this.interrupted = false;
     this.syncState();
     this.writeMeta();
+    if (digest !== null) this.askTurnSummary(digest);
+    this.scheduleIdleSummary();
+  }
+
+  /** Ask for a turn summary when the setting includes them. */
+  private askTurnSummary(digest: TurnDigest): void {
+    if (this.summaries !== "turn" && this.summaries !== "both") return;
+    const fn = this.onTurnSummary;
+    if (fn !== null) fn(digest);
+  }
+
+  /** Ask for a session summary when the setting includes it, at most once this turn count and interval. */
+  summarizeIfIdle(now: number): boolean {
+    if (this.summaries !== "session" && this.summaries !== "both") return false;
+    if (this.base === WORKING || this.requests.size > 0) return false;
+    if (this.lastTurnEndAt <= 0 || now - this.lastTurnEndAt < this.summaryIdleMs) return false;
+    if (this.meta.turns <= this.lastSummaryTurns) return false;
+    if (this.lastSummaryAt > 0 && now - this.lastSummaryAt < this.summaryEveryMs) return false;
+    const fn = this.onSessionSummary;
+    if (fn === null) return false;
+    const turns: TurnDigest[] = [];
+    for (const digest of this.recent) turns.push(digest);
+    fn(this.conversation.title, this.meta.summary, turns);
+    return true;
+  }
+
+  private scheduleIdleSummary(): void {
+    this.clearIdleSummary();
+    if (this.summaryIdleMs <= 0) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      // A timer's callback is a place work runs from: on the trail, so a crash here names it.
+      const at = trail.within("journal", "idle summary");
+      this.summarizeIfIdle(Date.now());
+      trail.leave(at);
+    }, this.summaryIdleMs);
+  }
+
+  private clearIdleSummary(): void {
+    if (this.idleTimer === null) return;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = null;
   }
 
   private facts(facts: CallFacts, at: number): void {

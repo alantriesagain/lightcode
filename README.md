@@ -224,7 +224,10 @@ user-wide prompt, appended to the agent's before a trusted folder's. The first r
 earlier `~/.ctui` over, and a config.json from before plugins has its keys moved under `"plugins"`
 once. A session
 gets a short title written by Claude after its first turn (a separate call: haiku, no tools, nothing
-saved; `"sessions": {"titles": false}` turns it off); `/rename` sets one, `/title` asks again. The
+saved; `"sessions": {"titles": false}` turns it off); `/rename` sets one, `/title` asks again. Each
+turn and, when the session goes idle, the session get a one- or two-sentence summary from the same
+cheap model (`"summaries": "session"` is the default; `"turn"` and `"both"` add the turn ones,
+`"off"` writes none). The
 status tables are the status plugin's section, `{"separator": " │ ", "lines": [[...], ...],
 "toolsLines": [[...], ...]}` (the one across the chat and tools columns, the one under the tools
 column when set): each line

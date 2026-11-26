@@ -54,6 +54,8 @@ export class Config {
   log = new LogConfig();
   /** The memory the plugins' engine may hold, in MB: `"pluginMemoryMb"`, at least 16. */
   pluginMemoryMb = 256;
+  /** The summaries kept: "session" when it goes idle, "turn" after each turn, "both", or "off". */
+  summaries = "session";
   /** Why the file was not used as written, or what was moved in it ("" for neither). */
   notice = "";
   /** There was no config.json: `seedConfig` writes one with the plugins' sections. */
@@ -73,6 +75,7 @@ interface Fields {
   agent?: unknown;
   keymap?: unknown;
   pluginMemoryMb?: unknown;
+  summaries?: unknown;
   titles?: unknown;
   models?: unknown;
   statusline?: unknown;
@@ -319,6 +322,7 @@ export class Store {
     if (root.columns !== undefined) c.columns = root.columns;
     if (typeof root.agent === "string") c.agent = root.agent;
     if (typeof root.keymap === "string") c.keymap = root.keymap;
+    if (root.summaries === "session" || root.summaries === "turn" || root.summaries === "both" || root.summaries === "off") c.summaries = root.summaries;
     if (root.permissions !== undefined) c.permissions = root.permissions;
     c.log = logConfigOf(root.log);
     if (root.pluginMemoryMb !== undefined) {
