@@ -24,6 +24,10 @@
 //   note            tag ("decision" | "finding" | "outcome" | "blocker" | "remember" | "user"),
 //                   text, by ("agent" | "user"); a field of an event never takes the names v, at or kind
 //   summary         scope ("turn" | "session"), text
+//   skill           id (the run's: the call that loaded the skill, or the time a typed one started),
+//                   skill, typed (boolean: the user typed it), state ("done" | "failed" | ...),
+//                   startedMs, endedMs, calls (the calls the turn made after it); a run seen again
+//                   (a resumed session shown) is written again, and a reader keeps the last line of each id
 //   message.in      from, text (a message another session or the assistant sent this one)
 //   folder.add      path, mode ("read" | "write")
 //   access.request  id, path, mode, reason
@@ -50,6 +54,7 @@ export const FOLDER_ADD = "folder.add";
 export const ACCESS_REQUEST = "access.request";
 export const ACCESS_ANSWER = "access.answer";
 export const STATE = "state";
+export const SKILL = "skill";
 
 /** A session's states: a turn runs; a request waits for the user; nothing runs; the last turn failed; a rate limit holds it; its process ended. */
 export const WORKING = "working";
@@ -92,6 +97,8 @@ export class SessionRecordMeta {
   pid = 0;
   /** Where the agent keeps the transcript ("" when it does not say). */
   transcript = "";
+  /** The latest session summary (the last `summary` event of scope "session"; "" before one). */
+  summary = "";
   // The fields below are the session store's (what a resume and the Sessions tab read back:
   // src/services/sessions.ts), never the journal's; the records store merges each writer's own
   // fields into one meta, so neither writes over the other's.
@@ -132,6 +139,7 @@ export class SessionRecordMeta {
       model: this.model,
       pid: this.pid,
       transcript: this.transcript,
+      summary: this.summary,
       titleBy: this.titleBy,
       effort: this.effort,
       contextWindow: this.contextWindow,

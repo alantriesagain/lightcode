@@ -47,6 +47,7 @@ const metaOf = (value: unknown): SessionRecordMeta | null => {
   m.model = str(r["model"]);
   m.pid = num(r["pid"], 0);
   m.transcript = str(r["transcript"]);
+  m.summary = str(r["summary"]);
   m.titleBy = str(r["titleBy"]);
   m.effort = str(r["effort"]);
   m.contextWindow = num(r["contextWindow"], 0);
@@ -97,6 +98,7 @@ const copyJournal = (from: SessionRecordMeta, to: SessionRecordMeta): void => {
   to.reason = from.reason;
   to.pid = from.pid;
   to.transcript = from.transcript;
+  to.summary = from.summary;
 };
 
 /** The session store's half of a meta: a resume and the Sessions tab read these back. */
