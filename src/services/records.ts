@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { errorMessage, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { readTextOr, realPath, writeAtomic } from "@lightstart/lib/fs.ts";
-import { IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL } from "../conversation/journal-types.ts";
+import { IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL, TaskRecord } from "../conversation/journal-types.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
 
@@ -66,6 +66,21 @@ const projectOfText = (text: string): ProjectRecord | null => {
   p.folders = strs(r["folders"]);
   p.createdMs = num(r["createdMs"], 0);
   return p;
+};
+
+const taskOf = (r: Record<string, unknown>): TaskRecord => {
+  const t = new TaskRecord();
+  t.id = str(r["id"]);
+  t.rev = num(r["rev"], 0);
+  t.project = str(r["project"]);
+  t.title = str(r["title"]);
+  t.state = str(r["state"]);
+  t.sessions = strs(r["sessions"]);
+  t.by = str(r["by"]);
+  t.note = str(r["note"]);
+  t.createdMs = num(r["createdMs"], 0);
+  t.updatedMs = num(r["updatedMs"], 0);
+  return t;
 };
 
 const hasFolder = (p: ProjectRecord, folder: string): boolean => {
@@ -168,7 +183,7 @@ export class Records extends JournalSink {
   /** The last meta known per agent and id: loaded from disk on first touch, merged on each write. */
   private readonly cache = new Map<string, SessionRecordMeta>();
   /** Each folder's project, so a listing reads git once per folder. */
-  private readonly projects = new Map<string, ProjectRecord>();
+  private readonly projectByFolder = new Map<string, ProjectRecord>();
   /** The timeline of a memory store, per session, oldest lines dropped past MEMORY_EVENTS. */
   private readonly memEvents = new Map<string, string[]>();
   /** Each session's skill runs as last read from its events file, reread only when the file's size changed. */
@@ -202,6 +217,10 @@ export class Records extends JournalSink {
 
   private projectPath(id: string): string {
     return join(this.root, "projects", namePart(id), "project.json");
+  }
+
+  private tasksPath(project: string): string {
+    return join(this.root, "projects", namePart(project), "tasks.jsonl");
   }
 
   private markerPath(folder: string): string {
@@ -359,11 +378,11 @@ export class Records extends JournalSink {
    */
   project(folder: string): ProjectRecord {
     const real = realPath(folder);
-    const cached = this.projects.get(real);
+    const cached = this.projectByFolder.get(real);
     if (cached !== undefined) return cached;
     const fresh = projectOf(folder);
     if (this.memory) {
-      this.projects.set(real, fresh);
+      this.projectByFolder.set(real, fresh);
       return fresh;
     }
     const path = this.projectPath(fresh.id);
@@ -375,11 +394,11 @@ export class Records extends JournalSink {
       } catch (err) {
         this.note("cannot write " + path + ": " + errorMessage(err, "error"));
       }
-      this.projects.set(real, fresh);
+      this.projectByFolder.set(real, fresh);
       return fresh;
     }
     if (hasFolder(kept, fresh.folders[0])) {
-      this.projects.set(real, kept);
+      this.projectByFolder.set(real, kept);
       return kept;
     }
     kept.folders.push(fresh.folders[0]);
@@ -388,7 +407,7 @@ export class Records extends JournalSink {
     } catch (err) {
       this.note("cannot write " + path + ": " + errorMessage(err, "error"));
     }
-    this.projects.set(real, kept);
+    this.projectByFolder.set(real, kept);
     return kept;
   }
 
@@ -588,6 +607,90 @@ export class Records extends JournalSink {
       if (hasString(m.folders, real) || m.project === project) return m;
     }
     return null;
+  }
+
+  /** Every project.json under the store, by name then id; a memory store has none. */
+  projects(): ProjectRecord[] {
+    const none: ProjectRecord[] = [];
+    if (this.memory) return none;
+    const out: ProjectRecord[] = [];
+    let names: string[] = [];
+    try {
+      names = readdirSync(join(this.root, "projects"));
+    } catch {
+      names = [];
+    }
+    for (const name of names) {
+      const p = projectOfText(readTextOr(join(this.root, "projects", name, "project.json"), ""));
+      if (p !== null) out.push(p);
+    }
+    out.sort((a: ProjectRecord, b: ProjectRecord): number => {
+      if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    return out;
+  }
+
+  /** The latest revision of each task of `project`, oldest createdMs first; a line that does not parse is skipped. */
+  tasks(project: string): TaskRecord[] {
+    const none: TaskRecord[] = [];
+    if (this.memory) return none;
+    return this.tasksAt(join(this.root, "projects", namePart(project)));
+  }
+
+  /** Every revision of task `id` of `project`, in the order the file keeps them. */
+  taskHistory(project: string, id: string): TaskRecord[] {
+    const out: TaskRecord[] = [];
+    if (this.memory) return out;
+    for (const line of readTextOr(this.tasksPath(project), "").split("\n")) {
+      if (line.trim().length === 0) continue;
+      const r = recordOf(parseJson(line));
+      if (r === null) continue;
+      const t = taskOf(r);
+      if (t.id === id) out.push(t);
+    }
+    return out;
+  }
+
+  /** The latest revision of each task across every project, oldest createdMs first. */
+  allTasks(): TaskRecord[] {
+    const none: TaskRecord[] = [];
+    if (this.memory) return none;
+    const out: TaskRecord[] = [];
+    let names: string[] = [];
+    try {
+      names = readdirSync(join(this.root, "projects"));
+    } catch {
+      names = [];
+    }
+    for (const name of names) {
+      const tasks = this.tasksAt(join(this.root, "projects", name));
+      for (const t of tasks) out.push(t);
+    }
+    out.sort((a: TaskRecord, b: TaskRecord): number => {
+      if (a.createdMs !== b.createdMs) return a.createdMs - b.createdMs;
+      if (a.project !== b.project) return a.project < b.project ? -1 : 1;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    return out;
+  }
+
+  private tasksAt(dir: string): TaskRecord[] {
+    const byId = new Map<string, TaskRecord>();
+    for (const line of readTextOr(join(dir, "tasks.jsonl"), "").split("\n")) {
+      if (line.trim().length === 0) continue;
+      const r = recordOf(parseJson(line));
+      if (r === null) continue;
+      const t = taskOf(r);
+      if (t.id.length === 0) continue;
+      byId.set(t.id, t);
+    }
+    const out: TaskRecord[] = [...byId.values()];
+    out.sort((a: TaskRecord, b: TaskRecord): number => {
+      if (a.createdMs !== b.createdMs) return a.createdMs - b.createdMs;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    return out;
   }
 
   /** The raw event lines at or after `sinceMs`, in order. */

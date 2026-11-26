@@ -2,12 +2,9 @@
 // token totals grouped a few ways, and turn outcomes. Every query reads events through
 // `records.events`, parses each line only long enough to read it into a class, and answers classes
 // (never interfaces in arrays). Times are epoch ms; a `since` of 0 means everything.
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
-import { readTextOr } from "@lightstart/lib/fs.ts";
-import { TURN_END } from "../conversation/journal-types.ts";
-import type { SessionRecordMeta } from "../conversation/journal-types.ts";
+import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { TASK_STATES, TURN_END } from "../conversation/journal-types.ts";
+import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
 import type { Records } from "./records.ts";
 
 /** What `listSessions` keeps: every field that is set must match, `sinceMs` cuts on updatedMs. */
@@ -16,6 +13,15 @@ export class SessionFilter {
   folder = "";
   state = "";
   agent = "";
+  sinceMs = 0;
+}
+
+/** What `listTasks` keeps: every field that is set must match, `sinceMs` cuts on updatedMs. */
+export class TaskFilter {
+  project = "";
+  state = "";
+  /** A session key (`<agent>-<id>`) the task's sessions must include. */
+  session = "";
   sinceMs = 0;
 }
 
@@ -61,6 +67,12 @@ export class OutcomesReport {
   recent: OutcomeTurn[] = [];
 }
 
+/** How many of a project's tasks are in one state. */
+export class TaskCount {
+  state = "";
+  tasks = 0;
+}
+
 /** A project as `listProjects` answers it, read from projects/<id>/project.json. */
 export class ProjectInfo {
   id = "";
@@ -68,6 +80,8 @@ export class ProjectInfo {
   rootCommit = "";
   folders: string[] = [];
   createdMs = 0;
+  /** One entry per TASK_STATES entry, in that order. */
+  taskCounts: TaskCount[] = [];
 }
 
 /** The most recent non-ok turns `outcomes` answers. */
@@ -163,6 +177,20 @@ export const listSessions = (records: Records, filter: SessionFilter): SessionRe
   return out;
 };
 
+/** The tasks matching `filter`, oldest createdMs first (records' task order). */
+export const listTasks = (records: Records, filter: TaskFilter): TaskRecord[] => {
+  const out: TaskRecord[] = [];
+  const tasks = filter.project !== "" ? records.tasks(filter.project) : records.allTasks();
+  for (const t of tasks) {
+    if (filter.project !== "" && t.project !== filter.project) continue;
+    if (filter.state !== "" && t.state !== filter.state) continue;
+    if (filter.session !== "" && !hasString(t.sessions, filter.session)) continue;
+    if (filter.sinceMs > 0 && t.updatedMs < filter.sinceMs) continue;
+    out.push(t);
+  }
+  return out;
+};
+
 /** The session's events in order, each with when, its kind and the raw line. */
 export const sessionTimeline = (records: Records, agent: string, id: string): TimelineEvent[] => {
   const out: TimelineEvent[] = [];
@@ -232,25 +260,23 @@ export const outcomes = (records: Records, since: number, project: string): Outc
   return report;
 };
 
-/** Every project.json under the store, by name then id. */
+/** Every project.json under the store, by name then id, with its tasks counted by state. */
 export const listProjects = (records: Records): ProjectInfo[] => {
   const out: ProjectInfo[] = [];
-  const dir = join(records.root, "projects");
-  let names: string[] = [];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    names = [];
-  }
-  for (const name of names) {
-    const r = recordOf(parseJson(readTextOr(join(dir, name, "project.json"), "")));
-    if (r === null) continue;
+  for (const rec of records.projects()) {
     const p = new ProjectInfo();
-    p.id = str(r["id"]);
-    p.name = str(r["name"]);
-    p.rootCommit = str(r["rootCommit"]);
-    p.folders = strs(r["folders"]);
-    p.createdMs = num(r["createdMs"], 0);
+    p.id = rec.id;
+    p.name = rec.name;
+    p.rootCommit = rec.rootCommit;
+    for (const f of rec.folders) p.folders.push(f);
+    p.createdMs = rec.createdMs;
+    const tasks = records.tasks(rec.id);
+    for (const state of TASK_STATES) {
+      const count = new TaskCount();
+      count.state = state;
+      for (const t of tasks) if (t.state === state) count.tasks += 1;
+      p.taskCounts.push(count);
+    }
     out.push(p);
   }
   out.sort((a: ProjectInfo, b: ProjectInfo): number => {

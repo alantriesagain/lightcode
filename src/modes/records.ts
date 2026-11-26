@@ -6,15 +6,18 @@ import {
   OutcomeTurn,
   ProjectInfo,
   SessionFilter,
+  TaskCount,
+  TaskFilter,
   TimelineEvent,
   costBy,
   listProjects,
   listSessions,
+  listTasks,
   outcomes,
   sessionTimeline,
 } from "../services/records-query.ts";
 import { Records } from "../services/records.ts";
-import type { SessionRecordMeta } from "../conversation/journal-types.ts";
+import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
 
 const USAGE = [
   "usage: lightcode --records <command> [options]",
@@ -24,6 +27,7 @@ const USAGE = [
   "  show <agent>-<id>",
   "  cost      [--by project|day|session] [--since <24h|7d|ms>]",
   "  outcomes  [--since <24h|7d|ms>] [--project <id>]",
+  "  tasks     [--project <id>] [--state <s>] [--session <agent>-<id>] [--since <24h|7d|ms>]",
   "  projects",
   "",
   "options:",
@@ -120,10 +124,14 @@ const outcomeJson = (turn: OutcomeTurn): unknown => ({
   reason: turn.reason,
 });
 
+const taskJson = (t: TaskRecord): unknown => t.toJson();
+
 const projectJson = (p: ProjectInfo): unknown => {
   const folders: unknown[] = [];
   for (const f of p.folders) folders.push(f);
-  return { id: p.id, name: p.name, rootCommit: p.rootCommit, folders, createdMs: p.createdMs };
+  const taskCounts: unknown[] = [];
+  for (const count of p.taskCounts) taskCounts.push({ state: count.state, tasks: count.tasks });
+  return { id: p.id, name: p.name, rootCommit: p.rootCommit, folders, createdMs: p.createdMs, taskCounts };
 };
 
 const metaLines = (out: (line: string) => void, m: SessionRecordMeta): void => {
@@ -158,6 +166,7 @@ export const runRecords = (argv: readonly string[], out: (line: string) => void,
   let project = "";
   let folder = "";
   let state = "";
+  let session = "";
   let by = "project";
   let since = 0;
   const positional: string[] = [];
@@ -196,6 +205,11 @@ export const runRecords = (argv: readonly string[], out: (line: string) => void,
         out(USAGE);
         return 2;
       }
+      i++;
+      continue;
+    }
+    if (a === "--session") {
+      session = argv[i + 1] ?? "";
       i++;
       continue;
     }
@@ -304,15 +318,39 @@ export const runRecords = (argv: readonly string[], out: (line: string) => void,
     return 0;
   }
 
+  if (command === "tasks") {
+    const filter = new TaskFilter();
+    filter.project = project;
+    filter.state = state;
+    filter.session = session;
+    filter.sinceMs = since;
+    const tasks = listTasks(records, filter);
+    if (json) {
+      for (const t of tasks) out(JSON.stringify(taskJson(t)));
+      return 0;
+    }
+    const rows: string[][] = [];
+    for (const t of tasks) rows.push([t.id, t.state, t.project, t.title, t.sessions.join(", "), formatTime(t.updatedMs)]);
+    printTable(out, ["ID", "STATE", "PROJECT", "TITLE", "SESSIONS", "UPDATED"], rows);
+    return 0;
+  }
+
   if (command === "projects") {
     const projects = listProjects(records);
     if (json) {
       for (const p of projects) out(JSON.stringify(projectJson(p)));
       return 0;
     }
+    const headers: string[] = ["ID", "NAME", "ROOT", "FOLDERS", "CREATED"];
+    const counts: TaskCount[] = projects.length > 0 ? projects[0].taskCounts : [];
+    for (const count of counts) headers.push(count.state.toUpperCase());
     const rows: string[][] = [];
-    for (const p of projects) rows.push([p.id, p.name, p.rootCommit, p.folders.join(", "), formatTime(p.createdMs)]);
-    printTable(out, ["ID", "NAME", "ROOT", "FOLDERS", "CREATED"], rows);
+    for (const p of projects) {
+      const cells: string[] = [p.id, p.name, p.rootCommit, p.folders.join(", "), formatTime(p.createdMs)];
+      for (const count of p.taskCounts) cells.push(String(count.tasks));
+      rows.push(cells);
+    }
+    printTable(out, headers, rows);
     return 0;
   }
 
