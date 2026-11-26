@@ -6,7 +6,7 @@
 // refused, and /box lists the actions. A plugin switched off or a section with no actions offers no
 // tool.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import * as net from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -211,6 +211,8 @@ const main = async (): Promise<void> => {
   mkdirSync(join(jailProject, ".worktrees", "task-1"), { recursive: true });
   writeFileSync(join(jailProject, ".worktrees", "task-1", ".git"), "gitdir: " + join(jailProject, ".git", "worktrees", "task-1") + "\n");
   mkdirSync(join(jailProject, ".worktrees", "stray"));
+  // The jail binds a project by its real path (on macOS the temp folder is behind /var -> /private/var).
+  const jailReal = realpathSync(jailProject);
   const dry = runBox(
     jailProject,
     [boxScript, "jail", "--proxy-port", "8899", "--project", jailProject, "--dry-run", "--", "node", "-e", "0"],
@@ -227,13 +229,13 @@ const main = async (): Promise<void> => {
     return "";
   };
   ok("the jail uses unshare-all and dies with its parent", argv.includes("--unshare-all") && argv.includes("--die-with-parent"));
-  ok("the project is bound read-write", triple("--bind", jailProject, jailProject));
-  ok("its .lightcode is read-only when present", triple("--ro-bind", join(jailProject, ".lightcode"), join(jailProject, ".lightcode")));
-  ok("its .git is read-only whole", triple("--ro-bind", join(jailProject, ".git"), join(jailProject, ".git")));
-  const tree = join(jailProject, ".worktrees", "task-1");
-  ok("its .worktrees and each worktree are mount points", triple("--bind", join(jailProject, ".worktrees"), join(jailProject, ".worktrees")) && triple("--bind", tree, tree));
+  ok("the project is bound read-write", triple("--bind", jailReal, jailReal));
+  ok("its .lightcode is read-only when present", triple("--ro-bind", join(jailReal, ".lightcode"), join(jailReal, ".lightcode")));
+  ok("its .git is read-only whole", triple("--ro-bind", join(jailReal, ".git"), join(jailReal, ".git")));
+  const tree = join(jailReal, ".worktrees", "task-1");
+  ok("its .worktrees and each worktree are mount points", triple("--bind", join(jailReal, ".worktrees"), join(jailReal, ".worktrees")) && triple("--bind", tree, tree));
   ok("a worktree's .git file is read-only", triple("--ro-bind", join(tree, ".git"), join(tree, ".git")));
-  ok("a folder in .worktrees with no .git is left as it is", !argv.includes(join(jailProject, ".worktrees", "stray")));
+  ok("a folder in .worktrees with no .git is left as it is", !argv.includes(join(jailReal, ".worktrees", "stray")));
   const jailHome = join(jailState, "jail-home");
   ok("home is the jail home", triple("--bind", jailHome, homedir()));
   ok("no /run is bound", !argv.some((value) => value === "/run" || value.startsWith("/run/")));

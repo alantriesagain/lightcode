@@ -1321,6 +1321,9 @@ const parseJailArgs = (/** @type {string[]} */ args) => {
   for (const project of resolved) {
     if (!existsSync(project)) throw new Error(`no such project: ${project}`);
   }
+  // Its links resolved, as process.cwd() reports the working folder: a project reached through a
+  // link (macOS's /var/folders is /private/var/folders) still contains it, and the jail binds the real path.
+  for (let i = 0; i < resolved.length; i += 1) resolved[i] = realpathSync(resolved[i]);
   if (!resolved.some((project) => inside(cwd, project))) {
     throw new Error(`${cwd} is not inside a --project; list the folder with --project <dir>`);
   }
