@@ -58,6 +58,8 @@ export class ScreenController extends Controller {
   readonly clipboard = new Clipboard();
   /** The texts copied this run, newest first, at most `CLIPBOARD_HISTORY`; in memory only. */
   readonly clipboardHistorySignal = signal<string[]>([]);
+  /** Whether the user's terminal has the focus, from its focus reports: 1, 0, or -1 while it has sent none (set by what owns the renderer). */
+  terminalFocus = -1;
   /** Called with the input that takes the terminal's focus; with the named columns (every column for []) of the screen as drawn, set by what owns the renderer (null where nothing draws); with a line worth logging. */
   onFocusInput: ((input: TInput | null) => void) | null = null;
   onScreen: ((columns: string[]) => string) | null = null;

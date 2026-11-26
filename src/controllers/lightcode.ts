@@ -273,11 +273,15 @@ export class LightcodeController extends Controller {
     const term = renderer.term;
     renderer.setFocus(w.chat.pane.input);
     host.screen.clipboard.onWrite = (text: string) => term.write(text);
+    host.screen.terminalFocus = term.focused;
     host.screen.onFocusInput = (input: TInput | null) => renderer.setFocus(input);
     // Once a process, whatever the restarts: the terminal's resizes, the frames' phases, the log's pulse.
     if (!this.wired) {
       this.wired = true;
       term.onResize(() => this.w.shell.resize(term.cols));
+      term.onFocusChange((focused: boolean) => {
+        this.w.host.screen.terminalFocus = focused ? 1 : 0;
+      });
       // A frame's phases on the trail: the views' update, then the layout and paint.
       let frameAt = 0;
       frames.onFlush(() => {

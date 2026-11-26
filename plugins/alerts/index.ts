@@ -2,7 +2,7 @@
 // to approve), who may be in another window: the terminal's bell, and a notification either from
 // notify-send or written through the terminal itself as an OSC sequence (which reaches the user's
 // own terminal locally and over SSH). config.json's "alerts" section is
-//   { "bell": true, "notify": true, "on": ["permission", "question"], "notifyCommand": ["notify-send"], "onClick": "guake --show", "expireSeconds": 600, "via": "auto", "terminalProtocol": "auto" }
+//   { "bell": true, "notify": true, "on": ["permission", "question"], "notifyCommand": ["notify-send"], "onClick": "guake --show", "expireSeconds": 600, "via": "auto", "terminalProtocol": "auto", "whenFocused": false }
 // where `on` names the request categories that alert ("permission", "question", "plan"),
 // `notifyCommand` is the program to run (the name and then its arguments) with the title and the
 // summary as its last two arguments (notify-send by default; osascript's `display notification`
@@ -17,8 +17,10 @@
 // (SSH_TTY or SSH_CONNECTION set) or the terminal is one known to show it, and runs notifyCommand
 // otherwise. `terminalProtocol` is "auto" (the default), "osc777", "osc9" or "osc99"; "auto" reads
 // TERM and TERM_PROGRAM: kitty gives osc99, iTerm.app gives osc9, foot, ghostty, wezterm and rxvt
-// give osc777, and anything else gets osc777 (an unknown OSC sequence is ignored). A request
-// alerts once while it is still open; one answered at once does not. Only the real app alerts: a
+// give osc777, and anything else gets osc777 (an unknown OSC sequence is ignored). `whenFocused`
+// false (the default) keeps a request quiet when it opens while the terminal has the focus (its
+// focus reports say the user is looking at it); a terminal that sends none alerts as before. A
+// request alerts once while it is still open; one answered at once does not. Only the real app alerts: a
 // test or a selftest never reaches the user's desktop.
 
 /** The section as config.json may write it: every field `unknown` until it is read. */
@@ -31,6 +33,7 @@ interface AlertsSection {
   expireSeconds?: unknown;
   via?: unknown;
   terminalProtocol?: unknown;
+  whenFocused?: unknown;
 }
 
 /** A word or phrase as one shell argument. */
@@ -52,13 +55,14 @@ const stringsOf = (value: unknown, fallback: string[]): string[] => {
 
 lightcode.plugin({
   id: "alerts",
-  defaults: () => ({ bell: true, notify: true, on: ["permission", "question"], onClick: "", expireSeconds: 600, via: "auto", terminalProtocol: "auto" }),
+  defaults: () => ({ bell: true, notify: true, on: ["permission", "question"], onClick: "", expireSeconds: 600, via: "auto", terminalProtocol: "auto", whenFocused: false }),
   activate(api) {
     const raw = api.settings.section();
     const section: AlertsSection = raw !== null && typeof raw === "object" ? (raw as AlertsSection) : {};
     const bell = section.bell !== false;
     const notify = section.notify !== false;
     const categories = stringsOf(section.on, ["permission", "question"]);
+    const whenFocused = section.whenFocused === true;
     // notify-send where it is installed; on macOS, which has none, its own notifications by osascript.
     const fallback = !onPath(api, "notify-send") && api.fs.stat("/usr/bin/osascript") !== null ? OSASCRIPT : ["notify-send"];
     const command = stringsOf(section.notifyCommand, fallback);
@@ -87,6 +91,7 @@ lightcode.plugin({
 
     api.on("requestOpened", (request) => {
       if (!api.state.real() || !categories.includes(request.category)) return;
+      if (!whenFocused && api.ui.focused() === true) return;
       if (bell) api.ui.bell();
       if (!notify) return;
       const summary = request.summary.length > 0 ? request.summary : request.name;

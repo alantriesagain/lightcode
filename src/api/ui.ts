@@ -265,6 +265,10 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       }
       return answer(null);
     }
+    case "ui.focused": {
+      const focus = rt.host.screen.terminalFocus;
+      return answer(focus < 0 ? null : focus === 1);
+    }
     case "ui.notice":
       // A notice in the chat, as /help answers: idle, after the last turn.
       h.conversation.model.notice(str(a[0]), "info", str(a[1]), "");
@@ -350,6 +354,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
         moveColumn: (column, index) => call("ui.moveColumn", id, String(column), Number(index)),
         bell: () => call("ui.bell"),
         notify: (title, body, protocol) => call("ui.notify", String(title), String(body), String(protocol)),
+        focused: () => call("ui.focused"),
         drawSegment: (name, ctx) => call("ui.drawSegment", String(name), ctx),
         pressSegment: (name) => call("ui.pressSegment", String(name)),
 `);

@@ -624,6 +624,8 @@ declare namespace lightcode {
        * osc777 a ";" becomes ",".
        */
       notify(title: string, body: string, protocol: string): void;
+      /** Whether the user's terminal window has the focus, from the terminal's focus reports (mode 1004); null when it has sent none (a terminal or multiplexer without them). */
+      focused(): boolean | null;
       /** Draw a segment any plugin added (null when none has the name). */
       drawSegment(name: string, ctx: SegmentContext): Run[] | null;
       /** Press a segment any plugin added; false when it has no press. */

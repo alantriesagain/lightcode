@@ -1,7 +1,8 @@
 // ffi: @lightstart/plugins/native/ffi.json
 // Alerts when a request opens in the request panel: the terminal bell (the BEL the clipboard's
 // write carries in tests) and the notify-send command, recorded in a script of the test's; a
-// category left out of "on"; bell and notify each turned off; the plugin switched off; two
+// category left out of "on"; bell and notify each turned off; a request quiet while the terminal
+// has the focus unless whenFocused says otherwise; the plugin switched off; two
 // requests alert twice, one never twice, and a request answered at once does not alert. Alerts
 // run only in the real app (the host's flag, as the lightcode controller sets it), and a notification click
 // runs the section's onClick line and shows its request. A notify-send notification gets the
@@ -106,6 +107,23 @@ const main = async (): Promise<void> => {
   app = await make({ alerts: { notify: false } });
   open(app, "req-1", "permission", "Bash", "Bash ls: allow it?");
   eq("notify false: the bell rings, no command runs", (await quiet(app)) + " " + app.rings.join(""), " " + "\x07");
+  closeLightcode(app.w);
+
+  // The terminal's focus reports: a request that opens while the terminal has the focus stays quiet
+  // unless whenFocused is set; once the focus left, it alerts.
+  app = await make({ alerts: { notifyCommand: [recorder] } });
+  app.w.host.screen.terminalFocus = 1;
+  open(app, "req-1", "permission", "Bash", "Bash ls: allow it?");
+  eq("a focused terminal does not alert", (await quiet(app)) + " " + String(app.rings.length), " 0");
+  app.w.host.screen.terminalFocus = 0;
+  open(app, "req-2", "permission", "Bash", "Bash pwd: allow it?");
+  ok("once the focus left, a request alerts", await until(() => app.rings.length > 0, 3000) && app.rings.join("") === "\x07");
+  closeLightcode(app.w);
+
+  app = await make({ alerts: { whenFocused: true, notifyCommand: [recorder] } });
+  app.w.host.screen.terminalFocus = 1;
+  open(app, "req-1", "permission", "Bash", "Bash ls: allow it?");
+  ok("whenFocused true alerts with the focus", await until(() => app.rings.length > 0, 3000) && app.rings.join("") === "\x07");
   closeLightcode(app.w);
 
   // The terminal notification: OSC bytes written through the clipboard's write, per protocol.
