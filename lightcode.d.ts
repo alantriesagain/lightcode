@@ -208,6 +208,7 @@ declare namespace lightcode {
     requests: number;
     misses: number;
     cacheRead: number;
+    cacheWrite: number;
     allInput: number;
     cacheTtlMs: number;
     lastRequestMs: number;
@@ -410,7 +411,7 @@ declare namespace lightcode {
     | { type: "closeChildren"; id: string }
     | { type: "info"; fields: Partial<StatusFields> }
     | { type: "close" }
-    | { type: "end"; error?: boolean; status?: string; reason?: string; durationMs?: number; costUsd?: number; text?: string }
+    | { type: "end"; error?: boolean; status?: string; reason?: string; durationMs?: number; costUsd?: number; turnCostUsd?: number; text?: string }
     | ({ type: "block"; parent?: string; key: string; kind: "text" | "thinking" | "tool"; id?: string; name?: string; text?: string } & CallFacts)
     | { type: "text"; parent?: string; key: string; delta?: string; text?: string }
     | { type: "partial"; parent?: string; key: string; json: string }
@@ -427,6 +428,7 @@ declare namespace lightcode {
     | { type: "request"; id: string; name?: string; callId?: string; input?: unknown; category: "question" | "plan" | "permission"; permission?: boolean; questions?: { question: string; header?: string; multi?: boolean; options: { label: string; description?: string }[] }[]; plan?: string }
     /** Request `id` is no longer open: withdrawn by the agent, or `answered` without the panel (an answer the user gave before covers it). */
     | { type: "cancelRequest"; id: string; state?: "answered" }
+    | { type: "limit"; resetsAt?: number; text?: string }
     | { type: "usage"; model?: string; version?: string; contextUsed?: number; contextSize?: number; costUsd?: number; inputTokens?: number; outputTokens?: number };
 
   /** A view in the code column, as its plugin drives it. */

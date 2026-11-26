@@ -1,0 +1,247 @@
+// ffi: @lightstart/plugins/native/ffi.json
+// A conversation's journal (src/conversation/journal.ts) over a fake sink: a turn that ends ok with
+// its cost and tokens, one that ends in error, a permission answered by the user and one the agent
+// cancels, a todo list written twice, a subagent started and done, a rate limit, events held until
+// the session id arrives, and a resumed session whose history writes nothing. The meta's state,
+// totals and last outcome follow each step.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Reply } from "../src/conversation/requests.ts";
+import { Journal } from "../src/conversation/journal.ts";
+import { FAILED, IDLE, JournalSink, LIMITED, SessionRecordMeta, WAITING, WORKING } from "../src/conversation/journal-types.ts";
+import { closeLightcode, openLightcode } from "./support/app.ts";
+import { projectDir, str } from "./support/claude-records.ts";
+import { done, eq, ok } from "@lightstart/test/assert.ts";
+
+class Captured {
+  agent = "";
+  session = "";
+  kind = "";
+  at = 0;
+  fields: unknown = null;
+}
+
+class FakeSink extends JournalSink {
+  events: Captured[] = [];
+  metas: unknown[] = [];
+
+  event(agent: string, session: string, kind: string, at: number, fields: unknown): void {
+    const e = new Captured();
+    e.agent = agent;
+    e.session = session;
+    e.kind = kind;
+    e.at = at;
+    e.fields = fields;
+    this.events.push(e);
+  }
+
+  meta(m: SessionRecordMeta): void {
+    this.metas.push(m.toJson());
+  }
+
+  lastMeta(): Record<string, unknown> | null {
+    return recordOf(this.metas[this.metas.length - 1]);
+  }
+}
+
+const num = (v: unknown): number => (typeof v === "number" ? v : 0);
+const recordOf = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+const main = async (): Promise<void> => {
+  const folder = mkdtempSync(join(tmpdir(), "lightcode-journal-"));
+  const projects = join(folder, ".projects");
+  const app = await openLightcode({ folder, plugins: { claude: { projects } } });
+  const c = app.host.conversation;
+  const sink = new FakeSink();
+  new Journal(sink, c, "claude", "project-1", [folder]);
+
+  /** A record as the CLI wrote it, into the conversation. */
+  const feed = (value: unknown): void => c.receive(JSON.stringify(value));
+  const kindsSince = (from: number): string => {
+    const out: string[] = [];
+    for (let i = from; i < sink.events.length; i++) out.push(sink.events[i].kind);
+    return out.join(",");
+  };
+  const fieldsOf = (index: number): Record<string, unknown> | null => recordOf(sink.events[index].fields);
+  const init = (id: string): unknown => ({ type: "system", subtype: "init", session_id: id, cwd: folder, model: "claude-test", permissionMode: "default", tools: [], slash_commands: [] });
+  const userRecord = (text: string): unknown => ({ type: "user", isReplay: true, message: { role: "user", content: [{ type: "text", text: text }] } });
+  const assistantRecord = (id: string, text: string, input: number, output: number, read: number, write: number, thinking: number): unknown => ({
+    type: "assistant",
+    message: {
+      id: id,
+      model: "claude-test",
+      content: [{ type: "text", text: text }],
+      usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: write, output_tokens_details: { thinking_tokens: thinking } },
+    },
+  });
+  const resultRecord = (error: boolean, durationMs: number, costUsd: number, reason: string, subtype: string, text: string): unknown => ({
+    type: "result",
+    subtype: subtype,
+    is_error: error,
+    duration_ms: durationMs,
+    total_cost_usd: costUsd,
+    terminal_reason: reason,
+    result: text,
+  });
+
+  // A turn that ends ok, with its own cost and tokens.
+  {
+    feed(init("session-1"));
+    const from = sink.events.length;
+    eq("the user's message is sent", c.send("hello", []), "");
+    feed(userRecord("hello"));
+    feed(assistantRecord("m1", "hi", 10, 5, 2, 3, 1));
+    feed(resultRecord(false, 123, 0.5, "completed", "success", "done"));
+    eq("a turn that ends ok: its start, end and files", kindsSince(from), "turn.start,turn.end,files");
+    const start = fieldsOf(from);
+    eq("turn.start names the user and the prompt", str(start?.from) + " / " + str(start?.text), "user / hello");
+    const end = fieldsOf(from + 1);
+    eq("turn.end keeps the turn's cost and duration", String(num(end?.ms)) + " " + String(num(end?.costUsd)), "123 0.5");
+    eq("turn.end keeps the turn's own tokens", [num(end?.tokensIn), num(end?.tokensOut), num(end?.cacheRead), num(end?.cacheWrite), num(end?.thinking)].join(","), "10,5,2,3,1");
+    eq("turn.end says ok, with no reason", str(end?.outcome) + " / " + str(end?.reason), "ok / ");
+    eq("the turn made no calls", String(num(end?.calls)), "0");
+    ok("every event has a positive time", sink.events[from].at > 0 && sink.events[from + 1].at >= sink.events[from].at);
+    const meta = sink.lastMeta();
+    eq("meta after the turn: idle, one turn, its totals", str(meta?.state) + " " + String(num(meta?.turns)) + " " + [num(meta?.costUsd), num(meta?.tokensIn), num(meta?.tokensOut), num(meta?.cacheRead), num(meta?.cacheWrite), num(meta?.thinking)].join(","), IDLE + " 1 0.5,10,5,2,3,1");
+    eq("meta names the session and its model", str(meta?.id) + " / " + str(meta?.model), "session-1 / claude-test");
+
+    // A second turn in the same process: Claude Code's result carries the process's running cost
+    // (0.75 after 0.5), and the turn's own is the difference.
+    const second = sink.events.length;
+    c.send("again", []);
+    feed(userRecord("again"));
+    feed(resultRecord(false, 50, 0.75, "completed", "success", "done"));
+    eq("a second turn's own cost, from the process's running total", String(num(fieldsOf(second + 1)?.costUsd)), "0.25");
+    eq("meta sums the turns' own costs", String(num(sink.lastMeta()?.turns)) + " " + String(num(sink.lastMeta()?.costUsd)), "2 0.75");
+  }
+
+  // A turn that ends in error.
+  {
+    c.reset();
+    feed(init("session-2"));
+    const from = sink.events.length;
+    c.send("fail", []);
+    feed(userRecord("fail"));
+    feed(resultRecord(true, 10, 0.1, "error", "error_during_execution", "boom"));
+    eq("a turn that ends in error still writes its end and files", kindsSince(from), "turn.start,turn.end,files");
+    const end = fieldsOf(from + 1);
+    eq("the end says error with the agent's reason", str(end?.outcome) + " / " + str(end?.reason), "error / error");
+    eq("meta after the error is failed", str(sink.lastMeta()?.state), FAILED);
+  }
+
+  // A request answered by the user, and one the agent cancels.
+  {
+    c.reset();
+    feed(init("session-3"));
+    const from = sink.events.length;
+    c.send("go", []);
+    feed(userRecord("go"));
+    feed({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", tool_use_id: "t1", input: { questions: [{ question: "Which color?", header: "Question", options: [{ label: "Red" }] }] } } });
+    eq("a request opens and the session waits", kindsSince(from) + " " + str(sink.lastMeta()?.state), "turn.start,request.open " + WAITING);
+    const open = fieldsOf(from + 1);
+    eq("request.open keeps its id, kind, name and summary", [str(open?.id), str(open?.kind), str(open?.name), str(open?.summary)].join(" / "), "r1 / question / AskUserQuestion / Which color?");
+    const item = c.model.openRequests()[0];
+    c.respond(item, new Reply("answered"));
+    eq("the user's answer follows the open", kindsSince(from), "turn.start,request.open,request.answer");
+    const answered = fieldsOf(from + 2);
+    eq("request.answer: by the user, answered, after no wait", [str(answered?.id), str(answered?.by), str(answered?.outcome)].join(" / ") + " " + String(num(answered?.waitedMs) >= 0), "r1 / user / answered true");
+    eq("with nothing waiting the session works again", str(sink.lastMeta()?.state), WORKING);
+    feed({ type: "control_request", request_id: "r2", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", tool_use_id: "t2", input: { questions: [{ question: "Which size?", header: "Question", options: [{ label: "Big" }] }] } } });
+    feed({ type: "control_cancel_request", request_id: "r2" });
+    eq("an agent's cancellation answers it too", kindsSince(from), "turn.start,request.open,request.answer,request.open,request.answer");
+    const cancelled = fieldsOf(from + 4);
+    eq("request.answer: by the agent, cancelled", [str(cancelled?.id), str(cancelled?.by), str(cancelled?.outcome)].join(" / "), "r2 / agent / cancelled");
+    feed(resultRecord(false, 5, 0, "completed", "success", "done"));
+    eq("the turn then ends", String(kindsSince(from).endsWith("turn.end,files")), "true");
+    eq("meta is idle after the turn", str(sink.lastMeta()?.state), IDLE);
+  }
+
+  // A todo list written twice, and a subagent started and done.
+  {
+    c.reset();
+    feed(init("session-4"));
+    const from = sink.events.length;
+    c.send("work", []);
+    feed(userRecord("work"));
+    feed({ type: "assistant", message: { id: "todo-msg-1", content: [{ type: "tool_use", id: "todo-1", name: "TodoWrite", input: { todos: [{ content: "first", status: "pending" }] } }] } });
+    feed({ type: "assistant", message: { id: "todo-msg-2", content: [{ type: "tool_use", id: "todo-2", name: "TodoWrite", input: { todos: [{ content: "first", status: "completed" }, { content: "second", status: "pending" }] } }] } });
+    feed({ type: "system", subtype: "task_started", tool_use_id: "sub-1", task_id: "sub-1", description: "look around", subagent_type: "Explore", is_backgrounded: false });
+    feed({ type: "system", subtype: "task_notification", tool_use_id: "sub-1", task_id: "sub-1", status: "done", summary: "found it" });
+    feed(resultRecord(false, 7, 0.2, "completed", "success", "done"));
+    eq("todos, subagent and the turn's end", kindsSince(from), "turn.start,todos,todos,subagent.start,subagent.end,turn.end,files");
+    const second = fieldsOf(from + 2);
+    const items = second !== null ? (second["items"] as unknown[]) : [];
+    const one = recordOf(items[0]);
+    const two = recordOf(items[1]);
+    eq("the second todo list has both entries", [items.length, str(one?.text), str(one?.status), str(two?.text), str(two?.status)].join(" / "), "2 / first / done / second / todo");
+    const started = fieldsOf(from + 3);
+    eq("subagent.start names the call and its kind", [str(started?.id), str(started?.agentType), str(started?.description), String(started?.background)].join(" / "), "sub-1 / Explore / look around / false");
+    const ended = fieldsOf(from + 4);
+    eq("subagent.end keeps its status and summary", [str(ended?.id), str(ended?.status), str(ended?.summary)].join(" / "), "sub-1 / done / found it");
+    eq("the turn counted its two tool calls", String(num(fieldsOf(from + 5)?.calls)), "2");
+  }
+
+  // A rate limit: recorded before the end, and the session stays limited.
+  {
+    c.reset();
+    feed(init("session-5"));
+    const from = sink.events.length;
+    c.send("go", []);
+    feed(userRecord("go"));
+    feed(resultRecord(true, 20, 0, "limit", "success", "You've hit your session limit"));
+    eq("a limit is recorded with the turn", kindsSince(from), "turn.start,limit,turn.end,files");
+    const limit = fieldsOf(from + 1);
+    eq("limit keeps the text and an unknown reset", String(str(limit?.text).startsWith("You've hit your session limit")) + " " + String(num(limit?.resetsAt)), "true 0");
+    eq("the turn's end says limit", str(fieldsOf(from + 2)?.outcome), "limit");
+    eq("meta stays limited", str(sink.lastMeta()?.state), LIMITED);
+  }
+
+  // Events held until the agent names the session.
+  {
+    c.reset();
+    const from = sink.events.length;
+    c.send("early", []);
+    feed(userRecord("early"));
+    eq("nothing is written before the session id", String(sink.events.length - from), "0");
+    feed(init("session-6"));
+    eq("the held turn is written once the id arrives", kindsSince(from), "turn.start");
+    const held = fieldsOf(from);
+    eq("the held event has a positive time and its own fields", str(held?.from) + " " + str(held?.text) + " " + String(sink.events[from].at > 0), "user early true");
+    eq("the held event names the session", sink.events[from].session, "session-6");
+    eq("and its meta", str(sink.lastMeta()?.id), "session-6");
+  }
+
+  // A resumed session: its history is applied to the model but writes nothing.
+  {
+    const sid = "resumed-1";
+    const dir = projectDir(projects, folder);
+    mkdirSync(dir, { recursive: true });
+    const at = Date.now() - 100000;
+    const oldUser: unknown = { parentUuid: null, type: "user", sessionId: sid, cwd: folder, uuid: "u-old", timestamp: new Date(at).toISOString(), message: { role: "user", content: "old prompt" } };
+    const oldReply: unknown = {
+      parentUuid: "u-old",
+      type: "assistant",
+      sessionId: sid,
+      cwd: folder,
+      uuid: "a-old",
+      timestamp: new Date(at + 1000).toISOString(),
+      message: { id: "m-old", role: "assistant", model: "claude-test", content: [{ type: "text", text: "old answer" }], usage: { input_tokens: 1, output_tokens: 1 } },
+    };
+    writeFileSync(join(dir, sid + ".jsonl"), JSON.stringify(oldUser) + "\n" + JSON.stringify(oldReply) + "\n");
+    const from = sink.events.length;
+    c.resume(sid, "old title");
+    eq("a resumed session's history writes no events", String(sink.events.length - from), "0");
+    eq("its meta is the resumed session, with no turns yet", str(sink.lastMeta()?.id) + " " + String(num(sink.lastMeta()?.turns)), sid + " 0");
+    eq("and no tokens from the history", String(num(sink.lastMeta()?.tokensIn)), "0");
+  }
+
+  closeLightcode(app);
+  rmSync(folder, { recursive: true, force: true });
+  done();
+};
+
+main().catch((err: unknown) => {
+  console.log("FAIL " + (err instanceof Error ? err.message : "error"));
+  process.exitCode = 1;
+});

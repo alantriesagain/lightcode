@@ -1,0 +1,537 @@
+// One conversation's journal (ASSISTANT.md, Records and The journal): it follows the live events the
+// conversation applies and hands the session's meta and timeline to a JournalSink, agent-neutral.
+// Events that happen before the agent names its session are held and written once it does; a
+// resumed session's history is read through the same path and produces nothing.
+import type { Conversation } from "./conversation.ts";
+import type { ChatModel, Item } from "./model.ts";
+import { EDIT } from "./model.ts";
+import { StatusInfo } from "./status-info.ts";
+import {
+  AtEvent,
+  BlockEvent,
+  CallFacts,
+  CancelRequestEvent,
+  ConversationEvent,
+  EditedEvent,
+  EndEvent,
+  FactsEvent,
+  InfoEvent,
+  LimitEvent,
+  RequestEvent,
+  SessionEvent,
+  TaskEvent,
+  TaskUpdateEvent,
+  TurnEvent,
+} from "./event-types.ts";
+import {
+  FAILED,
+  FILES,
+  IDLE,
+  JournalSink,
+  LIMIT,
+  LIMITED,
+  MESSAGE_IN,
+  REQUEST_ANSWER,
+  REQUEST_OPEN,
+  SessionRecordMeta,
+  STOPPED,
+  SUBAGENT_END,
+  SUBAGENT_START,
+  TODOS,
+  TURN_END,
+  TURN_START,
+  WAITING,
+  WORKING,
+} from "./journal-types.ts";
+
+/** An event line held until the session has an id. */
+class HeldEvent {
+  kind: string;
+  at: number;
+  fields: unknown;
+
+  constructor(kind: string, at: number, fields: unknown) {
+    this.kind = kind;
+    this.at = at;
+    this.fields = fields;
+  }
+}
+
+/** A message sent, waiting for the turn it opens (its sender travels with it). */
+class Sender {
+  from: string;
+  text: string;
+
+  constructor(from: string, text: string) {
+    this.from = from;
+    this.text = text;
+  }
+}
+
+/** A request open in the model, as the journal first saw it. */
+class OpenRequest {
+  kind: string;
+  name: string;
+  at: number;
+
+  constructor(kind: string, name: string, at: number) {
+    this.kind = kind;
+    this.name = name;
+    this.at = at;
+  }
+}
+
+/** The status totals when a turn started, to take the turn's own share of them at its end. */
+class TurnTotals {
+  totalInput = 0;
+  totalOutput = 0;
+  cacheRead = 0;
+  cacheWrite = 0;
+  thinking = 0;
+  costUsd = 0;
+
+  take(info: StatusInfo): void {
+    this.totalInput = info.totalInput;
+    this.totalOutput = info.totalOutput;
+    this.cacheRead = info.cacheRead;
+    this.cacheWrite = info.cacheWrite;
+    this.thinking = info.thinking;
+    this.costUsd = info.costUsd;
+  }
+}
+
+/** A turn that ended, finalized once the batch's status events have been applied. */
+class PendingEnd {
+  event: EndEvent;
+  at: number;
+
+  constructor(event: EndEvent, at: number) {
+    this.event = event;
+    this.at = at;
+  }
+}
+
+/** What a rate limit said. */
+class LimitInfo {
+  resetsAt: number;
+  text: string;
+
+  constructor(resetsAt: number, text: string) {
+    this.resetsAt = resetsAt;
+    this.text = text;
+  }
+}
+
+/** The first line of `text`. */
+const firstLine = (text: string): string => {
+  const at = text.indexOf("\n");
+  return (at < 0 ? text : text.slice(0, at)).trim();
+};
+
+/** `path` relative to `folder` when it is inside it. */
+const relativeTo = (folder: string, path: string): string => {
+  const f = folder.endsWith("/") ? folder.slice(0, folder.length - 1) : folder;
+  if (f.length > 0 && path === f) return "";
+  if (f.length > 0 && path.startsWith(f + "/")) return path.slice(f.length + 1);
+  return path;
+};
+
+const delta = (now: number, then: number): number => (now > then ? now - then : 0);
+
+export class Journal {
+  readonly sink: JournalSink;
+  readonly meta = new SessionRecordMeta();
+  private readonly conversation: Conversation;
+  /** Event lines waiting for the session id. */
+  private held: HeldEvent[] = [];
+  private known = false;
+  /** Reading a resumed session's history: its events are applied but not recorded. */
+  private history = false;
+  private totals = new TurnTotals();
+  private end: PendingEnd | null = null;
+  /** Messages sent and not yet matched to the turn they opened. */
+  private senders: Sender[] = [];
+  private files: string[] = [];
+  private calls: string[] = [];
+  private requests = new Map<string, OpenRequest>();
+  private todosText = "";
+  private tasksEnded = new Map<string, boolean>();
+  private limit: LimitInfo | null = null;
+  private interrupted = false;
+  /** The state without a request waiting on top of it. */
+  private base = IDLE;
+  private info: StatusInfo | null = null;
+  private model: ChatModel | null = null;
+
+  constructor(sink: JournalSink, conversation: Conversation, agent: string, project: string, folders: string[]) {
+    this.sink = sink;
+    this.conversation = conversation;
+    this.meta.agent = agent;
+    this.meta.project = project;
+    this.meta.folder = conversation.folder;
+    for (const f of folders) this.meta.folders.push(f);
+    this.meta.state = IDLE;
+    const now = Date.now();
+    this.meta.startedMs = now;
+    this.meta.updatedMs = now;
+    this.meta.pid = process.pid;
+    conversation.journal = this;
+  }
+
+  /** A new session (a reset or a resume): what the old one held is dropped, its totals start over. */
+  startSession(): void {
+    this.meta.id = "";
+    this.meta.turns = 0;
+    this.meta.costUsd = 0;
+    this.meta.tokensIn = 0;
+    this.meta.tokensOut = 0;
+    this.meta.cacheRead = 0;
+    this.meta.cacheWrite = 0;
+    this.meta.thinking = 0;
+    this.meta.outcome = "";
+    this.meta.reason = "";
+    this.meta.startedMs = Date.now();
+    this.known = false;
+    this.history = false;
+    this.held = [];
+    this.totals = new TurnTotals();
+    this.end = null;
+    this.senders = [];
+    this.files = [];
+    this.calls = [];
+    this.requests.clear();
+    this.todosText = "";
+    this.tasksEnded.clear();
+    this.limit = null;
+    this.interrupted = false;
+    this.base = IDLE;
+    this.meta.state = IDLE;
+    this.writeMeta();
+  }
+
+  /** The conversation is about to read a session's history: apply it, record nothing. */
+  beginHistory(): void {
+    this.history = true;
+  }
+
+  /** The history read ended without a session event. */
+  endHistory(): void {
+    this.history = false;
+  }
+
+  /** The user sent `text` (or another sender when `from` names one). */
+  sent(from: string, text: string): void {
+    // A message sent is live: a resume whose agent never said its history ended stops muting here.
+    this.history = false;
+    const who = from.length === 0 ? "user" : from;
+    this.senders.push(new Sender(who, text));
+    if (who !== "user") this.emit(MESSAGE_IN, Date.now(), { from: who, text: text });
+  }
+
+  /** Request `id` was answered by the user (or went away before they answered). */
+  answered(id: string, state: string): void {
+    const request = this.requests.get(id);
+    if (request === undefined) return;
+    this.requests.delete(id);
+    const now = Date.now();
+    this.emit(REQUEST_ANSWER, now, {
+      id: id,
+      kind: request.kind,
+      waitedMs: Math.max(0, now - request.at),
+      by: "user",
+      outcome: state === "cancelled" ? "cancelled" : "answered",
+    });
+    this.syncState();
+    this.writeMeta();
+  }
+
+  /** One of lightcode's own tools put `item` to the user. */
+  requestOpened(item: Item): void {
+    const summary = item.summary.length > 0 ? item.summary : item.questions.length > 0 ? item.questions[0].question : item.text;
+    this.openRequest(item.requestId, item.category, item.name, firstLine(summary), Date.now());
+  }
+
+  /** The user asked the agent to stop the turn. */
+  interruptedTurn(): void {
+    this.interrupted = true;
+  }
+
+  /** The conversation stopped: the process ends. */
+  stopped(): void {
+    this.base = STOPPED;
+    this.syncState();
+    this.writeMeta();
+  }
+
+  /**
+   * One event the conversation applied, live or replayed. The model's clock has the event's time
+   * (`applyEvents` sets it, and an `at` event moves it to a transcript's own).
+   */
+  observe(model: ChatModel, info: StatusInfo, event: ConversationEvent): void {
+    this.info = info;
+    this.model = model;
+    if (info.transcriptPath.length > 0) this.meta.transcript = info.transcriptPath;
+    if (event instanceof AtEvent) return;
+    if (event instanceof SessionEvent) {
+      this.session(event);
+      return;
+    }
+    if (this.history) return;
+    if (event instanceof InfoEvent) {
+      const fields = event.fields;
+      if (fields !== null && fields.sessionId !== null && fields.sessionId.length > 0) this.nameSession(fields.sessionId);
+      return;
+    }
+    if (event instanceof LimitEvent) {
+      this.rateLimit(event, model.now);
+      return;
+    }
+    if (event instanceof TurnEvent) {
+      this.finishEnd();
+      this.turn(event, model.now, info);
+      return;
+    }
+    if (event instanceof EndEvent) {
+      this.end = new PendingEnd(event, model.now);
+      return;
+    }
+    if (event instanceof RequestEvent) {
+      const question = event.request.questions.length > 0 ? event.request.questions[0].question : "";
+      const summary = question.length > 0 ? question : firstLine(event.request.plan);
+      this.openRequest(event.id, event.request.category, event.request.name, summary, model.now);
+      return;
+    }
+    if (event instanceof CancelRequestEvent) {
+      this.cancelRequest(event, model.now);
+      return;
+    }
+    if (event instanceof BlockEvent) {
+      if (event.kind === "tool") {
+        const id = event.id.length > 0 ? event.id : event.key;
+        if (id.length > 0 && !this.calls.includes(id)) this.calls.push(id);
+      }
+      this.facts(event.facts, model.now);
+      return;
+    }
+    if (event instanceof FactsEvent) {
+      this.facts(event.facts, model.now);
+      return;
+    }
+    if (event instanceof EditedEvent) {
+      this.addFile(event.path);
+      return;
+    }
+    if (event instanceof TaskEvent) {
+      this.emit(SUBAGENT_START, model.now, { id: event.id, agentType: event.agentType, description: event.description, background: event.background });
+      return;
+    }
+    if (event instanceof TaskUpdateEvent) {
+      const status = event.status;
+      if ((status === "done" || status === "failed" || status === "stopped") && !this.tasksEnded.has(event.id)) {
+        this.tasksEnded.set(event.id, true);
+        this.emit(SUBAGENT_END, model.now, { id: event.id, status: status, summary: event.summary !== null ? event.summary : "" });
+      }
+      return;
+    }
+  }
+
+  /** The batch of events applied: a turn that ended there is written once the status has all of it. */
+  endBatch(): void {
+    this.finishEnd();
+  }
+
+  private session(event: SessionEvent): void {
+    this.history = false;
+    if (event.id.length > 0) this.nameSession(event.id);
+  }
+
+  /** The agent named its session: events held for it are written now. */
+  private nameSession(id: string): void {
+    if (!this.known) {
+      this.meta.id = id;
+      this.known = true;
+      for (const held of this.held) this.sink.event(this.meta.agent, this.meta.id, held.kind, held.at, held.fields);
+      this.held = [];
+      this.writeMeta();
+      return;
+    }
+    if (this.meta.id !== id) {
+      this.meta.id = id;
+      this.writeMeta();
+    }
+  }
+
+  private openRequest(id: string, kind: string, name: string, summary: string, at: number): void {
+    if (id.length === 0 || this.requests.has(id)) return;
+    this.requests.set(id, new OpenRequest(kind, name, at));
+    this.emit(REQUEST_OPEN, at, { id: id, kind: kind, name: name, summary: summary });
+    this.syncState();
+    this.writeMeta();
+  }
+
+  private cancelRequest(event: CancelRequestEvent, at: number): void {
+    const request = this.requests.get(event.id);
+    if (request === undefined) return;
+    this.requests.delete(event.id);
+    this.emit(REQUEST_ANSWER, at, {
+      id: event.id,
+      kind: request.kind,
+      waitedMs: Math.max(0, at - request.at),
+      by: "agent",
+      outcome: event.state === "answered" ? "answered" : "cancelled",
+    });
+    this.syncState();
+    this.writeMeta();
+  }
+
+  private rateLimit(event: LimitEvent, at: number): void {
+    this.limit = new LimitInfo(event.resetsAt, event.text);
+    this.emit(LIMIT, at, { resetsAt: event.resetsAt, text: event.text });
+    this.base = LIMITED;
+    this.syncState();
+    this.writeMeta();
+  }
+
+  private turn(event: TurnEvent, at: number, info: StatusInfo): void {
+    this.totals = new TurnTotals();
+    this.totals.take(info);
+    this.files = [];
+    this.calls = [];
+    this.limit = null;
+    this.interrupted = false;
+    const sender = this.senderOf(event);
+    const from = sender !== null ? sender.from : event.prompt ? "user" : "agent";
+    this.emit(TURN_START, at, { from: from, text: event.text.slice(0, 500) });
+    this.base = WORKING;
+    this.syncState();
+    this.writeMeta();
+  }
+
+  /** The sender of the message `event` opened the turn for, taken off the list; null for a turn the agent started. */
+  private senderOf(event: TurnEvent): Sender | null {
+    for (let i = 0; i < this.senders.length; i++) if (this.senders[i].text === event.text) return this.senders.splice(i, 1)[0];
+    for (let i = 0; i < this.senders.length; i++) {
+      const text = this.senders[i].text;
+      if (text.length > 0 && event.text.includes(text)) return this.senders.splice(i, 1)[0];
+    }
+    if (event.prompt && this.senders.length > 0) return this.senders.shift() ?? null;
+    return null;
+  }
+
+  private finishEnd(): void {
+    const pending = this.end;
+    if (pending === null) return;
+    this.end = null;
+    const event = pending.event;
+    const info = this.info !== null ? this.info : new StatusInfo();
+    const base = this.totals;
+    const tokensIn = delta(info.totalInput, base.totalInput) - delta(info.cacheRead, base.cacheRead) - delta(info.cacheWrite, base.cacheWrite);
+    const took: number[] = [
+      tokensIn >= 0 ? tokensIn : 0,
+      delta(info.totalOutput, base.totalOutput),
+      delta(info.cacheRead, base.cacheRead),
+      delta(info.cacheWrite, base.cacheWrite),
+      delta(info.thinking, base.thinking),
+    ];
+    // The turn's own cost: the agent's word for it, else the status cost's change over the turn
+    // (an ACP agent's usage updates); an end event's costUsd is the process's running total.
+    const cost = event.turnCostUsd >= 0 ? event.turnCostUsd : delta(info.costUsd, base.costUsd);
+    const reason = event.reason;
+    const interrupted = this.interrupted || reason === "aborted_streaming" || reason === "aborted_tools" || reason === "cancelled";
+    const outcome = this.limit !== null ? "limit" : interrupted ? "interrupted" : event.error ? "error" : "ok";
+    const why = this.limit !== null ? this.limit.text : outcome === "ok" ? "" : reason;
+    // A request left open when the turn closed was withdrawn with it (the model cancelled it too).
+    const model = this.model;
+    if (model !== null) {
+      const open: string[] = [];
+      for (const item of model.openRequests()) open.push(item.requestId);
+      for (const id of Array.from(this.requests.keys())) {
+        if (open.includes(id)) continue;
+        const request = this.requests.get(id);
+        this.requests.delete(id);
+        if (request === undefined) continue;
+        this.emit(REQUEST_ANSWER, pending.at, { id: id, kind: request.kind, waitedMs: Math.max(0, pending.at - request.at), by: "agent", outcome: "cancelled" });
+      }
+    }
+    this.emit(TURN_END, pending.at, {
+      ms: event.durationMs,
+      costUsd: cost,
+      tokensIn: took[0],
+      tokensOut: took[1],
+      cacheRead: took[2],
+      cacheWrite: took[3],
+      thinking: took[4],
+      outcome: outcome,
+      reason: why,
+      calls: this.calls.length,
+    });
+    this.meta.turns++;
+    this.meta.costUsd += cost;
+    this.meta.tokensIn += took[0];
+    this.meta.tokensOut += took[1];
+    this.meta.cacheRead += took[2];
+    this.meta.cacheWrite += took[3];
+    this.meta.thinking += took[4];
+    this.meta.outcome = outcome;
+    this.meta.reason = why;
+    this.base = outcome === "limit" ? LIMITED : outcome === "error" ? FAILED : IDLE;
+    const paths: unknown[] = [];
+    for (const path of this.files) paths.push(path);
+    this.emit(FILES, pending.at, { paths: paths });
+    this.files = [];
+    this.limit = null;
+    this.interrupted = false;
+    this.syncState();
+    this.writeMeta();
+  }
+
+  private facts(facts: CallFacts, at: number): void {
+    if (facts.todos !== null) {
+      const items: unknown[] = [];
+      const texts: string[] = [];
+      for (const todo of facts.todos) {
+        items.push({ text: todo.text, status: todo.state });
+        texts.push(todo.text + "\u0000" + todo.state);
+      }
+      const joined = texts.join("\u0001");
+      if (joined !== this.todosText) {
+        this.todosText = joined;
+        this.emit(TODOS, at, { items: items });
+      }
+    }
+    if (facts.category === EDIT && facts.paths !== null) for (const path of facts.paths) this.addFile(path);
+  }
+
+  private addFile(path: string): void {
+    const rel = relativeTo(this.meta.folder, path);
+    if (rel.length > 0 && !this.files.includes(rel)) this.files.push(rel);
+  }
+
+  private syncState(): void {
+    const state = this.requests.size > 0 ? WAITING : this.base;
+    this.meta.state = state;
+  }
+
+  private emit(kind: string, at: number, fields: unknown): void {
+    const time = at > 0 ? at : Date.now();
+    if (!this.known) {
+      this.held.push(new HeldEvent(kind, time, fields));
+      return;
+    }
+    this.sink.event(this.meta.agent, this.meta.id, kind, time, fields);
+  }
+
+  private writeMeta(): void {
+    if (!this.known) return;
+    const conversation = this.conversation;
+    const info = this.info;
+    this.meta.folder = conversation.folder;
+    this.meta.title = conversation.title;
+    const model = conversation.model.model;
+    this.meta.model = model.length > 0 ? model : info !== null && info.modelId.length > 0 ? info.modelId : conversation.modelName;
+    if (info !== null && info.transcriptPath.length > 0) this.meta.transcript = info.transcriptPath;
+    this.meta.updatedMs = Date.now();
+    this.meta.pid = process.pid;
+    this.sink.meta(this.meta);
+  }
+}

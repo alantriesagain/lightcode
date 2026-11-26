@@ -44,7 +44,7 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       const events = list(a[1]);
       const first = events.length > 0 ? events[0] : null;
       const at = trail.within("events", typeof first === "object" && first !== null ? str((first as { type?: unknown }).type) : "");
-      const n = applyEvents(c.model, c.info, a[1]);
+      const n = applyEvents(c.model, c.info, a[1], c.journal);
       trail.leave(at);
       const agent = rt.chosenAgent();
       if (agent !== null) agent.sawEvents(a[1]);

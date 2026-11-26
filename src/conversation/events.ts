@@ -7,6 +7,7 @@ import { ChatModel, Item, TaskInfo, ToolResult, TurnResult, AGENT, EDIT, READ, R
 import { programsOf } from "./command.ts";
 import { listOf } from "@lightstart/lib/json.ts";
 import { StatusInfo } from "./status-info.ts";
+import type { Journal } from "./journal.ts";
 import {
   AsideEvent,
   AtEvent,
@@ -73,6 +74,7 @@ const setInfo = (info: StatusInfo, f: InfoFields): void => {
   if (f.requests !== null) info.requests = f.requests;
   if (f.misses !== null) info.misses = f.misses;
   if (f.cacheRead !== null) info.cacheRead = f.cacheRead;
+  if (f.cacheWrite !== null) info.cacheWrite = f.cacheWrite;
   if (f.allInput !== null) info.allInput = f.allInput;
   if (f.cacheTtlMs !== null) info.cacheTtlMs = f.cacheTtlMs;
   if (f.lastRequestMs !== null) info.lastRequestMs = f.lastRequestMs;
@@ -132,18 +134,20 @@ export const openRequest = (model: ChatModel, id: string, v: unknown, parent = "
 };
 
 /** Apply `events` (an array of event objects) to `model` and `info`; answers how many it applied. They happen now unless an `at` event says when. */
-export const applyEvents = (model: ChatModel, info: StatusInfo, events: unknown): number => {
+export const applyEvents = (model: ChatModel, info: StatusInfo, events: unknown, journal: Journal | null = null): number => {
   model.now = Date.now();
   let applied = 0;
   for (const v of listOf(events)) {
     const e = decodeEvent(v);
     if (e === null) continue;
-    if (applyEvent(model, info, e)) applied++;
+    if (applyEvent(model, info, e, journal)) applied++;
   }
+  if (journal !== null) journal.endBatch();
   return applied;
 };
 
-const applyEvent = (model: ChatModel, info: StatusInfo, e: ConversationEvent): boolean => {
+const applyEvent = (model: ChatModel, info: StatusInfo, e: ConversationEvent, journal: Journal | null = null): boolean => {
+  if (journal !== null) journal.observe(model, info, e);
   if (e instanceof AtEvent) model.now = e.ms;
   else if (e instanceof SessionEvent) {
     if (e.id.length > 0) model.sessionId = e.id;

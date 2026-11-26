@@ -114,6 +114,7 @@ export class Status {
       this.add("requests", 1);
       if ((f.requests ?? 0) > 1 && read === 0) this.add("misses", 1);
       this.add("cacheRead", read);
+      this.add("cacheWrite", write);
       this.add("allInput", input + read + write);
       const creation = rec(usage.cache_creation);
       if (creation !== null && num(creation.ephemeral_1h_input_tokens) > 0) f.cacheTtlMs = 3600000;

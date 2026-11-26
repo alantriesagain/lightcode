@@ -394,6 +394,14 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
         }
       }
     }
+    // The turn's limit is recorded with the turn's end (before it, so the end knows how it ended).
+    if (r.type === "result") {
+      const found = limitMessage(r);
+      if (found.length > 0) {
+        const reset = resetFrom(found, Date.now());
+        emit({ type: "limit", resetsAt: reset > 0 ? Math.floor(reset / 1000) : 0, text: found });
+      }
+    }
     applyRecord(value, false);
     if (r.type === "result") {
       sendStatus();

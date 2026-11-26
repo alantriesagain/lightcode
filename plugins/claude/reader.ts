@@ -84,6 +84,8 @@ export class Reader {
   /** The skills an init record names, each with its file and description (the plugins the record lists locate a plugin's; the folder, a project's). */
   private readonly skillsOf: (names: string[], plugins: unknown[], folder: string) => lightcode.AgentSkill[];
   private compacted = false;
+  /** The process's running cost at its last result (total_cost_usd), so a result can say its turn's own. */
+  private processCost = 0;
   /** What each live message streams: its key prefix and its blocks' keys by index, by parent call. */
   private streams = new Map<string, { msg: string; keys: Map<number, string> }>();
   private lineCounts = new Map<string, number>();
@@ -393,7 +395,10 @@ export class Reader {
       if (limit.length > 0) this.emit({ type: "notice", text: firstLine(limit), tone: "error", ifOpen: true });
       else this.emit({ type: "notice", text: "Error: " + str(r.subtype), tone: "error", detail: errors.length > 0 ? errors.join("\n") : str(r.result), ifOpen: true });
     }
-    this.emit({ type: "end", error: isError, status: str(r.subtype), reason, durationMs: num(r.duration_ms), costUsd: num(r.total_cost_usd), text: str(r.result) });
+    const total = num(r.total_cost_usd);
+    const turnCost = total >= this.processCost ? total - this.processCost : total;
+    this.processCost = total;
+    this.emit({ type: "end", error: isError, status: str(r.subtype), reason, durationMs: num(r.duration_ms), costUsd: total, turnCostUsd: turnCost, text: str(r.result) });
     this.turnChanged();
   }
 

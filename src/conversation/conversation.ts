@@ -12,6 +12,7 @@ import { AGENT, ChatModel, Item, NOTICE, PROMPT, TEXT, THINKING, TOOL } from "./
 import { Ask, Reply, replyText } from "./requests.ts";
 import { StatusInfo } from "./status-info.ts";
 import { SessionStore } from "./session-store.ts";
+import type { Journal } from "./journal.ts";
 
 
 export class Exchange {
@@ -46,6 +47,8 @@ export class Conversation {
   store: SessionStore | null = null;
   /** What the status bar shows about this session. */
   info = new StatusInfo();
+  /** What the session records (null: nothing is journaled). */
+  journal: Journal | null = null;
   /** The requests lightcode's own tools put to the user, by request id. */
   private asks = new Map<string, Ask>();
   private askSeq = 0;
@@ -134,6 +137,7 @@ export class Conversation {
 
   /** Stop the agent and start over with an empty chat. */
   reset(): void {
+    if (this.journal !== null) this.journal.startSession();
     this.agent.reset();
     this.settleAsks(true);
     this.info = this.freshInfo();
@@ -156,6 +160,7 @@ export class Conversation {
     // Named by that model until the agent reports one, its window the one stored.
     this.info.modelHint = this.modelHintFor(this.modelName);
     if (meta !== null && meta.contextWindow > 0) this.info.knownWindow = meta.contextWindow;
+    if (this.journal !== null) this.journal.beginHistory();
     this.agent.resume(id);
     this.changed();
   }
@@ -164,6 +169,7 @@ export class Conversation {
   loadEarlier(): boolean {
     const model = this.model;
     const info = this.info;
+    if (this.journal !== null) this.journal.beginHistory();
     this.model = new ChatModel();
     this.info = this.freshInfo();
     try {
@@ -171,6 +177,7 @@ export class Conversation {
     } catch {
       // Fall through: put back what was there.
     }
+    if (this.journal !== null) this.journal.endHistory();
     this.model = model;
     this.info = info;
     return false;
@@ -206,6 +213,7 @@ export class Conversation {
 
   /** Send a message (queued by the agent while a turn runs). Answers "" or why it could not. */
   send(text: string, images: ImageBlock[], from: string = ""): string {
+    if (this.journal !== null) this.journal.sent(from, text);
     return this.agent.send(text, images, from);
   }
 
@@ -257,6 +265,7 @@ export class Conversation {
   }
 
   interrupt(): void {
+    if (this.journal !== null) this.journal.interruptedTurn();
     this.agent.interrupt();
   }
 
@@ -272,6 +281,7 @@ export class Conversation {
 
   /** Answer request `item` with the user's reply: the tool's that asked, else the agent's. */
   respond(item: Item, reply: Reply): void {
+    if (this.journal !== null) this.journal.answered(item.requestId, reply.state);
     const ask = this.asks.get(item.requestId);
     if (ask === undefined) {
       this.agent.respond(item, reply);
@@ -287,12 +297,14 @@ export class Conversation {
   /** Put `request` (a request event's fields) to the user for one of lightcode's own tools, under `parent` when it names a call; `ask` hears the reply. */
   ask(ask: Ask, request: unknown, parent = ""): void {
     const id = "ask" + String(++this.askSeq);
-    if (openRequest(this.model, id, request, parent) === null) {
+    const item = openRequest(this.model, id, request, parent);
+    if (item === null) {
       const fn = ask.onReplied;
       if (fn !== null) fn(replyText(new Reply("cancelled")));
       return;
     }
     this.asks.set(id, ask);
+    if (this.journal !== null) this.journal.requestOpened(item);
     this.changed();
   }
 
@@ -317,10 +329,12 @@ export class Conversation {
 
   /** Let the agent end after its turn, killing it after a grace period. */
   stop(): void {
+    if (this.journal !== null) this.journal.stopped();
     this.agent.stop();
   }
 
   kill(): void {
+    if (this.journal !== null) this.journal.stopped();
     this.agent.kill();
   }
 }

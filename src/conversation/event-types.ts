@@ -36,6 +36,7 @@ export class InfoFields {
   requests: number | null = null;
   misses: number | null = null;
   cacheRead: number | null = null;
+  cacheWrite: number | null = null;
   allInput: number | null = null;
   cacheTtlMs: number | null = null;
   lastRequestMs: number | null = null;
@@ -143,7 +144,10 @@ export class EndEvent extends ConversationEvent {
   reason = "";
   status = "";
   durationMs = 0;
+  /** The agent process's running cost, as Claude Code's result says it. */
   costUsd = 0;
+  /** This turn's own cost; -1 when the agent does not say (the journal then takes the status cost's change over the turn). */
+  turnCostUsd = -1;
   text = "";
 }
 
@@ -283,6 +287,12 @@ export class CancelRequestEvent extends ConversationEvent {
   state = "";
 }
 
+/** A rate limit stopped the turn. */
+export class LimitEvent extends ConversationEvent {
+  resetsAt = 0;
+  text = "";
+}
+
 /** The model, context and cost as the agent reports them. */
 export class UsageEvent extends ConversationEvent {
   model = "";
@@ -328,6 +338,7 @@ const infoFieldsOf = (v: unknown): InfoFields | null => {
   f.requests = numberOrNull(r.requests);
   f.misses = numberOrNull(r.misses);
   f.cacheRead = numberOrNull(r.cacheRead);
+  f.cacheWrite = numberOrNull(r.cacheWrite);
   f.allInput = numberOrNull(r.allInput);
   f.cacheTtlMs = numberOrNull(r.cacheTtlMs);
   f.lastRequestMs = numberOrNull(r.lastRequestMs);
@@ -548,6 +559,7 @@ export const decodeEvent = (v: unknown): ConversationEvent | null => {
     e.status = str(r.status);
     e.durationMs = num(r.durationMs, 0);
     e.costUsd = num(r.costUsd, 0);
+    e.turnCostUsd = num(r.turnCostUsd, -1);
     e.text = str(r.text);
     return e;
   }
@@ -703,6 +715,13 @@ export const decodeEvent = (v: unknown): ConversationEvent | null => {
     const e = new CancelRequestEvent();
     fill(e, r, type);
     e.state = str(r.state);
+    return e;
+  }
+  if (type === "limit") {
+    const e = new LimitEvent();
+    fill(e, r, type);
+    e.resetsAt = num(r.resetsAt, 0);
+    e.text = str(r.text);
     return e;
   }
   if (type === "usage") {

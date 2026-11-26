@@ -45,6 +45,7 @@ export class StatusInfo {
   requests = 0;
   misses = 0;
   cacheRead = 0;
+  cacheWrite = 0;
   allInput = 0;
   cacheTtlMs = 0;
   lastRequestMs = 0;
