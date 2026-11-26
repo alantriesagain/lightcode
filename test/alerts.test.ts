@@ -30,6 +30,10 @@ const wait = (ms: number): Promise<void> =>
   });
 
 const main = async (): Promise<void> => {
+  // What "via": "auto" reads, as on a plain local terminal: an SSH session (the test run over ssh), kitty or
+  // iTerm2 would pick the terminal's notification and the notify-send checks below would see none.
+  for (const name of ["SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT", "TERM_PROGRAM", "KITTY_WINDOW_ID"]) delete process.env[name];
+  process.env["TERM"] = "xterm-256color";
   const folder = mkdtempSync(join(tmpdir(), "lightcode-alerts-"));
   const recorder = join(folder, "notify.sh");
   writeFileSync(recorder, "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$LIGHTCODE_ALERTS_LOG\"\n");

@@ -811,6 +811,8 @@ const main = async (): Promise<void> => {
     agent2.receive(new Incoming("session/load", { sessionId: sid, cwd: rig.folder, mcpServers: [] }, "1"));
     await until(() => out2.some((line) => line.includes('"id":1,')));
     ok("a load in a fresh agent keeps the custom entry", readFileSync(file, "utf8").includes('"customType":"note"') && readFileSync(file, "utf8").includes("custom-marker"));
+    // The second agent watches the rig's plugin folder too: stopped as the rig's own is.
+    agent2.stop();
     rig.close();
   }
 

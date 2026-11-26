@@ -13,7 +13,8 @@ Open issues found along the way, each with what is known.
   natively. Not reproduced since in six parallel runs, and the checks already poll with a 15 s
   timeout rather than a fixed wait, so the original "fixed wait like `changes.test.ts` had"
   diagnosis no longer matches the file. Leave open in case it recurs, but the cause needs a fresh
-  look if it does.
+  look if it does. The same three checks failed on the Mac in a parallel run and once more while
+  the Mac was busy, and passed three runs in a row alone (9 s each): it fails under load, on both.
 - Alerts ring whether or not the terminal has focus: light's terminal host does not report focus
   (`CSI ?1004h`, then `ESC [ I` and `ESC [ O`). With it, the alerts plugin can alert only when the
   window is in the background.
