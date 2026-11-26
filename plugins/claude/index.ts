@@ -230,7 +230,8 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     const config = api.fs.env("CLAUDE_CONFIG_DIR");
     return config.length > 0 ? config + "/projects" : api.fs.home() + "/.claude/projects";
   };
-  const projectDir = (f: string): string => projectsRoot() + "/" + f.replace(/[^A-Za-z0-9]/g, "-");
+  // Claude Code names a project folder after its process's cwd, which has its links resolved.
+  const projectDir = (f: string): string => projectsRoot() + "/" + api.fs.realpath(f).replace(/[^A-Za-z0-9]/g, "-");
   const fileOf = (sid: string): string => (safeId(sid) ? projectDir(folder || api.state.active().folder) + "/" + sid + ".jsonl" : "");
   /** The pid of a live Claude running `sid` that lightcode did not start, from the records Claude Code keeps beside its projects folder (sessions/<pid>.json) and its process in /proc; 0 when none, and always 0 without /proc (macOS). */
   const runningElsewhere = (sid: string): number => {
@@ -974,7 +975,8 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     },
     sessions(f) {
       const out: lightcode.AgentSession[] = [];
-      const dir = projectDir(f);
+      const real = api.fs.realpath(f);
+      const dir = projectDir(real);
       for (const e of api.fs.list(dir)) {
         if (!e.file || !e.name.endsWith(".jsonl") || e.name.startsWith("agent-") || e.size === 0) continue;
         const sid = e.name.slice(0, e.name.length - 6);
@@ -985,7 +987,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
           listed.set(e.name, cached);
         }
         const s = cached.s;
-        if (s.cwd.length > 0 && s.cwd !== f) continue;
+        if (s.cwd.length > 0 && s.cwd !== real) continue;
         out.push({ id: sid, title: s.title, firstPrompt: s.firstPrompt, lastPrompt: s.lastPrompt, cwd: s.cwd, model: s.model, mtimeMs: s.mtimeMs, size: s.size });
       }
       return out.sort((a, b) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0));

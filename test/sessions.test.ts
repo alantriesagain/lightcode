@@ -2,13 +2,14 @@
 // Claude Code's sessions as its plugin lists them, on a synthetic projects folder: titles from the
 // tail (the latest custom or AI title, found past the first tail window), the first real prompt
 // from the head (slash-command echoes and meta records skipped), sessions of another folder left
-// out, a 1 GB sparse file listed without reading it whole; and history windows (services/window.ts)
+// out, a folder reached through a link listed under its real path, a 1 GB sparse file listed
+// without reading it whole; and history windows (services/window.ts)
 // over a 120 MB file walked back to the start at line boundaries (a 3 MB line grows its window; a
 // line still being written is left out; bookkeeping records are dropped). A session resumed shows
 // the subagent its Agent call ran, from the subagent's meta file, and says when another Claude runs
 // it: a live process in Claude Code's records (sessions/<pid>.json) that lightcode did not start.
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOTICE, TOOL } from "../src/conversation/model.ts";
@@ -140,6 +141,16 @@ ok("listing a 1 GB and a 120 MB file reads heads and tails only (under 1 s)", li
 appendFileSync(join(dir, "cccccccc-0000-0000-0000-000000000003.jsonl"), rec({ type: "ai-title", aiTitle: "Now titled" }));
 eq("a changed file is read again", listOf(folder).filter((s: Listed) => s.id.startsWith("cccc"))[0].title, "Now titled");
 
+// A folder reached through a link: Claude Code keeps its sessions under the folder's real path,
+// with that path as their cwd, and the plugin lists them under the link.
+const realFolder = realpathSync(mkdtempSync(join(tmpdir(), "code-sessions-real-")));
+const linked = join(base, "linked");
+symlinkSync(realFolder, linked);
+const linkedId = "eeeeeeee-0000-0000-0000-000000000007";
+mkdirSync(projectDir(root, realFolder), { recursive: true });
+writeFileSync(join(projectDir(root, realFolder), linkedId + ".jsonl"), '{"type":"user","message":{"role":"user","content":"Through the link"},"uuid":"l0","cwd":' + JSON.stringify(realFolder) + "}\n");
+eq("a folder reached through a link lists the sessions under its real path", listOf(linked).map((s: Listed) => s.id).join(","), linkedId);
+
 // History, newest window first, walked back to the start; the records the plugin never shows left out.
 const SKIP = ['{"type":"file-history-snapshot"', '{"type":"file-history-delta"', '{"type":"queue-operation"', '{"type":"atis-latch"', '{"type":"last-prompt"', '{"type":"mode"'];
 let before = -1;
@@ -260,6 +271,7 @@ if (existsSync("/proc/self/stat")) {
 closeLightcode(w);
 rmSync(base, { recursive: true, force: true });
 rmSync(home, { recursive: true, force: true });
+rmSync(realFolder, { recursive: true, force: true });
 done();
 };
 
