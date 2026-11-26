@@ -92,6 +92,18 @@ export class SessionRecordMeta {
   pid = 0;
   /** Where the agent keeps the transcript ("" when it does not say). */
   transcript = "";
+  // The fields below are the session store's (what a resume and the Sessions tab read back:
+  // src/services/sessions.ts), never the journal's; the records store merges each writer's own
+  // fields into one meta, so neither writes over the other's.
+  /** Who gave the title: "claude" (a cheap model's), "user" (/rename), "" when no one did. */
+  titleBy = "";
+  effort = "";
+  /** The context window the agent last reported (0: not seen). */
+  contextWindow = 0;
+  /** The commit HEAD was on when the session started ("" before its first turn). */
+  baseCommit = "";
+  /** The file the code column last showed in it (folder-relative), opened again on a resume. */
+  file = "";
 
   toJson(): unknown {
     const folders: unknown[] = [];
@@ -120,6 +132,11 @@ export class SessionRecordMeta {
       model: this.model,
       pid: this.pid,
       transcript: this.transcript,
+      titleBy: this.titleBy,
+      effort: this.effort,
+      contextWindow: this.contextWindow,
+      baseCommit: this.baseCommit,
+      file: this.file,
     };
   }
 }

@@ -44,6 +44,11 @@ const metaOf = (value: unknown): SessionRecordMeta | null => {
   m.model = str(r["model"]);
   m.pid = num(r["pid"], 0);
   m.transcript = str(r["transcript"]);
+  m.titleBy = str(r["titleBy"]);
+  m.effort = str(r["effort"]);
+  m.contextWindow = num(r["contextWindow"], 0);
+  m.baseCommit = str(r["baseCommit"]);
+  m.file = str(r["file"]);
   return m;
 };
 

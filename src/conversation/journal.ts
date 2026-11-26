@@ -31,6 +31,7 @@ import {
   LIMIT,
   LIMITED,
   MESSAGE_IN,
+  NOTE,
   REQUEST_ANSWER,
   REQUEST_OPEN,
   SessionRecordMeta,
@@ -249,6 +250,11 @@ export class Journal {
   requestOpened(item: Item): void {
     const summary = item.summary.length > 0 ? item.summary : item.questions.length > 0 ? item.questions[0].question : item.text;
     this.openRequest(item.requestId, item.category, item.name, firstLine(summary), Date.now());
+  }
+
+  /** A note worth keeping about the session (journal-types.ts, note): `tag` says what kind, `by` who wrote it ("agent" or "user"). */
+  note(tag: string, text: string, by: string): void {
+    this.emit(NOTE, Date.now(), { tag: tag, text: text, by: by });
   }
 
   /** The user asked the agent to stop the turn. */
