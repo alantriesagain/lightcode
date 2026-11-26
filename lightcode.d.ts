@@ -57,7 +57,7 @@ declare namespace lightcode {
   }
 
   /** The hooks a plugin can listen to; most listeners get nothing and read what changed (requestOpened's gets the request). */
-  type Hook = "conversationChanged" | "sessionsChanged" | "filesLoaded" | "statusLoaded" | "folderChanged" | "baseChanged" | "fileShown" | "requestOpened" | "messageSending" | "keymapChanged" | "approvalChanged" | "messageChanged" | "toolsChanged" | "harnessChanged";
+  type Hook = "conversationChanged" | "sessionsChanged" | "filesLoaded" | "statusLoaded" | "folderChanged" | "baseChanged" | "fileShown" | "requestOpened" | "messageSending" | "keymapChanged" | "approvalChanged" | "messageChanged" | "clipboardChanged" | "toolsChanged" | "harnessChanged";
 
   /** A piece of a row in one style; colors are "#rrggbb", "0"…"255" or a name ("gray", "cyan"). */
   interface Run {
@@ -806,6 +806,8 @@ declare namespace lightcode {
     clipboard: {
       /** Put `text` on it; "" when it went, else why not (also said in the status bar). */
       copy(text: string): string;
+      /** The texts lightcode copied during this run, newest first, at most 50; in memory only. */
+      history(): string[];
     };
     /** The core's own widgets, mounted as columns by the plugin that owns their role. */
     widgets: {

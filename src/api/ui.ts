@@ -288,6 +288,8 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
     }
     case "clipboard.copy":
       return answer(h.screen.copy(str(a[0])));
+    case "clipboard.history":
+      return answerText(listText(h.screen.clipboardHistory().map((t: string) => json(t))));
   }
   return null;
 };
@@ -354,6 +356,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
 
 /** The `clipboard` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_CLIPBOARD = new PreludePart("clipboard", `        copy: (text) => call("clipboard.copy", String(text)),
+        history: () => call("clipboard.history"),
 `);
 
 /** The `languages` namespace of the plugin API, its JS side: the calls these answers take. */

@@ -13,6 +13,9 @@ import { BandPart, Column, MenuEntry, Panel, Segments } from "./contributions.ts
 /** How long a message stays in the status bar before the key hints come back. */
 const MESSAGE_MS = 8000;
 
+/** How many copies the clipboard history keeps, newest first. */
+const CLIPBOARD_HISTORY = 50;
+
 /** Put the columns a saved order names first, in that order, in place: a saved id missing from `columns` is skipped, and the columns it does not name follow in their own order. */
 export const applySavedOrder = (columns: Column[], saved: string[]): void => {
   let position = 0;
@@ -53,6 +56,8 @@ export class ScreenController extends Controller {
   readonly segments = new Segments();
   /** The system clipboard (does nothing until the entry configures it). */
   readonly clipboard = new Clipboard();
+  /** The texts copied this run, newest first, at most `CLIPBOARD_HISTORY`; in memory only. */
+  readonly clipboardHistorySignal = signal<string[]>([]);
   /** Called with the input that takes the terminal's focus; with the named columns (every column for []) of the screen as drawn, set by what owns the renderer (null where nothing draws); with a line worth logging. */
   onFocusInput: ((input: TInput | null) => void) | null = null;
   onScreen: ((columns: string[]) => string) | null = null;
@@ -242,11 +247,22 @@ export class ScreenController extends Controller {
     if (this.copy(text).length === 0) this.tell("copied " + (rows > 1 ? String(rows) + " lines" : String(text.length) + (text.length === 1 ? " character" : " characters")));
   }
 
-  /** Put `text` on the clipboard; "" when it went, else why not (said in the status bar too). */
+  /** Put `text` on the clipboard, recording it in the history; "" when it went, else why not (said in the status bar too). */
   copy(text: string): string {
+    if (text.length > 0) {
+      const history = this.clipboardHistorySignal.peek().filter((t: string) => t !== text);
+      history.unshift(text);
+      if (history.length > CLIPBOARD_HISTORY) history.length = CLIPBOARD_HISTORY;
+      this.clipboardHistorySignal.value = history;
+    }
     const error = this.clipboard.copy(text);
     if (error.length > 0) this.tell("cannot copy: " + error);
     return error;
+  }
+
+  /** The texts copied this run, newest first, at most 50; a copy of the list. */
+  clipboardHistory(): string[] {
+    return this.clipboardHistorySignal.peek().slice();
   }
 
   /** Show `text` in the status bar for a while (and in the log); the same text already shown is noted again without changing the message. */
