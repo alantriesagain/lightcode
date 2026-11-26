@@ -64,7 +64,7 @@ export class SessionController extends Controller {
   readonly agents: Agent[] = [];
   /** lightcode's store (null with --ephemeral) and the title writer, shared by every conversation. */
   store: Store | null = null;
-  /** The folder's session records over the sessions model (null without a store). */
+  /** The folder's session records (null before a store or the memory one is made). */
   records: SessionRecords | null = null;
   /** The folder's session rows, newest first (the records write them as they land). */
   readonly sessionRows = signal<readonly SessionsRow[]>([]);
@@ -120,30 +120,19 @@ export class SessionController extends Controller {
     this.harness.userPromptPath = this.userPromptPath();
     this.setTrusted(store === null || store.trusted(folder));
     let historyDir = "";
-    if (store !== null) {
-      let records: Records | null = null;
-      let project = "";
-      if (this.recordsRoot.length > 0) {
-        records = new Records(this.recordsRoot);
-        records.onNote = (text: string) => this.note(text);
-        const record = records.project(folder);
-        records.importFolder(folder, record);
-        project = record.id;
-      }
-      const kept = new SessionRecords(store, records, this.sessionRows, this.skillRows);
-      kept.onNote = (text: string) => this.note(text);
-      this.records = kept;
-      await kept.open(folder);
-      this.conversation.store = kept;
-      if (records !== null) {
-        historyDir = records.historyPath(project);
-        new Journal(records, this.conversation, this.agentId.peek(), project, [realPath(folder)]);
-      } else this.conversation.journal = null;
-    } else {
-      this.records = null;
-      this.conversation.store = null;
-      this.conversation.journal = null;
-    }
+    // An empty root is this run's memory: nothing is written, and the journal follows the same path.
+    // Without a store (--ephemeral) the records are this run's memory too.
+    const records = new Records(store !== null ? this.recordsRoot : "");
+    records.onNote = (text: string) => this.note(text);
+    const record = records.project(folder);
+    records.importFolder(folder, record);
+    const kept = new SessionRecords(store, records, this.sessionRows, this.skillRows);
+    kept.onNote = (text: string) => this.note(text);
+    this.records = kept;
+    await kept.open(folder);
+    this.conversation.store = kept;
+    if (store !== null && this.recordsRoot.length > 0) historyDir = records.historyPath(record.id);
+    new Journal(records, this.conversation, this.agentId.peek(), record.id, [realPath(folder)]);
     this.history = new PromptHistory(historyDir);
     // A fresh status that starts from the limits the store saw last.
     this.conversation.reset();

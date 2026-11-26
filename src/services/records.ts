@@ -1,9 +1,11 @@
 // The records store (ASSISTANT.md, Records): what a session did, under ~/.lightcode/records/ by
 // default, as a whole meta.json per session, an appended events.jsonl timeline and a project.json
 // per project. Each session's files have one writer and every read comes from disk, so two
-// lightcodes may share a root. Natively class instances do not stringify, so a meta is written as
-// the literal its toJson builds, an event line as JSON text assembled from its fields, and a read
-// parses short-lived values into classes.
+// lightcodes may share a root. A store made with an empty root keeps the same metas and a bounded
+// timeline in memory for this run and writes nothing: that is records off for a test, a selftest or
+// --ephemeral. Natively class instances do not stringify, so a meta is written as the literal its
+// toJson builds, an event line as JSON text assembled from its fields, and a read parses short-lived
+// values into classes.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -110,9 +112,14 @@ const copyStore = (from: SessionRecordMeta, to: SessionRecordMeta): void => {
 
 const hashOf = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
+/** The event lines a memory store keeps per session; older ones are dropped. */
+const MEMORY_EVENTS = 2000;
+
 /** The records store: sessions/<agent>-<id>/meta.json and events.jsonl, projects/<id>/project.json. */
 export class Records extends JournalSink {
   readonly root: string;
+  /** Whether this run's records live in memory only (an empty root): nothing is written. */
+  readonly memory: boolean;
   /** Where a write that fails is reported (the file and the error); a failure never throws. */
   onNote: ((text: string) => void) | null = null;
   /** Called after a meta is written, so a view listing the sessions follows it. */
@@ -121,10 +128,13 @@ export class Records extends JournalSink {
   private readonly cache = new Map<string, SessionRecordMeta>();
   /** Each folder's project, so a listing reads git once per folder. */
   private readonly projects = new Map<string, ProjectRecord>();
+  /** The timeline of a memory store, per session, oldest lines dropped past MEMORY_EVENTS. */
+  private readonly memEvents = new Map<string, string[]>();
 
   constructor(root: string) {
     super();
     this.root = root;
+    this.memory = root.length === 0;
   }
 
   static defaultRoot(): string {
@@ -155,11 +165,12 @@ export class Records extends JournalSink {
     return join(this.root, "imported", hashOf(realPath(folder)));
   }
 
-  /** The meta on disk for `agent` and `id`, or a blank one (cached once it is written). */
+  /** The meta for `agent` and `id`, or a blank one (cached once it is written). */
   private load(agent: string, id: string): SessionRecordMeta {
     const key = this.keyOf(agent, id);
     const hit = this.cache.get(key);
     if (hit !== undefined) return hit;
+    if (this.memory) return new SessionRecordMeta();
     const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")));
     if (m !== null) {
       this.cache.set(key, m);
@@ -178,7 +189,7 @@ export class Records extends JournalSink {
     if (this.onNote !== null) this.onNote(text);
   }
 
-  /** Append one event line, `{"v":1,"at":at,"kind":kind, ...fields}` (a field named v, at or kind is left out), making the folder when missing. */
+  /** Append one event line, `{"v":1,"at":at,"kind":kind, ...fields}` (a field named v, at or kind is left out), making the folder when missing. A memory store keeps a bounded timeline instead. */
   event(agent: string, session: string, kind: string, at: number, fields: unknown): void {
     const keys: string[] = ["v", "at", "kind"];
     const values: string[] = [JSON.stringify(JOURNAL_VERSION), JSON.stringify(at), JSON.stringify(kind)];
@@ -192,6 +203,17 @@ export class Records extends JournalSink {
         values.push(written === undefined ? "null" : written);
       }
     const line = objectText(keys, values) + "\n";
+    if (this.memory) {
+      const key = this.keyOf(agent, session);
+      let kept = this.memEvents.get(key);
+      if (kept === undefined) {
+        kept = [];
+        this.memEvents.set(key, kept);
+      }
+      kept.push(line);
+      if (kept.length > MEMORY_EVENTS) kept.splice(0, kept.length - MEMORY_EVENTS);
+      return;
+    }
     const path = this.eventsPath(agent, session);
     try {
       mkdirSync(this.sessionDir(agent, session), { recursive: true });
@@ -232,6 +254,10 @@ export class Records extends JournalSink {
   }
 
   private writeMeta(m: SessionRecordMeta): void {
+    if (this.memory) {
+      this.wrote(m.agent, m.id, m);
+      return;
+    }
     const path = this.metaPath(m.agent, m.id);
     try {
       writeAtomic(path, JSON.stringify(m.toJson(), null, 2) + "\n");
@@ -251,6 +277,10 @@ export class Records extends JournalSink {
     const cached = this.projects.get(real);
     if (cached !== undefined) return cached;
     const fresh = projectOf(folder);
+    if (this.memory) {
+      this.projects.set(real, fresh);
+      return fresh;
+    }
     const path = this.projectPath(fresh.id);
     let kept: ProjectRecord | null = null;
     if (existsSync(path)) kept = projectOfText(readTextOr(path, ""));
@@ -282,6 +312,7 @@ export class Records extends JournalSink {
     const key = this.keyOf(agent, id);
     const hit = this.cache.get(key);
     if (hit !== undefined) return hit;
+    if (this.memory) return null;
     const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")));
     if (m !== null) this.cache.set(key, m);
     return m;
@@ -299,6 +330,7 @@ export class Records extends JournalSink {
    * happen once; the old files stay where they are.
    */
   importFolder(folder: string, project: ProjectRecord): void {
+    if (this.memory) return;
     const marker = this.markerPath(folder);
     if (existsSync(marker)) return;
     const real = realPath(folder);
@@ -382,15 +414,19 @@ export class Records extends JournalSink {
   /** Every session's meta, newest updatedMs first; a meta that does not parse is skipped. */
   sessions(): SessionRecordMeta[] {
     const out: SessionRecordMeta[] = [];
-    let names: string[] = [];
-    try {
-      names = readdirSync(join(this.root, "sessions"));
-    } catch {
-      names = [];
-    }
-    for (const name of names) {
-      const m = metaOf(parseJson(readTextOr(join(this.root, "sessions", name, "meta.json"), "")));
-      if (m !== null) out.push(m);
+    if (this.memory) {
+      for (const m of this.cache.values()) if (m.id.length > 0) out.push(m);
+    } else {
+      let names: string[] = [];
+      try {
+        names = readdirSync(join(this.root, "sessions"));
+      } catch {
+        names = [];
+      }
+      for (const name of names) {
+        const m = metaOf(parseJson(readTextOr(join(this.root, "sessions", name, "meta.json"), "")));
+        if (m !== null) out.push(m);
+      }
     }
     out.sort((a: SessionRecordMeta, b: SessionRecordMeta): number => {
       if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
@@ -431,7 +467,8 @@ export class Records extends JournalSink {
   /** The raw event lines at or after `sinceMs`, in order. */
   events(agent: string, id: string, sinceMs: number): string[] {
     const out: string[] = [];
-    const text = readTextOr(this.eventsPath(agent, id), "");
+    const memory = this.memEvents.get(this.keyOf(agent, id));
+    const text = memory !== undefined ? memory.join("") : this.memory ? "" : readTextOr(this.eventsPath(agent, id), "");
     for (const line of text.split("\n")) {
       if (line.length === 0) continue;
       const r = recordOf(parseJson(line));

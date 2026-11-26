@@ -3,8 +3,9 @@
 // session store's title survives the journal's later writes, and the journal's cost survives the
 // store's; a second lightcode over the same folder and root writes its own session without losing
 // the first's; an old sessions.jsonl and history.jsonl are imported once; the composer's history
-// comes back from the project's file; with no records root nothing is written under it.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// comes back from the project's file; with no records root the journal keeps the session in memory,
+// its turns reach the record and the status bar and a note is kept, and nothing is written.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PromptHistory } from "../src/conversation/history.ts";
@@ -99,19 +100,34 @@ const main = async (): Promise<void> => {
   eq("the import runs once: the old history line stays one", String(readFileSync(historyPath, "utf8").split('"old prompt"').length - 1), "1");
   closeLightcode(w2);
 
-  // With no records root nothing is written under the store's root.
+  // With no records root the journal is this run's memory: its turns reach the record and the status
+  // bar, a note is kept, and nothing is written under any records root.
   const noneHome = join(base, "none-home");
   const noneFolder = join(base, "none-repo");
   mkdirSync(noneFolder, { recursive: true });
+  // The app's default records root is this home: it must not be touched.
+  process.env["LIGHTCODE_HOME"] = noneHome;
   const w3 = await openLightcode({ folder: noneFolder, plugins });
   await w3.host.session.useStore(new Store(noneHome));
   const c3 = w3.host.conversation;
+  const mem = w3.host.session.records;
+  if (mem === null) throw new Error("no records");
   c3.send("hello", []);
   c3.receive(JSON.stringify(init("sess-3")));
   c3.receive(JSON.stringify(userRecord("hello")));
   c3.receive(JSON.stringify(resultRecord(0.1)));
-  ok("with no records root: the session is answered from memory", w3.host.session.records?.session("sess-3", noneFolder) !== null);
-  ok("and nothing is written under the store's root", !existsSync(join(noneHome, "records")) && !existsSync(join(noneFolder, ".lightcode", "sessions.jsonl")));
+  eq("with records off a turn's cost reaches the session's record", mem.session("sess-3", noneFolder)?.costUsd.toFixed(2) ?? "none", "0.10");
+  eq("and the status bar's", c3.info.costUsd.toFixed(2), "0.10");
+  c3.send("again", []);
+  c3.receive(JSON.stringify(userRecord("again")));
+  c3.receive(JSON.stringify(resultRecord(0.3)));
+  eq("a second turn adds to it", mem.session("sess-3", noneFolder)?.costUsd.toFixed(2) ?? "none", "0.30");
+  eq("and the status bar follows", c3.info.costUsd.toFixed(2), "0.30");
+  eq("a note is kept", w3.js.answer("records.note", JSON.stringify(["decision", "kept in memory", "agent"])).text, "true");
+  ok("and its event is in the memory timeline", mem.records.events("claude", "sess-3", 0).some((l) => l.includes('"kind":"note"')));
+  const homeEntries = existsSync(noneHome) ? readdirSync(noneHome) : [];
+  const folderEntries = existsSync(join(noneFolder, ".lightcode")) ? readdirSync(join(noneFolder, ".lightcode")) : [];
+  ok("and nothing is written under the store's home or the app's folder", homeEntries.length === 0 && folderEntries.length === 0 && !existsSync(join(noneHome, "records")) && !existsSync(join(noneFolder, ".lightcode", "sessions.jsonl")));
   closeLightcode(w3);
 
   rmSync(base, { recursive: true, force: true });

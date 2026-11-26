@@ -1,8 +1,8 @@
 // ffi: @lightstart/plugins/native/ffi.json
 // The note plugin and the records namespace: the Note tool over lightcode's MCP server keeps a note
 // with by "agent", the user's /note keeps one with by "user" and says so, an empty text or an
-// unknown tag is refused, and without a journal the call answers false and /note says the note was
-// not kept. With the plugin switched off there is no Note tool and no /note.
+// unknown tag is refused, and with the conversation's journal set to null the call answers false and
+// /note says the note was not kept. With the plugin switched off there is no Note tool and no /note.
 import { mkdtempSync, rmSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";

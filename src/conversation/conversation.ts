@@ -43,7 +43,7 @@ export class Conversation {
   onNote: ((text: string) => void) | null = null;
   /** Called with every line written to the agent (tests read the exact text here). */
   onWrite: ((line: string) => void) | null = null;
-  /** The app's session records (null: nothing is kept, as with --ephemeral). */
+  /** The app's session records (null before one is made; --ephemeral's are this run's memory). */
   store: SessionStore | null = null;
   /** What the status bar shows about this session. */
   info = new StatusInfo();

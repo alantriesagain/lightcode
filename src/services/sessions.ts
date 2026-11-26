@@ -1,8 +1,9 @@
 // The folder's session records (the conversation's SessionStore), answered from the records store
-// (src/services/records.ts) when there is one: one meta per session, the journal's fields and the
-// session store's merged into it. With no records root (a test, --ephemeral) they are this run's
-// memory. The session rows a view follows are refreshed from the metas as they land. The skill runs
-// of the folder's sessions stay the folder's model (`.lightcode/skills.jsonl`), summed per skill.
+// (src/services/records.ts): one meta per session, the journal's fields and the session store's
+// merged into it. A store with no root keeps them in memory for this run, so the journal, the status
+// and a resume follow the same path with records off. The session rows a view follows are refreshed
+// from the metas as they land. The skill runs of the folder's sessions stay the folder's model
+// (`.lightcode/skills.jsonl`), summed per skill.
 import { LiveRows, modelQuery } from "@lightstart/light/model/binder";
 import { effect } from "@lightstart/light/signals";
 import { realPath } from "@lightstart/lib/fs.ts";
@@ -53,9 +54,10 @@ const sessionOf = (m: SessionRecordMeta): SessionMeta => {
 const rowOf = (m: SessionMeta): SessionsRow => new SessionsRow(m.id, m.title, m.titleBy, m.createdMs, m.updatedMs, m.costUsd, m.thinkingTokens, m.model, m.effort, m.contextWindow, m.baseCommit, m.file, m.agent);
 
 export class SessionRecords extends SessionStore {
-  readonly store: Store;
-  /** The records store (null: this run's memory only). */
-  readonly records: Records | null;
+  /** lightcode's store (null with --ephemeral). */
+  readonly store: Store | null;
+  /** The records store, on disk or this run's memory. */
+  readonly records: Records;
   /** The folder whose records these are ("" before one opens). */
   folder = "";
   onNote: ((text: string) => void) | null = null;
@@ -64,13 +66,11 @@ export class SessionRecords extends SessionStore {
   private following: (() => void) | null = null;
   /** Records written and not yet landed in the store's last meta (answered from here meanwhile). */
   private readonly pending = new Map<string, SessionMeta>();
-  /** With no records store: this run's session records. */
-  private readonly memory = new Map<string, SessionMeta>();
   private chain: Promise<void> = Promise.resolve();
   private readonly rowSink: RowSignal<SessionsRow>;
   private readonly skillRowSink: RowSignal<SkillsRow>;
 
-  constructor(store: Store, records: Records | null, sessions: RowSignal<SessionsRow>, skills: RowSignal<SkillsRow>) {
+  constructor(store: Store | null, records: Records, sessions: RowSignal<SessionsRow>, skills: RowSignal<SkillsRow>) {
     super();
     this.store = store;
     this.records = records;
@@ -78,7 +78,7 @@ export class SessionRecords extends SessionStore {
     this.skillRowSink = skills;
   }
 
-  /** The records of `folder`: this run's, or the records store's (its project and old files imported before). */
+  /** The records of `folder`: the records store's (its project and old files imported before). */
   async open(folder: string): Promise<void> {
     await this.close();
     this.folder = folder;
@@ -89,10 +89,10 @@ export class SessionRecords extends SessionStore {
       this.skillRowSink.value = kept.value;
     });
     const records = this.records;
-    if (records !== null) records.onChange = () => this.refreshRows();
+    records.onChange = () => this.refreshRows();
     this.following = () => {
       keptRun.dispose();
-      if (records !== null) records.onChange = null;
+      records.onChange = null;
     };
     await kept.loaded();
     this.refreshRows();
@@ -144,13 +144,7 @@ export class SessionRecords extends SessionStore {
   /** The records as a whole, newest first. */
   all(): SessionMeta[] {
     const out: SessionMeta[] = [];
-    const records = this.records;
-    if (records !== null) {
-      for (const m of records.sessionsOfFolder(this.folder)) out.push(sessionOf(m));
-      return out;
-    }
-    for (const m of this.memory.values()) if (m.folder === this.folder) out.push(m);
-    out.sort((a, b) => b.updatedMs - a.updatedMs);
+    for (const m of this.records.sessionsOfFolder(this.folder)) out.push(sessionOf(m));
     return out;
   }
 
@@ -158,13 +152,8 @@ export class SessionRecords extends SessionStore {
     if (id.length === 0) return null;
     const waiting = this.pending.get(id);
     if (waiting !== undefined) return waiting;
-    const records = this.records;
-    if (records !== null) {
-      const m = records.findSession(id, folder);
-      return m !== null ? sessionOf(m) : null;
-    }
-    const m = this.memory.get(id);
-    return m !== undefined && (m.folder === folder || folder.length === 0) ? m : null;
+    const m = this.records.findSession(id, folder);
+    return m !== null ? sessionOf(m) : null;
   }
 
   override sessionOrNew(id: string, folder: string): SessionMeta {
@@ -183,35 +172,31 @@ export class SessionRecords extends SessionStore {
     m.createdMs = m.createdMs > 0 ? m.createdMs : m.updatedMs;
     const id = m.id;
     const records = this.records;
-    if (records !== null) {
-      const project = records.project(m.folder);
-      const real = realPath(m.folder);
-      const sm = new SessionRecordMeta();
-      sm.id = id;
-      sm.agent = m.agent.length > 0 ? m.agent : "claude";
-      sm.project = project.id;
-      sm.folder = real;
-      sm.folders.push(real);
-      sm.title = m.title;
-      sm.titleBy = m.titleBy;
-      sm.model = m.model;
-      sm.effort = m.effort;
-      sm.contextWindow = m.contextWindow;
-      sm.baseCommit = m.baseCommit;
-      sm.file = m.file;
-      sm.startedMs = m.createdMs;
-      sm.updatedMs = m.updatedMs;
-      sm.state = IDLE;
-      records.writeStore(sm);
-    } else {
-      this.memory.set(id, m);
-    }
+    const project = records.project(m.folder);
+    const real = realPath(m.folder);
+    const sm = new SessionRecordMeta();
+    sm.id = id;
+    sm.agent = m.agent;
+    sm.project = project.id;
+    sm.folder = real;
+    sm.folders.push(real);
+    sm.title = m.title;
+    sm.titleBy = m.titleBy;
+    sm.model = m.model;
+    sm.effort = m.effort;
+    sm.contextWindow = m.contextWindow;
+    sm.baseCommit = m.baseCommit;
+    sm.file = m.file;
+    sm.startedMs = m.createdMs;
+    sm.updatedMs = m.updatedMs;
+    sm.state = IDLE;
+    records.writeStore(sm);
     this.pending.delete(id);
     this.refreshRows();
   }
 
   override limits(agent: string): Limits {
-    return this.store.limits(agent);
+    return this.store !== null ? this.store.limits(agent) : new Limits();
   }
 
   /** Every save landed (the store writes metafiles whole as they are asked). */
@@ -229,7 +214,6 @@ export class SessionRecords extends SessionStore {
     this.skillRows = null;
     this.skillPending.clear();
     this.pending.clear();
-    this.memory.clear();
     const none: SessionsRow[] = [];
     this.rowSink.value = none;
     const noSkills: SkillsRow[] = [];
@@ -238,13 +222,7 @@ export class SessionRecords extends SessionStore {
 
   private refreshRows(): void {
     const out: SessionsRow[] = [];
-    const records = this.records;
-    if (records !== null) {
-      for (const m of records.sessionsOfFolder(this.folder)) out.push(rowOf(sessionOf(m)));
-    } else {
-      for (const m of this.memory.values()) if (m.folder === this.folder) out.push(rowOf(m));
-      out.sort((a, b) => b.updatedMs - a.updatedMs);
-    }
+    for (const m of this.records.sessionsOfFolder(this.folder)) out.push(rowOf(sessionOf(m)));
     this.rowSink.value = out;
   }
 }

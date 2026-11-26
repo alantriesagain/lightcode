@@ -1,7 +1,7 @@
 // The plugin API's `records` calls, answered for the runtime (runtime.ts dispatches by namespace):
 // notes the agent or the user adds to the conversation's journal (src/conversation/journal.ts). A
-// note is kept only while the session is journaled: records are off with --ephemeral, and no store
-// means no journal.
+// note is kept while the conversation has a journal: a store makes one, in memory when records are
+// off, and without a store (--ephemeral) there is none.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";

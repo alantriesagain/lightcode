@@ -1,5 +1,5 @@
 // Leaving: the session records are written before the process exits, so the next run sees what
-// this one did. No records (--ephemeral) leaves at once.
+// this one did. A memory store (--ephemeral) settles at once.
 export class QuitFlusher {
   /** The pending write, or a promise already settled. */
   readonly whenWritten: () => Promise<void>;
