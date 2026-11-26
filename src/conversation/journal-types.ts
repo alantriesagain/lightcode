@@ -156,3 +156,48 @@ export abstract class JournalSink {
   /** Write session `m.agent`/`m.id`'s meta whole. */
   abstract meta(m: SessionRecordMeta): void;
 }
+
+/** A task's states: not started, under way, waiting on something, finished, given up. */
+export const TASK_TODO = "todo";
+export const TASK_DOING = "doing";
+export const TASK_BLOCKED = "blocked";
+export const TASK_DONE = "done";
+export const TASK_DROPPED = "dropped";
+export const TASK_STATES: string[] = [TASK_TODO, TASK_DOING, TASK_BLOCKED, TASK_DONE, TASK_DROPPED];
+
+/**
+ * A project's task as projects/<project>/tasks.jsonl keeps it: one line per revision, appended by the
+ * hub (the file's one writer), the last line of each id its current state. `sessions` are the
+ * session keys (`<agent>-<id>`) that worked on it; `by` who made this revision ("user",
+ * "assistant", or a session key).
+ */
+export class TaskRecord {
+  id = "";
+  rev = 0;
+  project = "";
+  title = "";
+  state = "";
+  sessions: string[] = [];
+  by = "";
+  note = "";
+  createdMs = 0;
+  updatedMs = 0;
+
+  toJson(): unknown {
+    const sessions: unknown[] = [];
+    for (const s of this.sessions) sessions.push(s);
+    return {
+      v: JOURNAL_VERSION,
+      id: this.id,
+      rev: this.rev,
+      project: this.project,
+      title: this.title,
+      state: this.state,
+      sessions,
+      by: this.by,
+      note: this.note,
+      createdMs: this.createdMs,
+      updatedMs: this.updatedMs,
+    };
+  }
+}

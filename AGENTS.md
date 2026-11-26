@@ -22,6 +22,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 | `src/chat` | the chat views: the transcript with the composer, the request panel, the completion strip, the Tools tab, the `ChatTarget` and `ToolsTarget` roles, on a `ChatHost` the app provides |
 | `src/harness` | lightcode's own coding agent, the harness: a daemon of the binary (`lightcode --harness`) speaking ACP over stdio to the ACP plugin, talking to model APIs directly, running its own tools, keeping its own sessions |
 | `src/peers` | the LAN git bridge's daemon (`lightcode --peers-daemon`): discovery, pairing, the repositories each peer has |
+| `src/hub` | the hub (`lightcode --hub`, ASSISTANT.md): the daemon every lightcode registers with, its protocol, and each lightcode's control endpoint; part of the app, so it may use `services/` |
 | `src/` (the rest) | the app on `@lightstart/app`: `app.ts` (its flags), `modes/` (`--version`, `--harness`, `--peers-daemon`), `controllers/` (the app's named controllers), `host/` (`Host`, `SessionController`, the keymaps, the roles), `compose.ts`, `views/` (`app-root.ts` the root view), `services/`, `runtime/` (the plugin runtime), `api/` (the plugin API's answers) |
 | `plugins/` | the built-in plugins, `plugins/<id>/index.ts`, typed against `lightcode.d.ts` (`PLUGINS.md`) |
 | `test/` | the tests (`test/*.test.ts`, the harness's and the other folders' prefixed with theirs: `harness-*.test.ts`), their fixtures and fakes |
@@ -75,7 +76,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
   relative path.
 - The layers inside `src/`, each importing only those before it: agent; conversation; harness;
   screen; code; chat; peers; then the app (`app.ts`, `modes/`, `host/`, `controllers/`, `views/`,
-  `services/`, `runtime/`, `api/`). Light's packages never import any of it.
+  `services/`, `runtime/`, `api/`, `hub/`). Light's packages never import any of it.
 - The `native` block names the entry, the binary, the FFI manifests (`@lightstart/plugins/native/ffi.json`
   for the plugins), the prepare steps (shell lines run at the root before a build, a test run,
   coverage or typecheck) and the selftest scenarios.
