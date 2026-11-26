@@ -10,6 +10,7 @@ import { NAMESPACE_GIT } from "../api/git.ts";
 import { NAMESPACE_PEERS } from "../api/peers.ts";
 import { NAMESPACE_PLUGINS, NAMESPACE_HARNESS } from "../api/plugins.ts";
 import { NAMESPACE_PROCESS } from "../api/process.ts";
+import { NAMESPACE_RECORDS, answerRecords } from "../api/records.ts";
 import { NAMESPACE_SESSIONS, NAMESPACE_STORE, NAMESPACE_TITLES } from "../api/sessions.ts";
 import { NAMESPACE_SETTINGS, NAMESPACE_STATE } from "../api/state.ts";
 import { NAMESPACE_TOOLS } from "../api/tools.ts";
@@ -72,6 +73,7 @@ export const PARTS: PreludePart[] = [
   NAMESPACE_FILES,
   NAMESPACE_GIT,
   NAMESPACE_PEERS,
+  NAMESPACE_RECORDS,
   NAMESPACE_SESSIONS,
   NAMESPACE_STORE,
   NAMESPACE_TITLES,
@@ -100,6 +102,7 @@ export const API_ANSWERS: ApiNamespace[] = [
   new ApiNamespace(["state", "settings"], answerState),
   new ApiNamespace(["git"], answerGit),
   new ApiNamespace(["peers"], answerPeers),
+  new ApiNamespace(["records"], answerRecords),
   new ApiNamespace(["process"], answerProcess),
   new ApiNamespace(["fs"], answerFs),
   new ApiNamespace(["tools"], answerTools),

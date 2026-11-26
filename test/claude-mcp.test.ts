@@ -79,13 +79,13 @@ const main = async (): Promise<void> => {
   eq("the file is the user's alone", (statSync(file).mode & 0o777).toString(8), "600");
   const config = JSON.parse(readFileSync(file, "utf8")) as { mcpServers: { lightcode: { type: string; url: string; headers: { Authorization: string } } } };
   eq("and names the server and this plugin's token", [config.mcpServers.lightcode.type, config.mcpServers.lightcode.url === mcp.url, config.mcpServers.lightcode.headers.Authorization === "Bearer " + token].join(" "), "http true true");
-  eq("with that token the server lists the tools not excepted for Claude, the harness plugin's first", toolNames(await post(mcp.url, token, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')), "screen,state,log,reload,api,check,config,probe_tool");
+  eq("with that token the server lists the tools not excepted for Claude, the harness plugin's first", toolNames(await post(mcp.url, token, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')), "screen,state,log,reload,api,check,config,Note,probe_tool");
   ok("the ask plugin's tools stay Claude's own", !toolNames(await post(mcp.url, token, '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')).includes("AskUser"));
   ok("a call with it answers", (await post(mcp.url, token, '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"probe_tool","arguments":{}}}')).includes('"text":"probed"'));
 
   writeFileSync(join(dir, "b.js"), later);
   w.js.syncFolder(dir);
-  eq("a plugin saved during the turn adds its tool to the server", toolNames(await post(mcp.url, token, '{"jsonrpc":"2.0","id":4,"method":"tools/list"}')), "screen,state,log,reload,api,check,config,probe_tool,later_tool");
+  eq("a plugin saved during the turn adds its tool to the server", toolNames(await post(mcp.url, token, '{"jsonrpc":"2.0","id":4,"method":"tools/list"}')), "screen,state,log,reload,api,check,config,Note,probe_tool,later_tool");
   ok("the CLI goes on with the turn", c.started && !logs.some((l) => l.includes("claude exited")));
   const sid = c.sessionId;
   w.chat.pane.panel.key(new KeyEvent("char", "1", false, false, false), true);

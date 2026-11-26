@@ -704,6 +704,15 @@ declare namespace lightcode {
       /** The same server for this plugin's agent, its tools limited to the ones named (every tool it sees when the list is empty). */
       serverFor(names: string[]): Promise<{ url: string; headers: { name: string; value: string }[]; tools: { name: string; category: string }[]; file: string } | null>;
     };
+    /** The session's journal (none with --ephemeral, or without a store). */
+    records: {
+      /**
+       * Keep a note about the session: `tag` says what kind, `by` who wrote it ("agent" by default).
+       * The text is trimmed and cut to 2000 characters; an empty text or an unknown tag is refused.
+       * Answers false when the conversation has no journal, true when the note was kept.
+       */
+      note(tag: "decision" | "finding" | "outcome" | "blocker" | "remember" | "user", text: string, by?: "agent" | "user"): boolean;
+    };
     /** Call `run` every `ms` while the plugin runs. */
     every(ms: number, run: () => void): void;
     /** Call `run` once, `ms` from now, if the plugin still runs. */

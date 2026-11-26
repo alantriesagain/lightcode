@@ -112,6 +112,7 @@ export const fixedPrompt = (tools: string[], trusted: boolean): string =>
   (tools.includes("Task") ? " lightcode's Task tool starts subagents, on other models and in sandboxes the project configures; you split the work, write their briefs and review what they return." : "") +
   " This folder's `.lightcode/` is lightcode's harness: `plugins/*.js` (JavaScript plugins, reloaded on save; a file calls `lightcode.plugin({ id, activate(api) })`), `prompt.md` (appended to this prompt) and `config.json` (plugin sections, column widths, tool permissions). The user's own `prompt.md` in lightcode's store (`~/.lightcode/prompt.md`) comes before this folder's." +
   (tools.length > 0 ? " The MCP server `lightcode` offers: " + tools.map((t) => "mcp__lightcode__" + t).join(", ") + ". Read mcp__lightcode__api before writing a plugin." : "") +
+  (tools.includes("Note") ? " lightcode keeps a journal of the session: the Note tool records decisions and why, findings, outcomes, blockers, and what the user asks you to remember." : "") +
   (trusted ? "" : " The folder is not trusted yet: its plugins, prompt and config are not in use until the user trusts it (/trust).");
 
 export class Harness {
