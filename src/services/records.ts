@@ -6,12 +6,12 @@
 // --ephemeral. Natively class instances do not stringify, so a meta is written as the literal its
 // toJson builds, an event line as JSON text assembled from its fields, and a read parses short-lived
 // values into classes.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { errorMessage, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { readTextOr, realPath, writeAtomic } from "@lightstart/lib/fs.ts";
-import { IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta } from "../conversation/journal-types.ts";
+import { IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL } from "../conversation/journal-types.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
 
@@ -117,6 +117,45 @@ const hashOf = (text: string): string => createHash("sha256").update(text).diges
 /** The event lines a memory store keeps per session; older ones are dropped. */
 const MEMORY_EVENTS = 2000;
 
+/** A skill's run as its session's `skill` event keeps it (journal-types.ts). */
+export class SkillRunRecord {
+  id = "";
+  skill = "";
+  typed = false;
+  state = "";
+  startedMs = 0;
+  endedMs = 0;
+  calls = 0;
+}
+
+/** A session's skill runs as read last, and the events file's size then: it is read again only when the size changed. */
+class SkillCache {
+  size = -1;
+  runs = new Map<string, SkillRunRecord>();
+}
+
+/** Read the `skill` events out of a session's event lines, the last line of an id winning. */
+const skillRunsOf = (lines: string[]): Map<string, SkillRunRecord> => {
+  const runs = new Map<string, SkillRunRecord>();
+  for (const line of lines) {
+    if (line.length === 0) continue;
+    const r = recordOf(parseJson(line));
+    if (r === null || str(r["kind"]) !== SKILL) continue;
+    const id = str(r["id"]);
+    if (id.length === 0) continue;
+    const run = new SkillRunRecord();
+    run.id = id;
+    run.skill = str(r["skill"]);
+    run.typed = r["typed"] === true;
+    run.state = str(r["state"]);
+    run.startedMs = num(r["startedMs"], 0);
+    run.endedMs = num(r["endedMs"], 0);
+    run.calls = num(r["calls"], 0);
+    runs.set(id, run);
+  }
+  return runs;
+};
+
 /** The records store: sessions/<agent>-<id>/meta.json and events.jsonl, projects/<id>/project.json. */
 export class Records extends JournalSink {
   readonly root: string;
@@ -132,6 +171,8 @@ export class Records extends JournalSink {
   private readonly projects = new Map<string, ProjectRecord>();
   /** The timeline of a memory store, per session, oldest lines dropped past MEMORY_EVENTS. */
   private readonly memEvents = new Map<string, string[]>();
+  /** Each session's skill runs as last read from its events file, reread only when the file's size changed. */
+  private readonly skillCache = new Map<string, SkillCache>();
 
   constructor(root: string) {
     super();
@@ -223,6 +264,48 @@ export class Records extends JournalSink {
     } catch (err) {
       this.note("cannot append " + path + ": " + errorMessage(err, "error"));
     }
+  }
+
+  /** Keep a skill run as a `skill` event of its session, at its startedMs; a later line of its id replaces it. */
+  saveSkillRun(agent: string, session: string, r: SkillRunRecord): void {
+    const fields: unknown = {
+      id: r.id,
+      skill: r.skill,
+      typed: r.typed,
+      state: r.state,
+      startedMs: r.startedMs,
+      endedMs: r.endedMs,
+      calls: r.calls,
+    };
+    this.event(agent, session, SKILL, r.startedMs, fields);
+  }
+
+  /**
+   * A session's skill runs, the last line of each id. On disk the events file is read whole only the
+   * first time and then when its size changes (another lightcode appended), so a repeated read of a
+   * quiet session is a stat; a memory store reads its bounded timeline.
+   */
+  skillRuns(agent: string, id: string): SkillRunRecord[] {
+    if (this.memory) return [...skillRunsOf(this.memEvents.get(this.keyOf(agent, id)) ?? []).values()];
+    const path = this.eventsPath(agent, id);
+    let size = 0;
+    try {
+      size = statSync(path).size;
+    } catch {
+      size = 0;
+    }
+    const key = this.keyOf(agent, id);
+    let hit = this.skillCache.get(key);
+    if (hit === undefined || hit.size !== size) {
+      const runs = skillRunsOf(size > 0 ? readTextOr(path, "").split("\n") : []);
+      if (hit === undefined) {
+        hit = new SkillCache();
+        this.skillCache.set(key, hit);
+      }
+      hit.size = size;
+      hit.runs = runs;
+    }
+    return [...hit.runs.values()];
   }
 
   /**
@@ -327,44 +410,56 @@ export class Records extends JournalSink {
 
   /**
    * The first time `folder` opens: its old `.lightcode/sessions.jsonl` rows and
-   * `.lightcode/sessions/<id>.json` files become metas (skipping sessions already recorded), and its
-   * old `.lightcode/history.jsonl` joins the project's. A marker under records/imported/ makes it
-   * happen once; the old files stay where they are.
+   * `.lightcode/sessions/<id>.json` files become metas (skipping sessions already recorded), its old
+   * `.lightcode/skills.jsonl` rows become `skill` events of their sessions, and its old
+   * `.lightcode/history.jsonl` joins the project's. A marker under records/imported/ makes each part
+   * happen once (the skill import has its own, so a folder imported before it still gains the runs);
+   * the old files stay where they are.
    */
   importFolder(folder: string, project: ProjectRecord): void {
     if (this.memory) return;
-    const marker = this.markerPath(folder);
-    if (existsSync(marker)) return;
     const real = realPath(folder);
-    this.importSessions(join(folder, ".lightcode", "sessions.jsonl"), project, real, false);
-    const dir = join(folder, ".lightcode", "sessions");
-    if (existsSync(dir)) {
-      let names: string[] = [];
-      try {
-        names = readdirSync(dir).sort();
-      } catch {
-        names = [];
+    const marker = this.markerPath(folder);
+    if (!existsSync(marker)) {
+      this.importSessions(join(folder, ".lightcode", "sessions.jsonl"), project, real, false);
+      const dir = join(folder, ".lightcode", "sessions");
+      if (existsSync(dir)) {
+        let names: string[] = [];
+        try {
+          names = readdirSync(dir).sort();
+        } catch {
+          names = [];
+        }
+        for (const name of names) {
+          if (!name.endsWith(".json")) continue;
+          this.importSessions(join(dir, name), project, real, true);
+        }
       }
-      for (const name of names) {
-        if (!name.endsWith(".json")) continue;
-        this.importSessions(join(dir, name), project, real, true);
+      const oldHistory = join(folder, ".lightcode", "history.jsonl");
+      if (existsSync(oldHistory)) {
+        const target = join(this.historyPath(project.id), "history.jsonl");
+        try {
+          mkdirSync(this.historyPath(project.id), { recursive: true });
+          appendFileSync(target, readFileSync(oldHistory, "utf8"));
+        } catch (err) {
+          this.note("cannot import " + oldHistory + ": " + errorMessage(err, "error"));
+        }
       }
+      this.writeMarker(marker, real);
     }
-    const oldHistory = join(folder, ".lightcode", "history.jsonl");
-    if (existsSync(oldHistory)) {
-      const target = join(this.historyPath(project.id), "history.jsonl");
-      try {
-        mkdirSync(this.historyPath(project.id), { recursive: true });
-        appendFileSync(target, readFileSync(oldHistory, "utf8"));
-      } catch (err) {
-        this.note("cannot import " + oldHistory + ": " + errorMessage(err, "error"));
-      }
+    const skillsMarker = marker + ".skills";
+    if (!existsSync(skillsMarker)) {
+      this.importSkills(join(folder, ".lightcode", "skills.jsonl"));
+      this.writeMarker(skillsMarker, real);
     }
+  }
+
+  private writeMarker(path: string, real: string): void {
     try {
       mkdirSync(join(this.root, "imported"), { recursive: true });
-      writeAtomic(marker, real + "\n");
+      writeAtomic(path, real + "\n");
     } catch (err) {
-      this.note("cannot write " + marker + ": " + errorMessage(err, "error"));
+      this.note("cannot write " + path + ": " + errorMessage(err, "error"));
     }
   }
 
@@ -405,6 +500,35 @@ export class Records extends JournalSink {
       m.thinking = num(r["thinkingTokens"], 0);
       m.state = IDLE;
       this.writeMeta(m);
+    }
+  }
+
+  /** The skill runs in an old `.lightcode/skills.jsonl` become `skill` events of their sessions. */
+  private importSkills(path: string): void {
+    if (!existsSync(path)) return;
+    let text = "";
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      return;
+    }
+    for (const line of text.split("\n")) {
+      if (line.trim().length === 0) continue;
+      const r = recordOf(parseJson(line));
+      if (r === null) continue;
+      const id = str(r["id"]);
+      const session = str(r["session"]);
+      const skill = str(r["skill"]);
+      if (id.length === 0 || session.length === 0 || skill.length === 0) continue;
+      const run = new SkillRunRecord();
+      run.id = id;
+      run.skill = skill;
+      run.typed = r["typed"] === true;
+      run.state = str(r["state"]);
+      run.startedMs = num(r["startedMs"], 0);
+      run.endedMs = num(r["endedMs"], 0);
+      run.calls = num(r["calls"], 0);
+      this.saveSkillRun(str(r["agent"]).length > 0 ? str(r["agent"]) : "claude", session, run);
     }
   }
 

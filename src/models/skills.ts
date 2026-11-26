@@ -1,9 +1,7 @@
-// The skill runs lightcode keeps in a project: a light model over `<folder>/.lightcode/skills.jsonl`,
-// one row per run of a skill in a session there, kept once the run ended, so the Skills tab can say
-// how often each skill ran across sessions. Its id is the session's and the run's (the call that
-// loaded the skill, or the time a typed one started), so a session shown again writes over its own
-// rows. The fields: the session and agent, the skill, whether the user typed it or the agent chose
-// it, how it ended, when it started and ended, the calls the turn made after it.
+// The skill run rows the Skills tab passes: a light model whose generated row class (SkillsRow) types
+// the host's skillRows signal and the call that saves a run. A run is now a `skill` event in the
+// records (src/services/records.ts), so nothing reads or writes `.lightcode/skills.jsonl` through
+// this model; the file only keeps old rows the records import once.
 import T from "@lightstart/light/types";
 import { defineModel } from "@lightstart/light/model";
 import type { ModelSchema } from "@lightstart/light/model";

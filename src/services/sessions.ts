@@ -2,16 +2,13 @@
 // (src/services/records.ts): one meta per session, the journal's fields and the session store's
 // merged into it. A store with no root keeps them in memory for this run, so the journal, the status
 // and a resume follow the same path with records off. The session rows a view follows are refreshed
-// from the metas as they land. The skill runs of the folder's sessions stay the folder's model
-// (`.lightcode/skills.jsonl`), summed per skill.
-import { LiveRows, modelQuery } from "@lightstart/light/model/binder";
-import { effect } from "@lightstart/light/signals";
+// from the metas as they land. A skill's runs are `skill` events of the folder's sessions, summed
+// per skill across its project.
 import { realPath } from "@lightstart/lib/fs.ts";
 import { Limits, SessionMeta, SessionStore } from "../conversation/session-store.ts";
 import { IDLE, SessionRecordMeta } from "../conversation/journal-types.ts";
 import { SessionsRow, SkillsRow } from "../../.light/models.ts";
-import { skills } from "../models/skills.ts";
-import { Records } from "./records.ts";
+import { Records, SkillRunRecord } from "./records.ts";
 import { Store } from "./store.ts";
 
 /** A skill's runs across the folder's sessions. */
@@ -61,12 +58,9 @@ export class SessionRecords extends SessionStore {
   /** The folder whose records these are ("" before one opens). */
   folder = "";
   onNote: ((text: string) => void) | null = null;
-  private skillRows: LiveRows<SkillsRow> | null = null;
-  private readonly skillPending = new Map<string, SkillsRow>();
   private following: (() => void) | null = null;
   /** Records written and not yet landed in the store's last meta (answered from here meanwhile). */
   private readonly pending = new Map<string, SessionMeta>();
-  private chain: Promise<void> = Promise.resolve();
   private readonly rowSink: RowSignal<SessionsRow>;
   private readonly skillRowSink: RowSignal<SkillsRow>;
 
@@ -82,50 +76,33 @@ export class SessionRecords extends SessionStore {
   async open(folder: string): Promise<void> {
     await this.close();
     this.folder = folder;
-    const kept = new LiveRows(SkillsRow.of, "skills");
-    kept.use(modelQuery<Record<string, unknown>>(skills, {}));
-    this.skillRows = kept;
-    const keptRun = effect(() => {
-      this.skillRowSink.value = kept.value;
-    });
     const records = this.records;
     records.onChange = () => this.refreshRows();
     this.following = () => {
-      keptRun.dispose();
       records.onChange = null;
     };
-    await kept.loaded();
     this.refreshRows();
   }
 
-  /** Keep run `r` of a skill (written over when its id is kept already). */
+  /** Keep run `r` of a skill as its session's `skill` event (a later line of its id replaces it). */
   saveSkillRun(r: SkillsRow): void {
-    const row: Record<string, unknown> = { id: r.id, session: r.session, agent: r.agent, skill: r.skill, typed: r.typed, state: r.state, startedMs: r.startedMs, endedMs: r.endedMs, calls: r.calls };
-    const id = r.id;
-    this.skillPending.set(id, r);
-    this.chain = this.chain
-      .then(async () => {
-        if ((await skills.get(id)) === null) await skills.add(row);
-        else await skills.edit(id, row);
-      })
-      .then(
-        () => {
-          if (this.skillPending.get(id) === r) this.skillPending.delete(id);
-        },
-        (err: unknown) => {
-          if (this.skillPending.get(id) === r) this.skillPending.delete(id);
-          const fn = this.onNote;
-          if (fn !== null) fn("skill run " + id + ": " + (err instanceof Error ? err.message : String(err)));
-        },
-      );
+    const run = new SkillRunRecord();
+    run.id = r.id;
+    run.skill = r.skill;
+    run.typed = r.typed;
+    run.state = r.state;
+    run.startedMs = r.startedMs;
+    run.endedMs = r.endedMs;
+    run.calls = r.calls;
+    this.records.saveSkillRun(r.agent, r.session, run);
   }
 
-  /** Each skill's runs kept in the folder, summed: how many, how many typed and failed, the last. */
+  /** Each skill's runs in the folder's project, summed: how many, how many typed and failed, the last. */
   skillUsage(): SkillUsage[] {
-    const byId = new Map<string, SkillsRow>();
-    const rows = this.skillRows;
-    if (rows !== null) for (const r of rows.peek()) byId.set(r.id, r);
-    for (const [id, r] of this.skillPending) byId.set(id, r);
+    const project = this.records.project(this.folder).id;
+    const byId = new Map<string, SkillRunRecord>();
+    for (const m of this.records.sessionsOf(project))
+      for (const r of this.records.skillRuns(m.agent, m.id)) byId.set(m.agent + "\u0000" + m.id + "\u0000" + r.id, r);
     const out = new Map<string, SkillUsage>();
     for (const r of byId.values()) {
       let u = out.get(r.skill);
@@ -205,14 +182,9 @@ export class SessionRecords extends SessionStore {
   }
 
   async close(): Promise<void> {
-    await this.chain;
     const following = this.following;
     if (following !== null) following();
     this.following = null;
-    const kept = this.skillRows;
-    if (kept !== null) kept.dispose();
-    this.skillRows = null;
-    this.skillPending.clear();
     this.pending.clear();
     const none: SessionsRow[] = [];
     this.rowSink.value = none;

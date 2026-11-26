@@ -8,10 +8,11 @@
 // view) and puts its command in the composer, `v` goes to the file. An ACP agent's skills come from its entry's skills command
 // (test/fake-acp.mjs --skills, as opencode's `debug skill`), called in words, so no command of
 // theirs is registered (Claude Code's are dropped); its skill tool's call is a run. A run that
-// ended is kept in the folder's records (`.lightcode/skills.jsonl`): a row says this session's runs
-// and the project's across sessions and agents, a press says how many were typed and chosen. One
-// with no skills command lists none. Switched off, there is no tab.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// ended is kept in the folder's records as a `skill` event of its session (records/sessions/<agent>-<id>/
+// events.jsonl): a row says this session's runs and the project's across sessions and agents, a press
+// says how many were typed and chosen. One with no skills command lists none. Switched off, there is
+// no tab.
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
@@ -52,10 +53,11 @@ const main = async (): Promise<void> => {
       },
     },
   };
-  const w = await openLightcode({ folder, plugins: config });
-  const c = w.host.conversation;
   // A store: the folder's records keep the skill runs.
   const home = mkdtempSync(join(tmpdir(), "lightcode-skills-home-"));
+  const recordsRoot = join(home, "records");
+  const w = await openLightcode({ folder, recordsRoot, plugins: config });
+  const c = w.host.conversation;
   await w.host.session.useStore(new Store(home));
   // Trusted, as the app marks a folder it works in: the project's skills count.
   w.host.session.setTrusted(true);
@@ -109,19 +111,31 @@ const main = async (): Promise<void> => {
   c.receive(JSON.stringify({ type: "result", subtype: "success", is_error: false, duration_ms: 1200, total_cost_usd: 0.01, result: "Done." }));
   ok("done with the turn", await until(() => tab(w).includes("| ● alpha  done · 1 call · T|") && tab(w).startsWith(" 3 skills · 1 run| Runs|")));
   eq("the badge counts the skills when none runs", p !== null ? p.badge().map((r: Run) => r.text).join("") : "", "3");
-  /** The runs the folder's records keep: skill, typed or not, how it ended, the calls after it. */
+  /** The runs the folder's sessions keep as `skill` events: skill, typed or not, how it ended, the calls after it. */
   const keptRuns = (): string => {
-    let text = "";
+    let names: string[] = [];
     try {
-      text = readFileSync(join(folder, ".lightcode", "skills.jsonl"), "utf8");
+      names = readdirSync(join(recordsRoot, "sessions"));
     } catch {
       return "";
     }
     const rows = new Map<string, string>();
-    for (const line of text.split("\n")) {
-      if (line.trim().length === 0) continue;
-      const r = JSON.parse(line) as { id: string; skill: string; typed: boolean; state: string; calls: number; agent: string };
-      rows.set(r.id, r.agent + ":" + r.skill + ":" + (r.typed ? "typed" : "chosen") + ":" + r.state + ":" + String(r.calls));
+    for (const name of names) {
+      const dir = join(recordsRoot, "sessions", name);
+      let agent = "";
+      let text = "";
+      try {
+        agent = (JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as { agent?: string }).agent ?? "";
+        text = readFileSync(join(dir, "events.jsonl"), "utf8");
+      } catch {
+        continue;
+      }
+      for (const line of text.split("\n")) {
+        if (line.trim().length === 0) continue;
+        const r = JSON.parse(line) as { kind?: string; id?: string; skill?: string; typed?: boolean; state?: string; calls?: number };
+        if (r.kind !== "skill" || typeof r.id !== "string") continue;
+        rows.set(r.id, agent + ":" + String(r.skill) + ":" + (r.typed === true ? "typed" : "chosen") + ":" + String(r.state) + ":" + String(r.calls));
+      }
     }
     return [...rows.values()].join(" ");
   };
