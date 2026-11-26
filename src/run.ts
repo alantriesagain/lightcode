@@ -19,6 +19,8 @@ export class Run {
   batchMs = CHANGES_MS;
   /** The real app: the log, the signals, the store and the config. A test's run has none of them. */
   real = true;
+  /** Where the records store lives ("" for this run's memory only). The real app's is ~/.lightcode/records. */
+  recordsRoot = "";
   /** A test's: config.json's "plugins" (null for none), what plugins keep, compiled plugins after the JS ones. */
   plugins: unknown = null;
   state: StateFile = new NoStateFile();
@@ -37,6 +39,7 @@ export class Run {
     next.folder = folder;
     next.batchMs = this.batchMs;
     next.real = this.real;
+    next.recordsRoot = this.recordsRoot;
     next.plugins = this.plugins;
     next.state = this.state;
     next.extra = this.extra;

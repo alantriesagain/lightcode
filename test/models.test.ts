@@ -45,9 +45,11 @@ const main = async (): Promise<void> => {
   const home = mkdtempSync(join(tmpdir(), "lightcode-home-"));
   const argsFile = join(folder, "args.txt");
   const store = new Store(home);
+  const recordsRoot = mkdtempSync(join(tmpdir(), "lightcode-models-records-"));
   const written: string[] = [];
   const app = await openLightcode({
     folder,
+    recordsRoot,
     before: (app: Lightcode) => {
       app.host.conversation.executable = fake;
       app.host.conversation.modelName = "opus[1m]";
@@ -120,7 +122,7 @@ const main = async (): Promise<void> => {
 
   // A later lightcode resumes the session on the model it last ran on.
   const laterConfig: unknown = { claude: { projects: join(folder, ".projects") } };
-  const laterApp = await openLightcode({ folder, plugins: laterConfig });
+  const laterApp = await openLightcode({ folder, recordsRoot, plugins: laterConfig });
   const later = laterApp.host.conversation;
   await laterApp.host.session.useStore(new Store(home));
   later.modelName = "fable[1m]";

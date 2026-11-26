@@ -1,20 +1,16 @@
-// The folder's session records (the conversation's SessionStore) over the sessions model, in the
-// app's `main` store (src/app.ts: the folder's `.lightcode/` as JSONL files, memory with --ephemeral
-// and in a test), which the run opened before any controller: the rows followed live, and the
-// synchronous answers the conversation and the plugin API take read from them. A save goes through the model in order,
-// its record answered from a pending map until the row lands. The records an earlier lightcode kept
-// as `.lightcode/sessions/<id>.json` are imported the first time their folder opens, and left there.
-// The account's limits stay the store's (limits.json). The skill runs of the folder's sessions are a
-// second model beside them (`.lightcode/skills.jsonl`), summed per skill for the Skills tab.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// The folder's session records (the conversation's SessionStore), answered from the records store
+// (src/services/records.ts) when there is one: one meta per session, the journal's fields and the
+// session store's merged into it. With no records root (a test, --ephemeral) they are this run's
+// memory. The session rows a view follows are refreshed from the metas as they land. The skill runs
+// of the folder's sessions stay the folder's model (`.lightcode/skills.jsonl`), summed per skill.
 import { LiveRows, modelQuery } from "@lightstart/light/model/binder";
 import { effect } from "@lightstart/light/signals";
-import { recordOf } from "@lightstart/lib/json.ts";
+import { realPath } from "@lightstart/lib/fs.ts";
 import { Limits, SessionMeta, SessionStore } from "../conversation/session-store.ts";
+import { IDLE, SessionRecordMeta } from "../conversation/journal-types.ts";
 import { SessionsRow, SkillsRow } from "../../.light/models.ts";
-import { sessions } from "../models/sessions.ts";
 import { skills } from "../models/skills.ts";
+import { Records } from "./records.ts";
 import { Store } from "./store.ts";
 
 /** A skill's runs across the folder's sessions. */
@@ -35,50 +31,71 @@ export interface RowSignal<T> {
   value: readonly T[];
 }
 
+const sessionOf = (m: SessionRecordMeta): SessionMeta => {
+  const s = new SessionMeta();
+  s.id = m.id;
+  s.folder = m.folder;
+  s.title = m.title;
+  s.titleBy = m.titleBy;
+  s.createdMs = m.startedMs;
+  s.updatedMs = m.updatedMs;
+  s.costUsd = m.costUsd;
+  s.thinkingTokens = m.thinking;
+  s.model = m.model;
+  s.effort = m.effort;
+  s.contextWindow = m.contextWindow;
+  s.baseCommit = m.baseCommit;
+  s.file = m.file;
+  s.agent = m.agent;
+  return s;
+};
+
+const rowOf = (m: SessionMeta): SessionsRow => new SessionsRow(m.id, m.title, m.titleBy, m.createdMs, m.updatedMs, m.costUsd, m.thinkingTokens, m.model, m.effort, m.contextWindow, m.baseCommit, m.file, m.agent);
+
 export class SessionRecords extends SessionStore {
   readonly store: Store;
+  /** The records store (null: this run's memory only). */
+  readonly records: Records | null;
   /** The folder whose records these are ("" before one opens). */
   folder = "";
   onNote: ((text: string) => void) | null = null;
-  private rows: LiveRows<SessionsRow> | null = null;
   private skillRows: LiveRows<SkillsRow> | null = null;
   private readonly skillPending = new Map<string, SkillsRow>();
   private following: (() => void) | null = null;
+  /** Records written and not yet landed in the store's last meta (answered from here meanwhile). */
   private readonly pending = new Map<string, SessionMeta>();
+  /** With no records store: this run's session records. */
+  private readonly memory = new Map<string, SessionMeta>();
   private chain: Promise<void> = Promise.resolve();
   private readonly rowSink: RowSignal<SessionsRow>;
   private readonly skillRowSink: RowSignal<SkillsRow>;
 
-  constructor(store: Store, sessions: RowSignal<SessionsRow>, skills: RowSignal<SkillsRow>) {
+  constructor(store: Store, records: Records | null, sessions: RowSignal<SessionsRow>, skills: RowSignal<SkillsRow>) {
     super();
     this.store = store;
+    this.records = records;
     this.rowSink = sessions;
     this.skillRowSink = skills;
   }
 
-  /** The records of `folder` (the app's store holds them): the old files imported, the rows followed. */
+  /** The records of `folder`: this run's, or the records store's (its project and old files imported before). */
   async open(folder: string): Promise<void> {
     await this.close();
     this.folder = folder;
-    await this.importOld(join(folder, ".lightcode", "sessions"), folder);
-    const rows = new LiveRows(SessionsRow.of, "sessions");
-    rows.use(modelQuery<Record<string, unknown>>(sessions, { order: "-updatedMs" }));
-    this.rows = rows;
-    const run = effect(() => {
-      this.rowSink.value = rows.value;
-    });
     const kept = new LiveRows(SkillsRow.of, "skills");
     kept.use(modelQuery<Record<string, unknown>>(skills, {}));
     this.skillRows = kept;
     const keptRun = effect(() => {
       this.skillRowSink.value = kept.value;
     });
+    const records = this.records;
+    if (records !== null) records.onChange = () => this.refreshRows();
     this.following = () => {
-      run.dispose();
       keptRun.dispose();
+      if (records !== null) records.onChange = null;
     };
-    await rows.loaded();
     await kept.loaded();
+    this.refreshRows();
   }
 
   /** Keep run `r` of a skill (written over when its id is kept already). */
@@ -126,21 +143,28 @@ export class SessionRecords extends SessionStore {
 
   /** The records as a whole, newest first. */
   all(): SessionMeta[] {
-    const rows = this.rows;
     const out: SessionMeta[] = [];
-    if (rows === null) return out;
-    for (const r of rows.peek()) out.push(SessionMeta.of(r, this.folder));
+    const records = this.records;
+    if (records !== null) {
+      for (const m of records.sessionsOfFolder(this.folder)) out.push(sessionOf(m));
+      return out;
+    }
+    for (const m of this.memory.values()) if (m.folder === this.folder) out.push(m);
+    out.sort((a, b) => b.updatedMs - a.updatedMs);
     return out;
   }
 
-  override session(id: string, _folder: string): SessionMeta | null {
+  override session(id: string, folder: string): SessionMeta | null {
     if (id.length === 0) return null;
     const waiting = this.pending.get(id);
     if (waiting !== undefined) return waiting;
-    const rows = this.rows;
-    if (rows === null) return null;
-    for (const r of rows.peek()) if (r.id === id) return SessionMeta.of(r, this.folder);
-    return null;
+    const records = this.records;
+    if (records !== null) {
+      const m = records.findSession(id, folder);
+      return m !== null ? sessionOf(m) : null;
+    }
+    const m = this.memory.get(id);
+    return m !== undefined && (m.folder === folder || folder.length === 0) ? m : null;
   }
 
   override sessionOrNew(id: string, folder: string): SessionMeta {
@@ -156,35 +180,43 @@ export class SessionRecords extends SessionStore {
 
   override saveSession(m: SessionMeta): void {
     m.updatedMs = Date.now();
+    m.createdMs = m.createdMs > 0 ? m.createdMs : m.updatedMs;
     const id = m.id;
-    this.pending.set(id, m);
-    const row = m.toRow();
-    this.chain = this.chain
-      .then(async () => {
-        if ((await sessions.get(id)) === null) await sessions.add(row);
-        else await sessions.edit(id, row);
-      })
-      .then(
-        () => {
-          if (this.pending.get(id) === m) this.pending.delete(id);
-        },
-        (err: unknown) => {
-          // The record did not land: stop answering from it, so a save that is retried reads the
-          // row (or makes one) rather than a pending value that will never be written.
-          if (this.pending.get(id) === m) this.pending.delete(id);
-          const fn = this.onNote;
-          if (fn !== null) fn("session record " + id + ": " + (err instanceof Error ? err.message : String(err)));
-        },
-      );
+    const records = this.records;
+    if (records !== null) {
+      const project = records.project(m.folder);
+      const real = realPath(m.folder);
+      const sm = new SessionRecordMeta();
+      sm.id = id;
+      sm.agent = m.agent.length > 0 ? m.agent : "claude";
+      sm.project = project.id;
+      sm.folder = real;
+      sm.folders.push(real);
+      sm.title = m.title;
+      sm.titleBy = m.titleBy;
+      sm.model = m.model;
+      sm.effort = m.effort;
+      sm.contextWindow = m.contextWindow;
+      sm.baseCommit = m.baseCommit;
+      sm.file = m.file;
+      sm.startedMs = m.createdMs;
+      sm.updatedMs = m.updatedMs;
+      sm.state = IDLE;
+      records.writeStore(sm);
+    } else {
+      this.memory.set(id, m);
+    }
+    this.pending.delete(id);
+    this.refreshRows();
   }
 
   override limits(agent: string): Limits {
     return this.store.limits(agent);
   }
 
-  /** Every save landed. */
+  /** Every save landed (the store writes metafiles whole as they are asked). */
   settled(): Promise<void> {
-    return this.chain;
+    return Promise.resolve();
   }
 
   async close(): Promise<void> {
@@ -192,43 +224,27 @@ export class SessionRecords extends SessionStore {
     const following = this.following;
     if (following !== null) following();
     this.following = null;
-    const rows = this.rows;
-    if (rows !== null) rows.dispose();
-    this.rows = null;
     const kept = this.skillRows;
     if (kept !== null) kept.dispose();
     this.skillRows = null;
     this.skillPending.clear();
     this.pending.clear();
+    this.memory.clear();
     const none: SessionsRow[] = [];
     this.rowSink.value = none;
     const noSkills: SkillsRow[] = [];
     this.skillRowSink.value = noSkills;
   }
 
-  /** The records an earlier lightcode kept as one JSON file per session, into the model once (the files stay). */
-  private async importOld(dir: string, folder: string): Promise<void> {
-    if (!existsSync(dir)) return;
-    const rows: Record<string, unknown>[] = [];
-    for (const name of readdirSync(dir).sort()) {
-      if (!name.endsWith(".json")) continue;
-      const id = name.slice(0, -5);
-      let value: unknown = null;
-      try {
-        value = JSON.parse(readFileSync(join(dir, name), "utf8"));
-      } catch {
-        continue;
-      }
-      const f = recordOf(value);
-      if (f === null) continue;
-      if ((await sessions.get(id)) !== null) continue;
-      const withId: Record<string, unknown> = {};
-      for (const key of Object.keys(f)) withId[key] = f[key];
-      withId.id = id;
-      const typed = SessionsRow.of(withId);
-      if (typed === null) continue;
-      rows.push(SessionMeta.of(typed, folder).toRow());
+  private refreshRows(): void {
+    const out: SessionsRow[] = [];
+    const records = this.records;
+    if (records !== null) {
+      for (const m of records.sessionsOfFolder(this.folder)) out.push(rowOf(sessionOf(m)));
+    } else {
+      for (const m of this.memory.values()) if (m.folder === this.folder) out.push(rowOf(m));
+      out.sort((a, b) => b.updatedMs - a.updatedMs);
     }
-    if (rows.length > 0) await sessions.addMany(rows);
+    this.rowSink.value = out;
   }
 }

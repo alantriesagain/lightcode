@@ -179,6 +179,13 @@ export class Journal {
     conversation.journal = this;
   }
 
+  /** The agent the conversation now talks to (/agent): the next session id is its own. */
+  useAgent(agent: string): void {
+    if (this.meta.agent === agent) return;
+    this.startSession();
+    this.meta.agent = agent;
+  }
+
   /** A new session (a reset or a resume): what the old one held is dropped, its totals start over. */
   startSession(): void {
     this.meta.id = "";
@@ -356,6 +363,13 @@ export class Journal {
     if (!this.known) {
       this.meta.id = id;
       this.known = true;
+      // A resumed session keeps the cost and thinking it already had: the journal is their source.
+      const store = this.conversation.store;
+      const prior = store !== null ? store.session(id, this.meta.folder) : null;
+      if (prior !== null) {
+        this.meta.costUsd += prior.costUsd;
+        this.meta.thinking += prior.thinkingTokens;
+      }
       for (const held of this.held) this.sink.event(this.meta.agent, this.meta.id, held.kind, held.at, held.fields);
       this.held = [];
       this.writeMeta();
@@ -478,6 +492,9 @@ export class Journal {
     this.meta.cacheRead += took[2];
     this.meta.cacheWrite += took[3];
     this.meta.thinking += took[4];
+    // A turn that ends without a new turn.start (a result repeated) measures from here next time.
+    this.totals = new TurnTotals();
+    this.totals.take(info);
     this.meta.outcome = outcome;
     this.meta.reason = why;
     this.base = outcome === "limit" ? LIMITED : outcome === "error" ? FAILED : IDLE;

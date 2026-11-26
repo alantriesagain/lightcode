@@ -13,8 +13,11 @@ import { Agent } from "../conversation/agent.ts";
 import { activityOf, stepOf } from "../conversation/activity.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { event } from "@lightstart/light/signals";
+import { realPath } from "@lightstart/lib/fs.ts";
 import { Harness, mergePermissions, PermissionRules } from "../services/harness.ts";
 import { PromptHistory } from "../conversation/history.ts";
+import { Journal } from "../conversation/journal.ts";
+import { Records } from "../services/records.ts";
 import { SessionRecords } from "../services/sessions.ts";
 import { Store } from "../services/store.ts";
 import { Titler } from "../agent/titles.ts";
@@ -82,12 +85,15 @@ export class SessionController extends Controller {
   readonly tools = signal<readonly McpTool[]>([]);
   /** What the project's harness gives the agent (its rules, its prompt, its trust). */
   readonly harnessState = signal(new AgentHarness("", "", "", false));
+  /** Where the records store lives ("" for this run's memory only: a test, or --ephemeral). */
+  readonly recordsRoot: string;
   /** Called with a line worth logging. */
   onNote: ((text: string) => void) | null = null;
 
-  constructor(conversation: Conversation, folder: string) {
+  constructor(conversation: Conversation, folder: string, recordsRoot = "") {
     super("session");
     this.current = signal(conversation);
+    this.recordsRoot = recordsRoot;
     this.harness = new Harness(folder);
     this.harness.userPromptPath = this.userPromptPath();
     this.wire(conversation);
@@ -113,14 +119,32 @@ export class SessionController extends Controller {
     this.store = store;
     this.harness.userPromptPath = this.userPromptPath();
     this.setTrusted(store === null || store.trusted(folder));
+    let historyDir = "";
     if (store !== null) {
-      const records = new SessionRecords(store, this.sessionRows, this.skillRows);
-      records.onNote = (text: string) => this.note(text);
-      this.records = records;
-      await records.open(folder);
+      let records: Records | null = null;
+      let project = "";
+      if (this.recordsRoot.length > 0) {
+        records = new Records(this.recordsRoot);
+        records.onNote = (text: string) => this.note(text);
+        const record = records.project(folder);
+        records.importFolder(folder, record);
+        project = record.id;
+      }
+      const kept = new SessionRecords(store, records, this.sessionRows, this.skillRows);
+      kept.onNote = (text: string) => this.note(text);
+      this.records = kept;
+      await kept.open(folder);
+      this.conversation.store = kept;
+      if (records !== null) {
+        historyDir = records.historyPath(project);
+        new Journal(records, this.conversation, this.agentId.peek(), project, [realPath(folder)]);
+      } else this.conversation.journal = null;
+    } else {
+      this.records = null;
+      this.conversation.store = null;
+      this.conversation.journal = null;
     }
-    this.conversation.store = this.records;
-    this.history = new PromptHistory(store !== null ? join(folder, ".lightcode") : "");
+    this.history = new PromptHistory(historyDir);
     // A fresh status that starts from the limits the store saw last.
     this.conversation.reset();
   }
@@ -175,6 +199,7 @@ export class SessionController extends Controller {
           c.refreshLimits();
         }
         this.agentId.value = want;
+        if (c.journal !== null) c.journal.useAgent(want);
         c.changed();
         return "";
       }

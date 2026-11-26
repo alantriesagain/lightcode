@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { Controller } from "@lightstart/light/controller/class.ts";
 import app from "../app.ts";
 import { Carry, Run } from "../run.ts";
+import { Records } from "../services/records.ts";
 
 export class RunController extends Controller {
   /** The run the next start takes, set by a test; the real app's when null. */
@@ -31,6 +32,7 @@ export class RunController extends Controller {
   private real(): Run {
     const run = new Run();
     run.folder = resolve(app.args.string("dir") ?? process.cwd());
+    run.recordsRoot = Records.defaultRoot();
     if (!existsSync(run.folder) || !statSync(run.folder).isDirectory()) {
       console.error("lightcode: not a folder: " + run.folder);
       process.exit(2);

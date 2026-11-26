@@ -25,7 +25,7 @@
 
 import type { Ev, Rec, Listed } from "./records.ts";
 import type { SubagentTarget, SubagentTasks, SubagentChoice } from "./permissions.ts";
-import { rec, str, num, list, parse, safeId, activeChain, summarize } from "./records.ts";
+import { rec, str, list, parse, safeId, activeChain, summarize } from "./records.ts";
 import { replyJson } from "./tools.ts";
 import { Status, limitMessage, resetFrom } from "./status.ts";
 import { Reader } from "./reader.ts";
@@ -117,8 +117,6 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
   /** The side questions asked this session and their answers (Claude Code takes them as a side question's history). */
   let sides: { question: string; response: string }[] = [];
   let sideSeq = 0;
-  /** The process's cost so far (`result.total_cost_usd` counts per process). */
-  let processCost = 0;
   let out: Ev[] = [];
   const emit = (e: Ev): void => {
     out.push(e);
@@ -297,8 +295,8 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     sendStatus();
   };
 
-  /** A turn ended: its cost and thinking added to the session's record, a title asked for when it has none. */
-  const finishedTurn = (r: Rec): void => {
+  /** A turn ended: its model and window kept in the session's record, its title asked for when it has none. Its cost and thinking are the journal's (src/conversation/journal.ts). */
+  const finishedTurn = (): void => {
     flush();
     turnOpen = false;
     if (restartWanted && sentDuringTurn === 0) restart();
@@ -306,22 +304,17 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     const sid = api.agent.sessionId();
     if (sid.length === 0) return;
     const meta = api.store.session(sid);
-    const total = num(r.total_cost_usd);
-    const cost = (meta?.costUsd ?? 0) + (total >= processCost ? total - processCost : total);
-    processCost = total;
-    const thinking = (meta?.thinkingTokens ?? 0) + num(rec(rec(r.usage)?.output_tokens_details)?.thinking_tokens);
-    const model = api.agent.modelName() || api.agent.reportedModel();
+    const model = api.agent.modelName() || api.agent.reportedModel() || (status.f.modelId ?? "");
     const head = api.agent.headAtStart();
     const kept = api.store.updateSession(sid, {
-      costUsd: cost,
-      thinkingTokens: thinking,
       ...(model.length > 0 ? { model } : {}),
       ...((status.f.contextSize ?? 0) > 0 ? { contextWindow: status.f.contextSize } : {}),
       ...((meta?.baseCommit ?? "").length === 0 && head.length > 0 ? { baseCommit: head } : {}),
       effort: api.agent.effort(),
     });
     if (!kept) return;
-    status.f.costUsd = cost;
+    // The journal wrote the turn's cost into the session's meta before this ran.
+    status.f.costUsd = api.store.session(sid)?.costUsd ?? 0;
     sendStatus();
     flush();
     if ((meta?.title ?? "").length === 0 && api.agent.title().length === 0) {
@@ -405,7 +398,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     applyRecord(value, false);
     if (r.type === "result") {
       sendStatus();
-      finishedTurn(r);
+      finishedTurn();
       const limit = limitMessage(r);
       // After the batch is applied: the turn's end closes its requests, and this one belongs after it.
       if (limit.length > 0) api.after(0, () => offerLimit(limit));
@@ -660,7 +653,6 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     });
     if (!p.started) return "cannot start " + command[0];
     proc = p;
-    processCost = 0;
     emit({ type: "process", state: "running" });
     flush();
     api.note("claude started in " + folder + (resume.length > 0 ? " resuming " + resume : ""));

@@ -4,7 +4,7 @@
 // by a press on its row, its changes in place, n/p between changes, the changed-only switch,
 // and a write to the open file shown after the watcher's batch.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
@@ -234,7 +234,7 @@ const main = async (): Promise<void> => {
   const records = app.host.session.records;
   if (records !== null) await records.settled();
   const stored = records !== null ? records.session("bbbbbbbb-1111-2222-3333-444444444444", repo) : null;
-  ok("kept in the project's .lightcode", stored !== null && stored.title === "Rename the helper" && stored.titleBy === "claude" && existsSync(join(repo, ".lightcode", "sessions.jsonl")));
+  ok("kept in the project's session records", stored !== null && stored.title === "Rename the helper" && stored.titleBy === "claude");
   ok("the highlighted session's details show in the code column, with the ways to open it", has(lines, "Session · Helper rename · Esc back") && has(lines, "when    just now") && has(lines, "Enter  open it here") && has(lines, "no terminal to open it in") && app.host.roles.code.inAgent());
   app.shell.handleKey(key("down", ""));
   lines = screen();

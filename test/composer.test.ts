@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { attachImages } from "../src/conversation/attach.ts";
 import { osc52 } from "@lightstart/tui/clipboard.ts";
 import { Store } from "../src/services/store.ts";
+import { projectOf } from "../src/services/projects.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { DEFAULT_STYLE, frames, KeyEvent, layout, mount, setValue, TRoot, unmount } from "@lightstart/light/native/tui";
@@ -30,7 +31,8 @@ const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "lightcode-composer-"));
   writeFileSync(join(folder, "alpha.txt"), "a\n");
   const home = mkdtempSync(join(tmpdir(), "lightcode-composer-home-"));
-  const w = await openLightcode({ folder });
+  const recordsRoot = mkdtempSync(join(tmpdir(), "lightcode-composer-records-"));
+  const w = await openLightcode({ folder, recordsRoot });
   await w.host.session.useStore(new Store(home));
   const root = new TRoot();
   w.shell.resize(160);
@@ -84,8 +86,8 @@ const main = async (): Promise<void> => {
     frames.flush();
   };
   for (const text of ["/effort low", "/effort max", "/help"]) send(text);
-  const log = join(folder, ".lightcode", "history.jsonl");
-  eq("kept in the folder's .lightcode/history.jsonl, ignored by git", String(existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").length : 0) + " " + String(existsSync(join(folder, ".lightcode", ".gitignore"))), "3 true");
+  const log = join(recordsRoot, "projects", projectOf(folder).id, "history.jsonl");
+  eq("kept in the project's records history, ignored by git", String(existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").length : 0) + " " + String(existsSync(join(folder, ".lightcode", ".gitignore"))), "3 true");
   setValue(input, "my draft");
   const walk: string[] = [];
   for (const k of ["up", "up", "up", "up", "down", "down", "down"]) {

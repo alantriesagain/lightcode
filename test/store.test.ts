@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Limits } from "../src/conversation/session-store.ts";
 import { SessionRecords } from "../src/services/sessions.ts";
+import { Records } from "../src/services/records.ts";
 import type { SessionsRow, SkillsRow } from "../.light/models.ts";
 import { PluginDefault, Store } from "../src/services/store.ts";
 import { signal } from "@lightstart/light/native/tui";
@@ -108,7 +109,10 @@ const main = async (): Promise<void> => {
   const kept = JSON.parse(readFileSync(join(fresh, "config.json"), "utf8")) as { clipboard?: unknown; columns?: unknown; permissions?: unknown; agent?: unknown; keymap?: unknown };
   ok("the migration keeps the keys it did not move", kept.clipboard === "osc52" && JSON.stringify(kept.columns) === '{"chat":40}' && JSON.stringify(kept.permissions) === '{"ask":["Bash(rm *)"]}' && kept.agent === "opencode" && kept.keymap === "vi");
   const db = await openFolderStore(project);
-  const afterRecords = new SessionRecords(after, signal<readonly SessionsRow[]>([]), signal<readonly SkillsRow[]>([]));
+  const movedRecords = new Records(join(fresh, "records"));
+  const movedProject = movedRecords.project(project);
+  movedRecords.importFolder(project, movedProject);
+  const afterRecords = new SessionRecords(after, movedRecords, signal<readonly SessionsRow[]>([]), signal<readonly SkillsRow[]>([]));
   await afterRecords.open(project);
   const moved = afterRecords.session("old-1", project);
   ok("a record moved into its project, read by the folder's records", moved !== null && moved.title === "From ctui");
@@ -165,7 +169,7 @@ const main = async (): Promise<void> => {
   // A conversation's turns: cost across processes, the first turn's title.
   const repo = mkdtempSync(join(tmpdir(), "lightcode-repo-"));
   // Claude Code's plugin reads the records and keeps the session's record; the CLI ran on its own default model.
-  const app = await openLightcode({ folder: repo });
+  const app = await openLightcode({ folder: repo, recordsRoot: join(home, "records") });
   await app.host.session.useStore(store);
   const conv = app.host.conversation;
   conv.modelName = "";

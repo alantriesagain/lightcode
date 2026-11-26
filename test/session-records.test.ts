@@ -1,67 +1,89 @@
-// The folder's session records over the sessions model: a record saved lands in the folder's
-// .lightcode/sessions.jsonl and comes back from fresh records of the same folder; one an earlier
-// lightcode kept as sessions/<id>.json is imported when the folder opens; an unknown id has no
-// record; records of another folder stay apart; the limits are the store's.
+// The folder's session records over the records store: a record saved lands in
+// records/sessions/<agent>-<id>/meta.json and comes back from a fresh store of the same root; an
+// earlier record file and sessions.jsonl row are imported when the folder opens; an unknown id has
+// no record; records of another folder stay apart; the limits are the store's.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signal } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { afterChange } from "../src/host/after-change.ts";
 import { SessionRecords } from "../src/services/sessions.ts";
+import { SessionRecordMeta } from "../src/conversation/journal-types.ts";
+import { realPath } from "@lightstart/lib/fs.ts";
+import { Records } from "../src/services/records.ts";
 import type { SessionsRow, SkillsRow } from "../.light/models.ts";
 import { Store } from "../src/services/store.ts";
-import { openFolderStore } from "./support/records.ts";
 
 const home = mkdtempSync(join(tmpdir(), "lightcode-records-home-"));
+const root = mkdtempSync(join(tmpdir(), "lightcode-records-root-"));
 const project = mkdtempSync(join(tmpdir(), "lightcode-records-"));
 const other = mkdtempSync(join(tmpdir(), "lightcode-records-other-"));
 mkdirSync(join(project, ".lightcode", "sessions"), { recursive: true });
-writeFileSync(join(project, ".lightcode", "sessions", "old-1.json"), JSON.stringify({ id: "old-1", folder: project, title: "From before", titleBy: "claude", costUsd: 0.25 }));
+writeFileSync(join(project, ".lightcode", "sessions", "old-1.json"), JSON.stringify({ id: "old-1", folder: project, title: "From before", titleBy: "claude", costUsd: 0.25, createdMs: 100, updatedMs: 100 }));
+writeFileSync(join(project, ".lightcode", "sessions.jsonl"), JSON.stringify({ id: "old-2", title: "From jsonl", titleBy: "user", costUsd: 0.5, agent: "claude", createdMs: 200, updatedMs: 200 }) + "\n");
 const store = new Store(home);
-let fired = 0;
-// The folder's store, as the app's main store holds it.
-let db = await openFolderStore(project);
+const records = new Records(root);
+const projectRecord = records.project(project);
+records.importFolder(project, projectRecord);
 const rows = signal<readonly SessionsRow[]>([]);
 const skills = signal<readonly SkillsRow[]>([]);
-afterChange(rows, () => fired++);
-const records = new SessionRecords(store, rows, skills);
-await records.open(project);
+const kept = new SessionRecords(store, records, rows, skills);
+await kept.open(project);
 ok("an earlier record file is imported when the folder opens", (() => {
-  const m = records.session("old-1", project);
+  const m = kept.session("old-1", project);
   return m !== null && m.title === "From before" && m.titleBy === "claude" && m.costUsd === 0.25;
 })());
-ok("and the file stays", existsSync(join(project, ".lightcode", "sessions", "old-1.json")));
-ok("an unknown session has no record", records.session("nope", project) === null);
-const m = records.sessionOrNew("s-1", project);
+ok("and the sessions.jsonl row too", (() => {
+  const m = kept.session("old-2", project);
+  return m !== null && m.title === "From jsonl" && m.costUsd === 0.5;
+})());
+ok("and the files stay", existsSync(join(project, ".lightcode", "sessions", "old-1.json")) && existsSync(join(project, ".lightcode", "sessions.jsonl")));
+ok("imported once: a second open does not duplicate", (() => {
+  const again = new Records(root);
+  again.project(project);
+  again.importFolder(project, projectRecord);
+  return again.findSession("old-2", project) !== null;
+})());
+ok("an unknown session has no record", kept.session("nope", project) === null);
+const m = kept.sessionOrNew("s-1", project);
 m.title = "Fix the parser";
 m.titleBy = "user";
-m.costUsd = 0.5;
-records.saveSession(m);
-ok("a record saved is the folder's at once", records.session("s-1", project) === m);
-await records.settled();
-ok("and lands in the folder's sessions.jsonl", readFileSync(join(project, ".lightcode", "sessions.jsonl"), "utf8").includes("Fix the parser"));
+m.agent = "claude";
+kept.saveSession(m);
+await kept.settled();
+const journal = new SessionRecordMeta();
+journal.id = "s-1";
+journal.agent = "claude";
+journal.project = projectRecord.id;
+journal.folder = realPath(project);
+journal.folders.push(realPath(project));
+journal.costUsd = 0.5;
+journal.state = "idle";
+journal.startedMs = Date.now();
+journal.updatedMs = Date.now();
+records.meta(journal);
+const saved = records.readMeta("claude", "s-1");
+ok("a record saved lands in the records store at once", saved !== null && saved.title === "Fix the parser" && saved.titleBy === "user" && saved.costUsd === 0.5);
+ok("in its meta.json", readFileSync(join(root, "sessions", "claude-s-1", "meta.json"), "utf8").includes("Fix the parser"));
 m.contextWindow = 1000000;
 m.baseCommit = "abc123";
-records.saveSession(m);
-await records.settled();
-await records.close();
-await db.close();
-db = await openFolderStore(project);
-const again = new SessionRecords(store, signal<readonly SessionsRow[]>([]), signal<readonly SkillsRow[]>([]));
-await again.open(project);
-const back = again.session("s-1", project);
-eq("a record round trip from fresh records", back !== null ? String(back.folder === project) + "|" + back.title + "|" + back.titleBy + "|" + String(back.costUsd) + "|" + String(back.contextWindow) + "|" + back.baseCommit : "none", "true|Fix the parser|user|0.5|1000000|abc123");
-eq("the records newest first, the imported one among them", again.all().map((r) => r.id).join(","), "s-1,old-1");
-ok("the hook fired as rows landed", fired > 0);
-await db.close();
-db = await openFolderStore(other);
-await again.open(other);
-ok("another folder's records are its own", again.session("s-1", other) === null && again.all().length === 0);
-eq("the limits are the store's", String(again.limits("claude").fiveHour.usedPercent), "-1");
-await again.close();
-await db.close();
+kept.saveSession(m);
+await kept.settled();
+await kept.close();
+const again = new Records(root);
+const backRows = signal<readonly SessionsRow[]>([]);
+const back = new SessionRecords(store, again, backRows, signal<readonly SkillsRow[]>([]));
+await back.open(project);
+const round = back.session("s-1", project);
+eq("a record round trip from a fresh store", round !== null ? String(round.folder === project) + "|" + round.title + "|" + round.titleBy + "|" + String(round.costUsd) + "|" + String(round.contextWindow) + "|" + round.baseCommit : "none", "true|Fix the parser|user|0.5|1000000|abc123");
+eq("the records newest first, the imported ones among them", back.all().map((r) => r.id).join(","), "s-1,old-2,old-1");
+ok("the followed rows hold the saved record", backRows.value.some((r) => r.id === "s-1"));
+await back.open(other);
+ok("another folder's records are its own", back.session("s-1", other) === null && back.all().length === 0);
+eq("the limits are the store's", String(back.limits("claude").fiveHour.usedPercent), "-1");
+await back.close();
 rmSync(home, { recursive: true, force: true });
+rmSync(root, { recursive: true, force: true });
 rmSync(project, { recursive: true, force: true });
 rmSync(other, { recursive: true, force: true });
 done();

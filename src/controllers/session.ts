@@ -34,7 +34,7 @@ export class SessionHolder extends Controller {
       // --model names the model of a new session; without it, the models plugin's first.
       conversation.modelName = app.args.string("model") ?? "";
     }
-    this.current = new SessionController(conversation, where);
+    this.current = new SessionController(conversation, where, run.current.recordsRoot);
     return null;
   }
 

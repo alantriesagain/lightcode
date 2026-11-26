@@ -4,11 +4,12 @@
 // lightcodes may share a root. Natively class instances do not stringify, so a meta is written as
 // the literal its toJson builds, an event line as JSON text assembled from its fields, and a read
 // parses short-lived values into classes.
-import { appendFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { errorMessage, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
-import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
-import { JOURNAL_VERSION, JournalSink, SessionRecordMeta } from "../conversation/journal-types.ts";
+import { readTextOr, realPath, writeAtomic } from "@lightstart/lib/fs.ts";
+import { IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta } from "../conversation/journal-types.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
 
@@ -69,11 +70,57 @@ const hasFolder = (p: ProjectRecord, folder: string): boolean => {
   return false;
 };
 
+const hasString = (values: string[], value: string): boolean => {
+  for (const v of values) if (v === value) return true;
+  return false;
+};
+
+/** The journal's half of a meta (journal-types.ts): what the conversation's timeline writes. */
+const copyJournal = (from: SessionRecordMeta, to: SessionRecordMeta): void => {
+  to.project = from.project;
+  to.folder = from.folder;
+  for (const f of from.folders) to.folders.push(f);
+  to.state = from.state;
+  to.task = from.task;
+  to.startedMs = from.startedMs;
+  to.updatedMs = from.updatedMs;
+  to.turns = from.turns;
+  to.costUsd = from.costUsd;
+  to.tokensIn = from.tokensIn;
+  to.tokensOut = from.tokensOut;
+  to.cacheRead = from.cacheRead;
+  to.cacheWrite = from.cacheWrite;
+  to.thinking = from.thinking;
+  to.outcome = from.outcome;
+  to.reason = from.reason;
+  to.pid = from.pid;
+  to.transcript = from.transcript;
+};
+
+/** The session store's half of a meta: a resume and the Sessions tab read these back. */
+const copyStore = (from: SessionRecordMeta, to: SessionRecordMeta): void => {
+  to.title = from.title;
+  to.titleBy = from.titleBy;
+  to.model = from.model;
+  to.effort = from.effort;
+  to.contextWindow = from.contextWindow;
+  to.baseCommit = from.baseCommit;
+  to.file = from.file;
+};
+
+const hashOf = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
 /** The records store: sessions/<agent>-<id>/meta.json and events.jsonl, projects/<id>/project.json. */
 export class Records extends JournalSink {
   readonly root: string;
   /** Where a write that fails is reported (the file and the error); a failure never throws. */
   onNote: ((text: string) => void) | null = null;
+  /** Called after a meta is written, so a view listing the sessions follows it. */
+  onChange: (() => void) | null = null;
+  /** The last meta known per agent and id: loaded from disk on first touch, merged on each write. */
+  private readonly cache = new Map<string, SessionRecordMeta>();
+  /** Each folder's project, so a listing reads git once per folder. */
+  private readonly projects = new Map<string, ProjectRecord>();
 
   constructor(root: string) {
     super();
@@ -82,6 +129,10 @@ export class Records extends JournalSink {
 
   static defaultRoot(): string {
     return join(Store.defaultRoot(), "records");
+  }
+
+  private keyOf(agent: string, id: string): string {
+    return agent + "\u0000" + id;
   }
 
   private sessionDir(agent: string, id: string): string {
@@ -98,6 +149,29 @@ export class Records extends JournalSink {
 
   private projectPath(id: string): string {
     return join(this.root, "projects", namePart(id), "project.json");
+  }
+
+  private markerPath(folder: string): string {
+    return join(this.root, "imported", hashOf(realPath(folder)));
+  }
+
+  /** The meta on disk for `agent` and `id`, or a blank one (cached once it is written). */
+  private load(agent: string, id: string): SessionRecordMeta {
+    const key = this.keyOf(agent, id);
+    const hit = this.cache.get(key);
+    if (hit !== undefined) return hit;
+    const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")));
+    if (m !== null) {
+      this.cache.set(key, m);
+      return m;
+    }
+    return new SessionRecordMeta();
+  }
+
+  private wrote(agent: string, id: string, m: SessionRecordMeta): void {
+    this.cache.set(this.keyOf(agent, id), m);
+    const fn = this.onChange;
+    if (fn !== null) fn();
   }
 
   private note(text: string): void {
@@ -127,11 +201,41 @@ export class Records extends JournalSink {
     }
   }
 
-  /** Write a session's meta whole. */
+  /**
+   * Write a session's meta: the journal's fields come from `m`, the session store's from the last
+   * meta written (a fresh meta takes its own), so neither writer undoes the other.
+   */
   meta(m: SessionRecordMeta): void {
+    const kept = this.load(m.agent, m.id);
+    const merged = new SessionRecordMeta();
+    copyJournal(m, merged);
+    copyStore(kept.id.length > 0 || kept.agent.length > 0 ? kept : m, merged);
+    merged.id = m.id;
+    merged.agent = m.agent;
+    this.writeMeta(merged);
+  }
+
+  /** A session store write: its fields come from `m`, the journal's from the last meta written. */
+  writeStore(m: SessionRecordMeta): void {
+    const kept = this.load(m.agent, m.id);
+    const merged = new SessionRecordMeta();
+    copyJournal(kept.id.length > 0 || kept.agent.length > 0 ? kept : m, merged);
+    copyStore(m, merged);
+    if (m.model.length === 0) merged.model = kept.model;
+    merged.id = m.id;
+    merged.agent = m.agent;
+    if (merged.project.length === 0) merged.project = m.project;
+    if (merged.folder.length === 0) merged.folder = m.folder;
+    if (merged.folders.length === 0) for (const f of m.folders) merged.folders.push(f);
+    if (merged.state.length === 0) merged.state = IDLE;
+    this.writeMeta(merged);
+  }
+
+  private writeMeta(m: SessionRecordMeta): void {
     const path = this.metaPath(m.agent, m.id);
     try {
       writeAtomic(path, JSON.stringify(m.toJson(), null, 2) + "\n");
+      this.wrote(m.agent, m.id, m);
     } catch (err) {
       this.note("cannot write " + path + ": " + errorMessage(err, "error"));
     }
@@ -143,6 +247,9 @@ export class Records extends JournalSink {
    * folder known.
    */
   project(folder: string): ProjectRecord {
+    const real = realPath(folder);
+    const cached = this.projects.get(real);
+    if (cached !== undefined) return cached;
     const fresh = projectOf(folder);
     const path = this.projectPath(fresh.id);
     let kept: ProjectRecord | null = null;
@@ -153,21 +260,123 @@ export class Records extends JournalSink {
       } catch (err) {
         this.note("cannot write " + path + ": " + errorMessage(err, "error"));
       }
+      this.projects.set(real, fresh);
       return fresh;
     }
-    if (hasFolder(kept, fresh.folders[0])) return kept;
+    if (hasFolder(kept, fresh.folders[0])) {
+      this.projects.set(real, kept);
+      return kept;
+    }
     kept.folders.push(fresh.folders[0]);
     try {
       writeAtomic(path, JSON.stringify(kept.toJson(), null, 2) + "\n");
     } catch (err) {
       this.note("cannot write " + path + ": " + errorMessage(err, "error"));
     }
+    this.projects.set(real, kept);
     return kept;
   }
 
   /** A session's meta, or null when it is not written or does not parse. */
   readMeta(agent: string, id: string): SessionRecordMeta | null {
-    return metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")));
+    const key = this.keyOf(agent, id);
+    const hit = this.cache.get(key);
+    if (hit !== undefined) return hit;
+    const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")));
+    if (m !== null) this.cache.set(key, m);
+    return m;
+  }
+
+  /** The journal's look at a session it is about to continue: its meta on disk, or null. */
+  metaFor(agent: string, id: string): SessionRecordMeta | null {
+    return this.readMeta(agent, id);
+  }
+
+  /**
+   * The first time `folder` opens: its old `.lightcode/sessions.jsonl` rows and
+   * `.lightcode/sessions/<id>.json` files become metas (skipping sessions already recorded), and its
+   * old `.lightcode/history.jsonl` joins the project's. A marker under records/imported/ makes it
+   * happen once; the old files stay where they are.
+   */
+  importFolder(folder: string, project: ProjectRecord): void {
+    const marker = this.markerPath(folder);
+    if (existsSync(marker)) return;
+    const real = realPath(folder);
+    this.importSessions(join(folder, ".lightcode", "sessions.jsonl"), project, real, false);
+    const dir = join(folder, ".lightcode", "sessions");
+    if (existsSync(dir)) {
+      let names: string[] = [];
+      try {
+        names = readdirSync(dir).sort();
+      } catch {
+        names = [];
+      }
+      for (const name of names) {
+        if (!name.endsWith(".json")) continue;
+        this.importSessions(join(dir, name), project, real, true);
+      }
+    }
+    const oldHistory = join(folder, ".lightcode", "history.jsonl");
+    if (existsSync(oldHistory)) {
+      const target = join(this.historyPath(project.id), "history.jsonl");
+      try {
+        mkdirSync(this.historyPath(project.id), { recursive: true });
+        appendFileSync(target, readFileSync(oldHistory, "utf8"));
+      } catch (err) {
+        this.note("cannot import " + oldHistory + ": " + errorMessage(err, "error"));
+      }
+    }
+    try {
+      mkdirSync(join(this.root, "imported"), { recursive: true });
+      writeAtomic(marker, real + "\n");
+    } catch (err) {
+      this.note("cannot write " + marker + ": " + errorMessage(err, "error"));
+    }
+  }
+
+  /** The sessions in `path` (one row per line, or one record when `single`) as metas, skipping ids already recorded. */
+  private importSessions(path: string, project: ProjectRecord, real: string, single: boolean): void {
+    if (!existsSync(path)) return;
+    let text = "";
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      return;
+    }
+    const lines = single ? [text] : text.split("\n");
+    for (const line of lines) {
+      if (line.trim().length === 0) continue;
+      const r = recordOf(parseJson(line));
+      if (r === null) continue;
+      const id = str(r["id"]);
+      if (id.length === 0) continue;
+      const agent = str(r["agent"]).length > 0 ? str(r["agent"]) : "claude";
+      if (this.readMeta(agent, id) !== null) continue;
+      const m = new SessionRecordMeta();
+      m.id = id;
+      m.agent = agent;
+      m.project = project.id;
+      m.folder = real;
+      m.folders.push(real);
+      m.title = str(r["title"]);
+      m.titleBy = str(r["titleBy"]);
+      m.model = str(r["model"]);
+      m.effort = str(r["effort"]);
+      m.contextWindow = num(r["contextWindow"], 0);
+      m.baseCommit = str(r["baseCommit"]);
+      m.file = str(r["file"]);
+      m.startedMs = num(r["createdMs"], Date.now());
+      m.updatedMs = num(r["updatedMs"], m.startedMs);
+      m.costUsd = num(r["costUsd"], 0);
+      m.thinking = num(r["thinkingTokens"], 0);
+      m.state = IDLE;
+      this.writeMeta(m);
+    }
+  }
+
+  /** The project's history folder (its history.jsonl goes inside): `<root>/projects/<id>`. */
+  historyPath(project: string): string {
+    return join(this.root, "projects", namePart(project));
   }
 
   /** Every session's meta, newest updatedMs first; a meta that does not parse is skipped. */
@@ -197,6 +406,26 @@ export class Records extends JournalSink {
     const out: SessionRecordMeta[] = [];
     for (const m of this.sessions()) if (m.project === project) out.push(m);
     return out;
+  }
+
+  /** The sessions of `folder`: those naming it in their folders, and those of its project. */
+  sessionsOfFolder(folder: string): SessionRecordMeta[] {
+    const real = realPath(folder);
+    const project = this.project(folder).id;
+    const out: SessionRecordMeta[] = [];
+    for (const m of this.sessions()) if (hasString(m.folders, real) || m.project === project) out.push(m);
+    return out;
+  }
+
+  /** Session `id` in `folder`'s project or folders, or null. */
+  findSession(id: string, folder: string): SessionRecordMeta | null {
+    const real = realPath(folder);
+    const project = this.project(folder).id;
+    for (const m of this.sessions()) {
+      if (m.id !== id) continue;
+      if (hasString(m.folders, real) || m.project === project) return m;
+    }
+    return null;
   }
 
   /** The raw event lines at or after `sinceMs`, in order. */
