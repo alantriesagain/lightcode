@@ -13,7 +13,7 @@ import { trail } from "@lightstart/lib/log.ts";
 import { newToken } from "../peers/identity.ts";
 import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
-import { DispatchRequest, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
 
@@ -191,6 +191,37 @@ export class Hub {
   }
 
   /**
+   * The AccessAnswer posted to its target's control endpoint, answered as that session answered it
+   * (`{ ok, why }`), or why it was not taken.
+   */
+  private async answerAccess(answer: AccessAnswer): Promise<unknown> {
+    const target = this.find(answer.target);
+    if (target === null) {
+      const v: unknown = { ok: false, why: "no lightcode " + answer.target };
+      return v;
+    }
+    try {
+      const res = await fetch("http://127.0.0.1:" + String(target.port) + "/control/access", {
+        method: "POST",
+        headers: { authorization: "Bearer " + target.token, "content-type": "application/json" },
+        body: JSON.stringify(answer.toJson()),
+      });
+      const r = recordOf(parseJson(await res.text()));
+      let ok = r !== null && r["ok"] === true;
+      let why = r !== null ? str(r["why"]) : "";
+      if (res.status !== 200) {
+        ok = false;
+        if (why.length === 0) why = "status " + String(res.status);
+      }
+      const v: unknown = { ok, why };
+      return v;
+    } catch (err) {
+      const v: unknown = { ok: false, why: errorMessage(err, "no answer") };
+      return v;
+    }
+  }
+
+  /**
    * A chunked stream of a child's terminal output, until it exits or the client goes away. The
    * open sizes the child to the client's terminal (a resize to one row less and back when it is
    * already that size, so the child redraws everything).
@@ -262,6 +293,8 @@ export class Hub {
       }
       case "/api/send":
         return json(res, 200, (await this.send(SendRequest.of(body))).toJson());
+      case "/api/access":
+        return json(res, 200, await this.answerAccess(AccessAnswer.of(body)));
       case "/api/tasks/add": {
         const r = this.tasks.add(TaskChange.of(body), now);
         if (typeof r === "string") return json(res, 400, { error: r });

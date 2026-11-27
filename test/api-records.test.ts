@@ -34,6 +34,7 @@ const hubPlugin = `lightcode.plugin({ id: "records-hub-test", activate(api) {
   const say = (v) => api.tell("hub:" + JSON.stringify(v));
   api.commands.add({ name: "/hub-live", run: () => { api.hub.live().then(say); } });
   api.commands.add({ name: "/hub-send", run: (arg) => { const [target, text] = JSON.parse(arg); api.hub.send(target, text).then(say); } });
+  api.commands.add({ name: "/hub-access", run: (arg) => { const [target, path, grant, reason] = JSON.parse(arg); api.hub.answerAccess(target, path, grant, reason).then(say); } });
   api.commands.add({ name: "/hub-dispatch", run: (arg) => { const [folder, prompt, agent, resume] = JSON.parse(arg); api.hub.dispatch(folder, prompt, agent, resume).then(say); } });
   api.commands.add({ name: "/hub-ensure", run: () => { api.hub.ensure(true).then(say); } });
   api.commands.add({ name: "/hub-add", run: () => { api.hub.addTask({ project: "hub-project", title: "First task", note: "made here", sessions: ["claude-fake"] }).then(say); } });
@@ -365,6 +366,24 @@ const main = async (): Promise<void> => {
   const secondBody = recordOf(JSON.parse(fake.bodies[fake.bodies.length - 1]) as unknown);
   eq("its from is this session's key", str(secondBody?.["from"]), selfKey);
 
+  const accessFake = await FakeControl.start("access-token", { ok: true, why: "the user asked" });
+  l.port = accessFake.port;
+  l.token = "access-token";
+  ok("the access target registers", await client.register(l));
+  run.current.assistant = true;
+  const accessAnswer = recordOf(await asked(w, '/hub-access ["claude-fake","/tmp/elsewhere",true,"the user asked for it"]'));
+  ok("the assistant's access answer is taken", accessAnswer?.["ok"] === true && str(accessAnswer?.["why"]) === "the user asked");
+  const accessBody = recordOf(JSON.parse(accessFake.bodies[accessFake.bodies.length - 1]) as unknown);
+  eq("its from is the assistant", str(accessBody?.["from"]), "assistant");
+  eq("with the path, grant and reason", [str(accessBody?.["path"]), String(accessBody?.["grant"]), str(accessBody?.["reason"])].join(" / "), "/tmp/elsewhere / true / the user asked for it");
+
+  run.current.assistant = false;
+  const beforePlain = accessFake.bodies.length;
+  const plainAccess = recordOf(await asked(w, '/hub-access ["claude-fake","/tmp/elsewhere",true,"not mine"]'));
+  ok("a plain run's access answer is refused", plainAccess?.["ok"] === false && str(plainAccess?.["why"]).length > 0);
+  eqn("and it does not contact the hub", accessFake.bodies.length, beforePlain);
+  accessFake.close();
+
   run.current.assistant = true;
   const added = recordOf(await asked(w, "/hub-add"));
   eq("a task is added", str(added?.["state"]) + " " + str(added?.["by"]), "todo assistant");
@@ -392,6 +411,10 @@ const main = async (): Promise<void> => {
   eq("no hub: live is empty", String(list(await asked(alone, "/hub-live")).length), "0");
   const noSend = recordOf(await asked(alone, '/hub-send ["claude-fake","hello"]'));
   ok("no hub: send is not delivered", noSend?.["delivered"] === false && noSend?.["queued"] === false);
+  run.current.assistant = true;
+  const noAccess = recordOf(await asked(alone, '/hub-access ["claude-fake","/tmp/elsewhere",true,"x"]'));
+  ok("no hub: an access answer is empty", noAccess?.["ok"] === false && str(noAccess?.["why"]) === "no hub");
+  run.current.assistant = false;
   eq("no hub: a task is null", String(await asked(alone, "/hub-add")), "null");
   eq("no hub: an update is null", String(await asked(alone, '/hub-update {"project":"hub-project","id":"t-1","state":"done"}')), "null");
   eq("no hub: ensure is false", String(await asked(alone, "/hub-ensure")), "false");

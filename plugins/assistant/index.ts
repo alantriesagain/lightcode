@@ -162,6 +162,17 @@ const SEND = {
   required: ["target", "text"],
 };
 
+const ANSWER_ACCESS = {
+  type: "object",
+  properties: {
+    target: { type: "string", description: "A session key from Live or Sessions." },
+    path: { type: "string", description: "The folder the request is for." },
+    grant: { type: "boolean", description: "Whether the folder is granted." },
+    reason: { type: "string", description: "Why, in one sentence, for the user." },
+  },
+  required: ["target", "path", "grant", "reason"],
+};
+
 const DISPATCH = {
   type: "object",
   properties: {
@@ -414,6 +425,25 @@ lightcode.plugin({
         if (answer.queued) return "Queued for " + target + ": it is busy, and the message runs when its turn ends.";
         const why = answer.why === "no hub" ? "no hub answers; start one with lightcode --hub" : answer.why.length > 0 ? answer.why : "the hub refused it";
         return "Not sent to " + target + ": " + why + ".";
+      },
+    });
+
+    api.tools.add({
+      name: "AnswerAccess",
+      category: "assistant",
+      description:
+        "A session locked to its folders asked to write in another folder. Answer only when the user set that session to have the assistant answer its access requests and only within the rules the request carries, saying why in the reason; when the rules do not settle it, do not answer and leave the request to the user. The answer says whether the session took it.",
+      input: ANSWER_ACCESS,
+      call: async (args) => {
+        const target = str(args.target).trim();
+        const path = str(args.path).trim();
+        const reason = str(args.reason);
+        if (target.length === 0) return "Not answered: it needs a target, a key from Live or Sessions.";
+        if (path.length === 0) return "Not answered: it needs the folder the request is for.";
+        const answer = await api.hub.answerAccess(target, path, args.grant === true, reason);
+        if (answer.ok) return "The session took the answer for " + path + ".";
+        const why = answer.why === "no hub" ? "no hub answers; start one with lightcode --hub" : answer.why.length > 0 ? answer.why : "the session did not take it";
+        return "Not answered for " + target + ": " + why + ".";
       },
     });
 

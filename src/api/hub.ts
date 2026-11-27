@@ -12,7 +12,7 @@ import run from "../controllers/run.ts";
 import { HubClient } from "../hub/client.ts";
 import type { HubStatus } from "../hub/client.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
-import { DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
 import { str, json, listText, objectText } from "./values.ts";
 
 const clients = new Map<string, HubClient>();
@@ -32,7 +32,10 @@ const clientOf = (root: string): HubClient | null => {
 const senderOf = (rt: JsRuntime): string => (run.current.assistant ? "assistant" : rt.host.session.live().key());
 
 const liveText = (l: LiveLightcode): string =>
-  objectText(["pid", "folder", "project", "agent", "session", "key", "state", "title"], [String(l.pid), json(l.folder), json(l.project), json(l.agent), json(l.session), json(l.key()), json(l.state), json(l.title)]);
+  objectText(
+    ["pid", "folder", "project", "agent", "session", "key", "assistant", "state", "title"],
+    [String(l.pid), json(l.folder), json(l.project), json(l.agent), json(l.session), json(l.key()), String(l.assistant), json(l.state), json(l.title)],
+  );
 
 const taskText = (t: TaskRecord): string =>
   objectText(
@@ -41,6 +44,8 @@ const taskText = (t: TaskRecord): string =>
   );
 
 const sendText = (s: SendAnswer): string => objectText(["delivered", "queued", "why"], [String(s.delivered), String(s.queued), json(s.why)]);
+
+const accessText = (ok: boolean, why: string): string => objectText(["ok", "why"], [String(ok), json(why)]);
 
 const dispatchText = (a: DispatchAnswer): string => objectText(["ok", "pid", "why"], [String(a.ok), String(a.pid), json(a.why)]);
 
@@ -90,6 +95,27 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
         owner,
         fn,
         client.send(req).then((s: SendAnswer) => sendText(s)),
+      );
+    }
+    case "hub.answerAccess": {
+      const owner = str(a[0]);
+      const fn = Number(a[5]);
+      const target = str(a[1]);
+      const path = str(a[2]);
+      const grant = a[3] === true;
+      const reason = str(a[4]);
+      if (!run.current.assistant) return rt.settled(owner, fn, Promise.resolve(accessText(false, "only the assistant answers access requests")));
+      if (client === null) return rt.settled(owner, fn, Promise.resolve(accessText(false, "no hub")));
+      const answer = new AccessAnswer();
+      answer.target = target;
+      answer.path = path;
+      answer.grant = grant;
+      answer.reason = reason;
+      answer.from = "assistant";
+      return rt.settled(
+        owner,
+        fn,
+        client.answerAccess(answer).then((r: { ok: boolean; why: string }) => accessText(r.ok, r.why)),
       );
     }
     case "hub.dispatch": {
@@ -145,6 +171,7 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
 export const NAMESPACE_HUB = new PreludePart("hub", `        ensure: (start) => later("hub.ensure", id, start === true),
         live: () => later("hub.live", id),
         send: (target, text) => later("hub.send", id, String(target), String(text)),
+        answerAccess: (target, path, grant, reason) => later("hub.answerAccess", id, String(target), String(path), grant === true, String(reason)),
         dispatch: (folder, prompt, agent, resume) => later("hub.dispatch", id, String(folder), String(prompt), String(agent ?? ""), String(resume ?? "")),
         addTask: (task) => later("hub.addTask", id, task),
         updateTask: (task) => later("hub.updateTask", id, task),

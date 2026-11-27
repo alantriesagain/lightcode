@@ -6,11 +6,11 @@
 import { request as httpRequest, type ClientRequest } from "node:http";
 import { StringDecoder } from "node:string_decoder";
 import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
-import { listOf, num, parseJson, recordOf } from "@lightstart/lib/json.ts";
+import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
-import { DispatchAnswer, DispatchRequest, HubChild, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, HubChild, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
 
 export class HubAnswer {
@@ -231,6 +231,14 @@ export class HubClient {
       return answer;
     }
     return SendAnswer.of(parseJson(a.text));
+  }
+
+  /** Send the assistant's answer to a session's access request; `{ ok, why }` from that session, or why it did not take it. */
+  async answerAccess(answer: AccessAnswer): Promise<{ ok: boolean; why: string }> {
+    const a = await this.call("POST", "/api/access", answer.toJson());
+    if (!a.ok) return { ok: false, why: a.status === 0 ? a.text : "status " + String(a.status) };
+    const r = recordOf(parseJson(a.text));
+    return { ok: r !== null && r["ok"] === true, why: r !== null ? str(r["why"]) : "" };
   }
 
   /** The project's tasks, latest revision of each, oldest first; empty when none answers. */

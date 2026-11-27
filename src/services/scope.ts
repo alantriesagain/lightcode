@@ -17,7 +17,18 @@ export interface ScopeState {
   how: string;
   why: string;
   writable: string[];
+  answers: string;
+  rules: string[];
 }
+
+/**
+ * The store's hub and peers folders: a scoped process must not read them, since the hub's and
+ * peers daemon's state files hold their tokens (ASSISTANT.md, Folders and access).
+ */
+const hiddenPaths = (): string[] => {
+  const root = Store.defaultRoot();
+  return [join(root, "hub"), join(root, "peers")];
+};
 
 const BWRAP = "/usr/bin/bwrap";
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -140,9 +151,11 @@ const homeArgs = (kept: string[]): string[] => {
   return args;
 };
 
-/** The macOS profile: everything allowed, writes only under the folders and writable paths, plus what a process needs. */
-export const profileText = (folders: string[], writable: string[]): string => {
-  const lines = ["(version 1)", "(allow default)", "(deny file-write*)", "(allow file-write*"];
+/** The macOS profile: everything allowed, writes only under the folders and writable paths, plus what a process needs; the hub and peers folders are hidden. */
+export const profileText = (folders: string[], writable: string[], hidden: string[] = hiddenPaths()): string => {
+  const lines = ["(version 1)", "(allow default)"];
+  for (const path of hidden) lines.push("(deny file-read* (subpath " + JSON.stringify(realPath(path)) + "))");
+  lines.push("(deny file-write*)", "(allow file-write*");
   for (const path of folders.concat(writable)) {
     if (path.length === 0) continue;
     lines.push("  (subpath " + JSON.stringify(realPath(path)) + ")");
@@ -184,10 +197,12 @@ export class Scope {
 
   state(): ScopeState {
     const writable = this.writable();
-    if (this.setting.mode !== "on") return { locked: false, how: "", why: "scope is off in config.json", writable: writable };
+    const answers = this.setting.answers;
+    const rules = this.setting.rules;
+    if (this.setting.mode !== "on") return { locked: false, how: "", why: "scope is off in config.json", writable: writable, answers: answers, rules: rules };
     const how = lockOf();
-    if (how === "") return { locked: false, how: "", why: process.platform === "darwin" ? "sandbox-exec is not installed" : "bwrap is not installed", writable: writable };
-    return { locked: true, how: how, why: "", writable: writable };
+    if (how === "") return { locked: false, how: "", why: process.platform === "darwin" ? "sandbox-exec is not installed" : "bwrap is not installed", writable: writable, answers: answers, rules: rules };
+    return { locked: true, how: how, why: "", writable: writable, answers: answers, rules: rules };
   }
 
   /** `argv` wrapped so it may write only inside `folders` and the writable paths; unchanged when the setting is off or no lock is available. */
@@ -196,7 +211,8 @@ export class Scope {
     const how = lockOf();
     if (how === "") return argv;
     const writable = this.writable();
-    if (how === "sandbox-exec") return [SANDBOX_EXEC, "-p", profileText(folders, writable)].concat(argv);
+    const hidden = hiddenPaths();
+    if (how === "sandbox-exec") return [SANDBOX_EXEC, "-p", profileText(folders, writable, hidden)].concat(argv);
     const args = [bwrapPath(), "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
     const kept: string[] = [];
     for (const path of folders.concat(writable)) if (path.length > 0) kept.push(realPath(path));
@@ -208,6 +224,14 @@ export class Scope {
       if (bound.includes(real)) continue;
       bound.push(real);
       args.push("--bind", real, real);
+    }
+    // The store's hub and peers folders are empty inside the lock, after every other mount.
+    for (const path of hidden) {
+      if (!existsSync(path)) continue;
+      const real = realPath(path);
+      if (bound.includes(real)) continue;
+      bound.push(real);
+      args.push("--tmpfs", real);
     }
     args.push("--die-with-parent");
     if (cwd.length > 0) args.push("--chdir", realPath(cwd));

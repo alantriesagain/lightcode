@@ -25,6 +25,12 @@
 //   POST /api/input            { target, data } -> { ok }: keys and pastes for the child, as a
 //                              terminal sends them
 //   POST /api/resize           { target, cols, rows } -> { ok }
+//   POST /api/access           AccessAnswer -> { ok, why }: the assistant's answer to a session's
+//                              request for write access to a folder, forwarded to that session
+// A lightcode's control API also takes:
+//   POST /control/access       AccessAnswer (target ignored) -> { ok, why }: answers the open access
+//                              request for that path, from the assistant alone (`from` "assistant");
+//                              any other request in the panel is never answered this way
 // `target` names a child by its pid as text or by the key of the session it registered.
 // A lightcode's control API (every call carries `Authorization: Bearer <its own token>`):
 //   GET  /control/state        -> LiveLightcode
@@ -93,6 +99,8 @@ export class LiveLightcode {
   state = "";
   title = "";
   registeredMs = 0;
+  /** It is the user's assistant (`lightcode --assistant`). */
+  assistant = false;
 
   /** The session's key in the records (`<agent>-<id>`, as records.ts names its folder before sanitizing). */
   key(): string {
@@ -111,6 +119,7 @@ export class LiveLightcode {
       state: this.state,
       title: this.title,
       registeredMs: this.registeredMs,
+      assistant: this.assistant,
     };
     return v;
   }
@@ -129,6 +138,7 @@ export class LiveLightcode {
     l.state = str(r["state"]);
     l.title = str(r["title"]);
     l.registeredMs = num(r["registeredMs"], 0);
+    l.assistant = r["assistant"] === true;
     if (l.pid <= 0 || l.port <= 0 || l.token.length === 0) return null;
     return l;
   }
@@ -304,5 +314,31 @@ export class HubChild {
     c.exitCode = num(r["exitCode"], -1);
     c.attached = num(r["attached"], 0);
     return c.pid > 0 ? c : null;
+  }
+}
+
+/** An answer to a session's request for write access to `path`: granted or not, and why, from the assistant. */
+export class AccessAnswer {
+  target = "";
+  path = "";
+  grant = false;
+  reason = "";
+  from = "";
+
+  toJson(): unknown {
+    const v: unknown = { target: this.target, path: this.path, grant: this.grant, reason: this.reason, from: this.from };
+    return v;
+  }
+
+  static of(value: unknown): AccessAnswer {
+    const r = recordOf(value);
+    const a = new AccessAnswer();
+    if (r === null) return a;
+    a.target = str(r["target"]);
+    a.path = str(r["path"]);
+    a.grant = r["grant"] === true;
+    a.reason = str(r["reason"]);
+    a.from = str(r["from"]);
+    return a;
   }
 }

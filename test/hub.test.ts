@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { LiveLightcode, SendRequest, TaskChange } from "../src/hub/protocol.ts";
+import { LiveLightcode, AccessAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -20,6 +20,7 @@ const wait = (ms: number): Promise<void> =>
 class FakeControl {
   readonly port: number;
   readonly server: ReturnType<typeof createServer>;
+  readonly paths: string[] = [];
 
   constructor(port: number, server: ReturnType<typeof createServer>) {
     this.port = port;
@@ -31,7 +32,9 @@ class FakeControl {
   }
 
   static async start(token: string, answer: unknown): Promise<FakeControl> {
+    let made: FakeControl | null = null;
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      if (made !== null) made.paths.push(req.url ?? "");
       let body = "";
       req.on("data", (c: Buffer) => {
         body += c.toString("utf8");
@@ -52,7 +55,8 @@ class FakeControl {
         resolve(address !== null && typeof address === "object" ? address.port : 0);
       });
     });
-    return new FakeControl(port, server);
+    made = new FakeControl(port, server);
+    return made;
   }
 }
 
@@ -131,6 +135,33 @@ const main = async (): Promise<void> => {
   nowhere.from = "assistant";
   const answerNone = await client.send(nowhere);
   ok("an unknown target is not delivered, with a reason", !answerNone.delivered && answerNone.why.length > 0);
+
+  const accessFake = await FakeControl.start("token-access", { ok: true, why: "granted by the assistant" });
+  la.port = accessFake.port;
+  la.token = "token-access";
+  ok("register the access target", await client.register(la));
+  const access = new AccessAnswer();
+  access.target = la.key();
+  access.path = "/tmp/elsewhere";
+  access.grant = true;
+  access.reason = "the user asked for it";
+  access.from = "assistant";
+  const accessTaken = await client.answerAccess(access);
+  ok("an access answer is forwarded and its session's answer returned", accessTaken.ok && accessTaken.why === "granted by the assistant");
+  eq("it went to the control endpoint", accessFake.paths[accessFake.paths.length - 1], "/control/access");
+
+  const accessNowhere = new AccessAnswer();
+  accessNowhere.target = "claude-missing";
+  accessNowhere.path = "/tmp/nowhere";
+  accessNowhere.grant = true;
+  accessNowhere.reason = "x";
+  accessNowhere.from = "assistant";
+  const accessRefused = await client.answerAccess(accessNowhere);
+  ok("an unknown access target is refused, with a reason", !accessRefused.ok && accessRefused.why.length > 0);
+
+  const noToken = await fetch("http://127.0.0.1:" + String(hub.port) + "/api/access", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(access.toJson()) });
+  eq("an access answer without the token is refused", String(noToken.status), "401");
+  accessFake.close();
 
   const again = lightcode(process.pid, a.port, "token-a", "three");
   ok("register the same pid again", await client.register(again));

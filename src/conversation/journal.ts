@@ -2,6 +2,7 @@
 // conversation applies and hands the session's meta and timeline to a JournalSink, agent-neutral.
 // Events that happen before the agent names its session are held and written once it does; a
 // resumed session's history is read through the same path and produces nothing.
+import { recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import type { Conversation } from "./conversation.ts";
 import type { ChatModel, Item } from "./model.ts";
@@ -25,6 +26,8 @@ import {
   TurnEvent,
 } from "./event-types.ts";
 import {
+  ACCESS_ANSWER,
+  ACCESS_REQUEST,
   FAILED,
   FILES,
   FOLDER_ADD,
@@ -307,8 +310,33 @@ export class Journal {
     this.writeMeta();
   }
 
+  /** An access request was answered: `by` is "user" or "assistant" (journal-types.ts, access.answer). */
+  accessAnswered(id: string, granted: boolean, by: string): void {
+    const request = this.requests.get(id);
+    if (request === undefined) return;
+    this.requests.delete(id);
+    this.emit(ACCESS_ANSWER, Date.now(), { id: id, granted: granted, by: by });
+    this.syncState();
+    this.writeMeta();
+  }
+
   /** One of lightcode's own tools put `item` to the user. */
   requestOpened(item: Item): void {
+    if (item.category === "access") {
+      const now = Date.now();
+      if (item.requestId.length === 0 || this.requests.has(item.requestId)) return;
+      this.requests.set(item.requestId, new OpenRequest(item.category, item.name, now));
+      const input = recordOf(item.input);
+      this.emit(ACCESS_REQUEST, now, {
+        id: item.requestId,
+        path: input !== null ? str(input["path"]) : "",
+        mode: "write",
+        reason: input !== null ? str(input["reason"]) : "",
+      });
+      this.syncState();
+      this.writeMeta();
+      return;
+    }
     const summary = item.summary.length > 0 ? item.summary : item.questions.length > 0 ? item.questions[0].question : item.text;
     this.openRequest(item.requestId, item.category, item.name, firstLine(summary), Date.now());
   }

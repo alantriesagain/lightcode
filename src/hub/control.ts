@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Conversation } from "../conversation/conversation.ts";
-import { fromHeader, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest } from "./protocol.ts";
+import { AccessAnswer, fromHeader, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest } from "./protocol.ts";
 
 const MAX_BODY = 1048576;
 /** How often a lightcode looks for the hub and reports what changed, and how often it reports anyway. */
@@ -157,7 +157,7 @@ export class ControlServer {
       if (req.method !== "GET") return plain(res, 405, "only GET");
       return json(res, JSON.stringify(this.live().toJson()));
     }
-    if (url !== "/control/send") return plain(res, 404, "not found");
+    if (url !== "/control/send" && url !== "/control/access") return plain(res, 404, "not found");
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const chunks: Buffer[] = [];
     let size = 0;
@@ -167,8 +167,30 @@ export class ControlServer {
     });
     req.on("end", () => {
       if (size > MAX_BODY) return plain(res, 413, "too large");
-      this.message(Buffer.concat(chunks).toString("utf8"), res);
+      const text = Buffer.concat(chunks).toString("utf8");
+      if (url === "/control/access") this.access(text, res);
+      else this.message(text, res);
     });
+  }
+
+  /** Answer the open access request `text` names: the assistant alone, and only an access request. */
+  private access(text: string, res: ServerResponse): void {
+    let value: unknown = null;
+    try {
+      value = JSON.parse(text) as unknown;
+    } catch {
+      value = null;
+    }
+    const answer = AccessAnswer.of(value);
+    const at = trail.within("hub", "control access");
+    let why: string;
+    try {
+      why = answer.from.trim() === "assistant" ? this.conversation.answerAccess(answer.path, answer.grant, answer.reason, "assistant") : "only the assistant may answer access";
+    } finally {
+      trail.leave(at);
+    }
+    const out: unknown = { ok: why.length === 0, why: why };
+    json(res, JSON.stringify(out));
   }
 
   private message(text: string, res: ServerResponse): void {

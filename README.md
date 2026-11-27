@@ -264,7 +264,9 @@ assistant's own folder, one session to ask about every project. The folder is
 `.lightcode/config.json` (which carries `"assistant": {"enabled": true}`) are the user's to edit:
 an edited prompt is kept, and the config keeps their keys and the assistant section's other fields.
 Its Dispatch tool starts a session in a folder through the hub; the user watches it or takes it
-over with `lightcode --attach <key or pid>`.
+over with `lightcode --attach <key or pid>`. Its AnswerAccess tool answers a locked session's request
+for another folder when that session's scope lets the assistant answer, within the rules the request
+carries, and leaves the request to the user when they do not settle it.
 
 `lightcode --attach <key or pid>` is a raw terminal for a session the hub runs: it opens the
 session's terminal stream at the current size, copies it to the terminal and the keys back, follows

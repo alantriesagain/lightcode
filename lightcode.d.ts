@@ -310,6 +310,8 @@ declare namespace lightcode {
     session: string;
     /** `<agent>-<session>`, the target `hub.send` takes. */
     key: string;
+    /** It is the user's assistant. */
+    assistant: boolean;
     state: string;
     title: string;
   }
@@ -521,7 +523,7 @@ declare namespace lightcode {
     | { type: "task"; id: string; taskId?: string; description?: string; agentType?: string; background?: boolean }
     | { type: "taskUpdate"; id: string; taskId?: string; status?: string; lastTool?: string; description?: string; summary?: string; done?: boolean }
     | { type: "thinkingTokens"; parent?: string; key: string; tokens: number }
-    | { type: "request"; id: string; name?: string; callId?: string; input?: unknown; category: "question" | "plan" | "permission"; permission?: boolean; questions?: { question: string; header?: string; multi?: boolean; options: { label: string; description?: string }[] }[]; plan?: string }
+    | { type: "request"; id: string; name?: string; callId?: string; input?: unknown; category: "question" | "plan" | "permission" | "access"; permission?: boolean; questions?: { question: string; header?: string; multi?: boolean; options: { label: string; description?: string }[] }[]; plan?: string }
     /** Request `id` is no longer open: withdrawn by the agent, or `answered` without the panel (an answer the user gave before covers it). */
     | { type: "cancelRequest"; id: string; state?: "answered" }
     | { type: "limit"; resetsAt?: number; text?: string }
@@ -753,7 +755,7 @@ declare namespace lightcode {
        * config.json", "bwrap is not installed"). `writable` are the paths kept writable besides the
        * session's folders.
        */
-      state(): { locked: boolean; how: string; why: string; writable: string[] };
+      state(): { locked: boolean; how: string; why: string; writable: string[]; answers: "user" | "assistant"; rules: string[] };
     };
     /** The folders the session may write in. */
     folders: {
@@ -810,7 +812,7 @@ declare namespace lightcode {
        * here, not to the agent. Its state is "cancelled" when the request went away first (its turn
        * ended, the chat was cleared).
        */
-      ask(request: { category: "question" | "plan"; name?: string; permission?: boolean; questions?: { question: string; header?: string; multi?: boolean; options: { label: string; description?: string }[] }[]; plan?: string }, parent?: string): Promise<AgentReply>;
+      ask(request: { category: "question" | "plan" | "access"; name?: string; permission?: boolean; input?: unknown; questions?: { question: string; header?: string; multi?: boolean; options: { label: string; description?: string }[] }[]; plan?: string }, parent?: string): Promise<AgentReply>;
       /** A message from plugin `plugin`'s agent part in this session to its app part: the listeners it registered with agentPart.on of `type`. */
       fromAgentPart(plugin: string, type: string, data?: unknown): number;
     };
@@ -873,6 +875,11 @@ declare namespace lightcode {
        * first. Answers the new lightcode's pid, or why there is none.
        */
       dispatch(folder: string, prompt: string, agent?: string, resume?: string): Promise<{ ok: boolean; pid: number; why: string }>;
+      /**
+       * The assistant's answer to session `target`'s request for write access to `path` (the
+       * assistant's alone: from any other session it is refused). Answers whether the session took it.
+       */
+      answerAccess(target: string, path: string, grant: boolean, reason: string): Promise<{ ok: boolean; why: string }>;
       /** Change a task: the fields given replace its own (`sessions` replaces the list); null when no hub runs, the id is unknown or the state is not one of the five. */
       updateTask(task: { project: string; id: string; title?: string; state?: string; note?: string; sessions?: string[] }): Promise<RecordTask | null>;
     };

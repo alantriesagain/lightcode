@@ -222,7 +222,7 @@ const main = async (): Promise<void> => {
   const tools = async (): Promise<string> => post(url, token, '{"jsonrpc":"2.0","id":99,"method":"tools/list"}');
 
   const listed = await tools();
-  for (const name of ["Sessions", "Session", "Cost", "Outcomes", "Projects", "Tasks", "RecordsGuide", "Live", "Send", "Dispatch", "AddTask", "UpdateTask"]) ok("the " + name + " tool is offered", listed.includes('"name":"' + name + '"'));
+  for (const name of ["Sessions", "Session", "Cost", "Outcomes", "Projects", "Tasks", "RecordsGuide", "Live", "Send", "AnswerAccess", "Dispatch", "AddTask", "UpdateTask"]) ok("the " + name + " tool is offered", listed.includes('"name":"' + name + '"'));
 
   const sessions = await call("Sessions", {});
   eq("Sessions starts with the newest session", sessions.text.split("\n")[0], "claude-s3 working alpha Add tests turns=0 cost=0.0000 updated=" + localTime(t3));
@@ -293,6 +293,24 @@ const main = async (): Promise<void> => {
   eq("Send says it was delivered", sent.text, "Delivered to claude-fake.");
   const body = recordOf(JSON.parse(fake.bodies[fake.bodies.length - 1]) as unknown);
   ok("the fake heard the assistant's message", body !== null && body["from"] === "assistant" && body["target"] === "claude-fake" && body["text"] === "please check the docs");
+
+  ok("the assistant's LiveSession is marked assistant", w.host.session.live().assistant === true);
+
+  const accessFake = await FakeControl.start("access-token", { ok: true, why: "the user asked" });
+  live.port = accessFake.port;
+  live.token = "access-token";
+  live.assistant = w.host.session.live().assistant;
+  ok("the access target registers", await client.register(live));
+  const accessState = await client.state();
+  let assistantSeen = false;
+  for (const row of accessState.lightcodes) if (row.session === "fake" && row.assistant) assistantSeen = true;
+  ok("the assistant's LiveSession has assistant true", assistantSeen);
+
+  const access = await call("AnswerAccess", { target: "claude-fake", path: "/tmp/elsewhere", grant: true, reason: "the user asked for it" });
+  eq("AnswerAccess says the session took it", access.text, "The session took the answer for /tmp/elsewhere.");
+  const accessBody = recordOf(JSON.parse(accessFake.bodies[accessFake.bodies.length - 1]) as unknown);
+  ok("the fake heard the assistant's access answer", accessBody !== null && accessBody["from"] === "assistant" && accessBody["path"] === "/tmp/elsewhere" && accessBody["grant"] === true && accessBody["reason"] === "the user asked for it");
+  accessFake.close();
 
   const added = await call("AddTask", { project: folderB, title: "Ship the docs", state: "todo", note: "from the assistant", sessions: ["acp-s2"] });
   const addedId = /^Task (\S+)/.exec(added.text)?.[1] ?? "";

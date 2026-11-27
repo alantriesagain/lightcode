@@ -51,6 +51,8 @@ const main = async (): Promise<void> => {
   ok("the profile denies writes", profile.includes("(deny file-write*)"));
   ok("the folders and writable paths are writable", profile.includes('(subpath "/work/project")') && profile.includes('(subpath "/tmp")'));
   ok("the devices a process needs", profile.includes('/dev/null') && profile.includes('/dev/tty') && profile.includes("/dev/(pty|ttys)"));
+  const hiddenProfile = profileText(["/work/project"], ["/tmp"], ["/home/u/.lightcode/hub", "/home/u/.lightcode/peers"]);
+  ok("the hub and peers folders are denied reads", hiddenProfile.includes('(deny file-read* (subpath "/home/u/.lightcode/hub"))') && hiddenProfile.includes('(deny file-read* (subpath "/home/u/.lightcode/peers"))'));
 
   // The bubblewrap argv, and a real run.
   const inFolder = temp("lightcode-scope-in-");
@@ -86,6 +88,28 @@ const main = async (): Promise<void> => {
     const offRun = spawnSync("sh", ["-c", "printf ok > " + outsideFile], { encoding: "utf8" });
     eq("with the setting off the outside write succeeds", String(offRun.status) + " " + (existsSync(outsideFile) ? readFileSync(outsideFile, "utf8") : "missing"), "0 ok");
 
+    // The store's hub and peers folders are hidden: their state files hold tokens.
+    const storeHome = temp("lightcode-scope-store-");
+    mkdirSync(join(storeHome, "hub"));
+    mkdirSync(join(storeHome, "peers"));
+    const hubFile = join(storeHome, "hub", "hub.json");
+    const peersFile = join(storeHome, "peers", "daemon.json");
+    writeFileSync(hubFile, "hub-secret");
+    writeFileSync(peersFile, "peers-secret");
+    const oldHome = process.env["LIGHTCODE_HOME"];
+    process.env["LIGHTCODE_HOME"] = storeHome;
+    try {
+      const lock = new Scope(new ScopeConfig());
+      const readHub = spawnSync(lock.wrap(["sh", "-c", "cat " + hubFile], [inFolder], inFolder)[0], lock.wrap(["sh", "-c", "cat " + hubFile], [inFolder], inFolder).slice(1), { encoding: "utf8", timeout: 30000 });
+      const readPeers = spawnSync(lock.wrap(["sh", "-c", "cat " + peersFile], [inFolder], inFolder)[0], lock.wrap(["sh", "-c", "cat " + peersFile], [inFolder], inFolder).slice(1), { encoding: "utf8", timeout: 30000 });
+      ok("a scoped process cannot read the hub's state file", readHub.status !== 0 && !readHub.stdout.includes("hub-secret"));
+      ok("a scoped process cannot read the peers daemon's state file", readPeers.status !== 0 && !readPeers.stdout.includes("peers-secret"));
+      ok("the hub and peers folders are empty mounts", lock.wrap(["sh", "-c", "true"], [inFolder], inFolder).join(" ").includes("--tmpfs " + storeHome + "/hub"));
+    } finally {
+      if (oldHome === undefined) delete process.env["LIGHTCODE_HOME"];
+      else process.env["LIGHTCODE_HOME"] = oldHome;
+    }
+
     // The plugin API: api.scope.state() says the session is locked by bwrap.
     const commandFolder = temp("lightcode-scope-plugin-");
     const plugin = `lightcode.plugin({
@@ -96,8 +120,9 @@ const main = async (): Promise<void> => {
 });`;
     const w = await openLightcode({ folder: commandFolder, before: (w: Lightcode) => { w.js.extra = [new PluginSource("scopetest.js", plugin)]; } });
     w.host.roles.chat.submit("/scope");
-    const answer = JSON.parse(w.host.screen.message.peek()) as { locked?: unknown; how?: unknown };
+    const answer = JSON.parse(w.host.screen.message.peek()) as { locked?: unknown; how?: unknown; answers?: unknown; rules?: unknown };
     eq("api.scope.state() reports the lock", String(answer.locked) + " " + String(answer.how), "true bwrap");
+    eq("api.scope.state() answers who answers and the rules", String(answer.answers) + " " + String((answer.rules as unknown[]).length), "user 0");
     closeLightcode(w);
   }
 

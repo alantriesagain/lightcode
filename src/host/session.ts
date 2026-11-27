@@ -281,6 +281,7 @@ export class SessionController extends Controller {
     l.agent = this.agentId.peek();
     l.session = c.sessionId;
     l.title = c.title;
+    l.assistant = run.current.assistant;
     const j = this.journal;
     if (j !== null) {
       l.project = j.meta.project;

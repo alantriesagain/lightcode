@@ -6,10 +6,11 @@
 // agent shows and resumes on the next message. lightcode's own tools put requests to the user here
 // too (asks): their replies go to the tool, not the agent.
 import { signal } from "@lightstart/light/signals";
+import { recordOf, str } from "@lightstart/lib/json.ts";
 import { Agent, ImageBlock } from "./agent.ts";
 import { openRequest } from "./events.ts";
 import { AGENT, ChatModel, Item, NOTICE, PROMPT, TEXT, THINKING, TOOL } from "./model.ts";
-import { Ask, Reply, replyText } from "./requests.ts";
+import { Answer, Ask, Reply, replyText } from "./requests.ts";
 import { StatusInfo } from "./status-info.ts";
 import { SessionStore } from "./session-store.ts";
 import type { Journal } from "./journal.ts";
@@ -19,6 +20,15 @@ export class Exchange {
   prompt = "";
   reply = "";
 }
+
+/** The choice an access request's panel offers for a grant. */
+const ACCESS_GRANT = "Grant write access";
+
+/** The folder an access request names (the plugin puts it in the request's input). */
+const accessPathOf = (item: Item): string => {
+  const input = recordOf(item.input);
+  return input !== null ? str(input["path"]) : "";
+};
 
 export class Conversation {
   model = new ChatModel();
@@ -301,7 +311,37 @@ export class Conversation {
 
   /** Answer request `item` with the user's reply: the tool's that asked, else the agent's. */
   respond(item: Item, reply: Reply): void {
-    if (this.journal !== null) this.journal.answered(item.requestId, reply.state);
+    const granted = item.category === "access" && reply.state === "answered" && reply.answers.some((a) => a.labels.includes(ACCESS_GRANT));
+    this.settle(item, reply, "user", granted);
+  }
+
+  /**
+   * Answer the open access request for `path` as `by` (the assistant through the control endpoint);
+   * "" when the request was settled, else why not. Only an access request is ever settled here.
+   */
+  answerAccess(path: string, grant: boolean, reason: string, by: string): string {
+    const wanted = path.trim();
+    if (wanted.length === 0) return "path is empty";
+    for (const item of this.model.openRequests()) {
+      if (item.category !== "access") continue;
+      if (accessPathOf(item) !== wanted) continue;
+      const reply = new Reply("answered");
+      const answer = new Answer("Write access to " + wanted, false);
+      answer.labels.push(grant ? ACCESS_GRANT : "Deny");
+      answer.text = reason;
+      reply.answers.push(answer);
+      reply.message = reason;
+      this.settle(item, reply, by, grant);
+      return "";
+    }
+    return "no open access request for " + wanted;
+  }
+
+  private settle(item: Item, reply: Reply, by: string, granted: boolean): void {
+    if (this.journal !== null) {
+      if (item.category === "access") this.journal.accessAnswered(item.requestId, granted, by);
+      else this.journal.answered(item.requestId, reply.state);
+    }
     const ask = this.asks.get(item.requestId);
     if (ask === undefined) {
       this.agent.respond(item, reply);
