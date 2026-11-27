@@ -44,9 +44,10 @@ Open issues found along the way, each with what is known.
   `skills` plugin's default carries a `*` (its value is not plain `true`): seen passing and failing
   across two otherwise identical node-only runs with no change to that plugin in between. Not
   investigated; likely a timing read of the folder's `skills/` directory in `defaults()`.
-- Natively on macOS, `harness.test.ts` and `reload.test.ts` fail: scriptc's runtime watches a
+- Natively on macOS, `harness.test.ts`, `harness-extensions.test.ts`, `reload.test.ts` and
+  `screen.test.ts` fail (the four failures of the full run there): scriptc's runtime watches a
   folder there with kqueue, which misses a write to a file already inside it, so an edited plugin
-  file is never seen (node passes, using FSEvents). The fix is upstream: vercel-labs/scriptc#4304,
-  pull request #4305. Once a release carries it, move lightcode's pinned scriptc
-  (`tools/scriptc-node`, AGENTS.md "The compiler") to that release and run both tests natively on
-  the Mac.
+  or open file is never seen (node passes, using FSEvents). The fix is upstream:
+  vercel-labs/scriptc#4304, pull request #4305. Once a release carries it, move lightcode's pinned
+  scriptc (`tools/scriptc-node`, AGENTS.md "The compiler") to that release and run the four tests
+  natively on the Mac.
