@@ -1,6 +1,7 @@
 // What the tests that replay Claude Code's recorded traffic read from a record (the plugin that
 // reads them for the app is plugins/claude/index.ts): its fields, a message's text and
 // images, and where a folder's sessions are kept under a projects folder.
+import { realPath } from "@lightstart/lib/fs.ts";
 
 /** A record or nested object, every field `unknown`. */
 export interface Rec {
@@ -45,5 +46,5 @@ export const contentText = (content: unknown): Said => {
   return new Said(text, images);
 };
 
-/** The folder Claude Code keeps `folder`'s sessions in, under `projects`: every non-alphanumeric as '-'. */
-export const projectDir = (projects: string, folder: string): string => projects + "/" + folder.replace(/[^A-Za-z0-9]/g, "-");
+/** The folder Claude Code keeps `folder`'s sessions in, under `projects`: its real path (Claude Code's cwd has its links resolved, as macOS's /var -> /private/var), every non-alphanumeric as '-'. */
+export const projectDir = (projects: string, folder: string): string => projects + "/" + realPath(folder).replace(/[^A-Za-z0-9]/g, "-");

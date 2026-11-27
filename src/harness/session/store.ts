@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listText, objectText } from "@lightstart/lib/json.ts";
+import { realPath } from "@lightstart/lib/fs.ts";
 import { readWindow } from "@lightstart/workspace/window.ts";
 import { Entry, SESSION, TITLE } from "./entries.ts";
 
@@ -163,8 +164,9 @@ export class SessionStore {
     return { file, entries: branch };
   }
 
-  /** The sessions of `cwd` (every one when `cwd` is ""), newest first. */
+  /** The sessions of `cwd`, its links resolved as a session's header names it (every one when `cwd` is ""), newest first. */
   list(cwd: string): SessionListed[] {
+    if (cwd.length > 0) cwd = realPath(cwd);
     let names: string[] = [];
     try {
       names = readdirSync(this.dir);

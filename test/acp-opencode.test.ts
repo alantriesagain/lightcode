@@ -6,7 +6,7 @@
 // a cancel during a long command; the model and context it reports. Then a new process loads the
 // session: the four turns again, as opencode replays them. The conversation's invariants hold
 // (test/chat-invariants.ts).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "../src/conversation/model.ts";
@@ -69,11 +69,12 @@ const main = async (): Promise<void> => {
 
   ok("an edit", await turn("Use the edit tool to change the line beta to BETA in notes.txt. Then say done."));
   const read = callIn(last(), "Read");
-  eq("a read first", read === null ? "" : read.category + " " + read.summary + " " + read.paths.join(","), "read notes.txt " + join(folder, "notes.txt"));
+  // The agent runs in the folder's real path (a temp folder behind a link on macOS), so its paths are real ones.
+  eq("a read first", read === null ? "" : read.category + " " + read.summary + " " + read.paths.join(","), "read notes.txt " + join(realpathSync(folder), "notes.txt"));
   const edit = callIn(last(), "Edit");
   const hunks = edit === null || edit.result === null ? "" : edit.result.patch.map((h) => String(h.oldStart) + "," + String(h.newStart) + ":" + h.lines.join("|")).join(" ");
   eq("the edit, its diff with the file's line numbers", (edit === null ? "" : edit.category + " " + edit.summary) + " " + hunks, "edit notes.txt 1,1: alpha|-beta|+BETA| gamma");
-  eq("the code column follows it", c.model.lastEdit, join(folder, "notes.txt"));
+  eq("the code column follows it", c.model.lastEdit, join(realpathSync(folder), "notes.txt"));
 
   w.host.roles.chat.submit("Use the bash tool to run exactly: sleep 30. Then say done.");
   ok("a long command runs", await until(() => last().body.children.some((i: Item) => i.kind === TOOL && i.command === "sleep 30")));

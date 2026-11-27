@@ -1,6 +1,7 @@
 // Where the harness keeps its own files under the store (`~/.lightcode/harness/`): its logs, its
 // sessions by folder, its skills and context file, and the keys file beside the store's config.
 import { join } from "node:path";
+import { realPath } from "@lightstart/lib/fs.ts";
 
 /** The file `light install` keeps in each built-in plugin's folder it writes (the hash of its files). */
 export const INSTALLED = ".lightcode-installed";
@@ -32,9 +33,9 @@ export class HarnessPaths {
     return join(this.root(), "output", session);
   }
 
-  /** The sessions of `folder`: its path with every `/` made `-`, as Claude Code keys its projects. */
+  /** The sessions of `folder`, its links resolved (as the sessions' headers name it): its path with every `/` made `-`, as Claude Code keys its projects. */
   sessionsDir(folder: string): string {
-    return join(this.root(), "sessions", folder.replace(/[^A-Za-z0-9]/g, "-"));
+    return join(this.root(), "sessions", realPath(folder).replace(/[^A-Za-z0-9]/g, "-"));
   }
 
   configPath(): string {

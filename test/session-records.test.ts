@@ -75,7 +75,8 @@ const backRows = signal<readonly SessionsRow[]>([]);
 const back = new SessionRecords(store, again, backRows, signal<readonly SkillsRow[]>([]));
 await back.open(project);
 const round = back.session("s-1", project);
-eq("a record round trip from a fresh store", round !== null ? String(round.folder === project) + "|" + round.title + "|" + round.titleBy + "|" + String(round.costUsd) + "|" + String(round.contextWindow) + "|" + round.baseCommit : "none", "true|Fix the parser|user|0.5|1000000|abc123");
+// A record keeps its folder's real path (macOS's /var -> /private/var, a project behind a link).
+eq("a record round trip from a fresh store", round !== null ? String(round.folder === realPath(project)) + "|" + round.title + "|" + round.titleBy + "|" + String(round.costUsd) + "|" + String(round.contextWindow) + "|" + round.baseCommit : "none", "true|Fix the parser|user|0.5|1000000|abc123");
 eq("the records newest first, the imported ones among them", back.all().map((r) => r.id).join(","), "s-1,old-2,old-1");
 ok("the followed rows hold the saved record", backRows.value.some((r) => r.id === "s-1"));
 await back.open(other);

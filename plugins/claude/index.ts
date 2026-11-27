@@ -101,6 +101,8 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
   let retryGen = 0;
   /** The options the process started with, and its folder. */
   let folder = "";
+  /** The folder as lightcode was given it, before its links were resolved. */
+  let givenFolder = "";
   /** The session resumed ("" for a new one), the part of its file loaded (byte offset; 0: all of it). */
   let resumed = "";
   let historyStart = 0;
@@ -364,7 +366,11 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
         const key = tool + "\n" + argument;
         // The session's approval mode answers first: Full access and auto's reads and edits in the folder go through, plan changes nothing.
         const mode = api.agent.approval();
-        const decision = approve(mode, kindOf(tool), pathsIn(q.input), folder);
+        // The folder has its links resolved (as Claude Code's cwd), and a path may still name it as
+        // lightcode was given it (a link, macOS's /var): inside either is inside.
+        const paths = pathsIn(q.input);
+        let decision = approve(mode, kindOf(tool), paths, folder);
+        if (decision === "ask" && givenFolder !== folder) decision = approve(mode, kindOf(tool), paths, givenFolder);
         if (decision === "allow") {
           write(allowResponse(id, q.input));
           api.note("claude: " + tool + " allowed by mode " + mode);
@@ -607,6 +613,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     if (proc !== null) return "";
     // The folder as Claude's own process names it (its project folder under ~/.claude/projects): its links resolved.
     folder = api.fs.realpath(o.cwd);
+    givenFolder = o.cwd;
     reader.folder = folder;
     const command = [executableOf(o.executable), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose"];
     if (o.model.length > 0) command.push("--model", o.model);
@@ -987,7 +994,9 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
           listed.set(e.name, cached);
         }
         const s = cached.s;
-        if (s.cwd.length > 0 && s.cwd !== real) continue;
+        // The folder has its links resolved (as Claude Code's cwd), and a session may still name it as
+        // lightcode was given it (a link, macOS's /var): either names this folder.
+        if (s.cwd.length > 0 && s.cwd !== real && s.cwd !== f) continue;
         out.push({ id: sid, title: s.title, firstPrompt: s.firstPrompt, lastPrompt: s.lastPrompt, cwd: s.cwd, model: s.model, mtimeMs: s.mtimeMs, size: s.size });
       }
       return out.sort((a, b) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0));
