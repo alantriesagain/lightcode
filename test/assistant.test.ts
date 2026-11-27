@@ -12,13 +12,14 @@ import type { Lightcode } from "../src/compose.ts";
 import { SessionRecordMeta, TaskRecord } from "../src/conversation/journal-types.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { LiveLightcode } from "../src/hub/protocol.ts";
+import { HubPaths, HubState, LiveLightcode } from "../src/hub/protocol.ts";
 import { Records } from "../src/services/records.ts";
 import { Store } from "../src/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 
 const recordOf = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 const pad2 = (n: number): string => (n < 10 ? "0" + String(n) : String(n));
 
@@ -84,6 +85,49 @@ class FakeControl {
       });
     });
     made = new FakeControl(port, server);
+    return made;
+  }
+}
+
+/** A fake hub answering /api/state and /api/dispatch, keeping each dispatch's body. */
+class FakeDispatchHub {
+  readonly token = "dispatch-token";
+  readonly port: number;
+  readonly server: ReturnType<typeof createServer>;
+  paths: string[] = [];
+  bodies: string[] = [];
+
+  constructor(port: number, server: ReturnType<typeof createServer>) {
+    this.port = port;
+    this.server = server;
+  }
+
+  close(): void {
+    this.server.close();
+  }
+
+  static async start(answer: unknown): Promise<FakeDispatchHub> {
+    let made: FakeDispatchHub | null = null;
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      let body = "";
+      req.on("data", (c: Buffer) => {
+        body += c.toString("utf8");
+      });
+      req.on("end", () => {
+        if (made === null) return;
+        made.paths.push(req.url ?? "");
+        if (req.method === "POST" && req.url === "/api/dispatch") made.bodies.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(req.url === "/api/state" ? JSON.stringify({ pid: process.pid, startedMs: Date.now(), lightcodes: [] }) : JSON.stringify(answer));
+      });
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve(address !== null && typeof address === "object" ? address.port : 0);
+      });
+    });
+    made = new FakeDispatchHub(port, server);
     return made;
   }
 }
@@ -178,7 +222,7 @@ const main = async (): Promise<void> => {
   const tools = async (): Promise<string> => post(url, token, '{"jsonrpc":"2.0","id":99,"method":"tools/list"}');
 
   const listed = await tools();
-  for (const name of ["Sessions", "Session", "Cost", "Outcomes", "Projects", "Tasks", "RecordsGuide", "Live", "Send", "AddTask", "UpdateTask"]) ok("the " + name + " tool is offered", listed.includes('"name":"' + name + '"'));
+  for (const name of ["Sessions", "Session", "Cost", "Outcomes", "Projects", "Tasks", "RecordsGuide", "Live", "Send", "Dispatch", "AddTask", "UpdateTask"]) ok("the " + name + " tool is offered", listed.includes('"name":"' + name + '"'));
 
   const sessions = await call("Sessions", {});
   eq("Sessions starts with the newest session", sessions.text.split("\n")[0], "claude-s3 working alpha Add tests turns=0 cost=0.0000 updated=" + localTime(t3));
@@ -268,11 +312,28 @@ const main = async (): Promise<void> => {
   fake.close();
   hub.stop();
 
+  // Dispatch: a fake hub answers, and the request is what the tool asked for.
+  const fakeRoot = join(base, "dispatch-hub");
+  mkdirSync(fakeRoot, { recursive: true });
+  const dispatcher = await FakeDispatchHub.start({ ok: true, pid: 4242, why: "" });
+  const fakePaths = new HubPaths(fakeRoot);
+  mkdirSync(fakePaths.dir, { recursive: true });
+  writeFileSync(fakePaths.state, JSON.stringify(new HubState(process.pid, dispatcher.port, dispatcher.token, Date.now()).toJson()));
+  const dispatching = await openLightcode({ folder: folderA, recordsRoot: root, hubRoot: fakeRoot, assistant: true, plugins: { assistant: { enabled: true } } });
+  const dispatched = await callOn(dispatching, "Dispatch", { folder: folderB, prompt: "start the docs", agent: "claude", resume: "old-session" });
+  eq("Dispatch answers the pid and the attach command", dispatched.text, "Dispatched to " + folderB + " as pid 4242. Attach with lightcode --attach 4242.");
+  const dispatchBody = recordOf(JSON.parse(dispatcher.bodies[dispatcher.bodies.length - 1]) as unknown);
+  eq("the hub got the folder, prompt, agent and resume", [str(dispatchBody?.["folder"]), str(dispatchBody?.["prompt"]), str(dispatchBody?.["agent"]), str(dispatchBody?.["resume"])].join(" / "), folderB + " / start the docs / claude / old-session");
+  closeLightcode(dispatching);
+  dispatcher.close();
+
   // No hub: both say so without contacting anything.
   const alone = await openLightcode({ folder: folderA, recordsRoot: root, plugins: { assistant: { enabled: true } } });
   eq("with no hub Live says so", (await callOn(alone, "Live", {})).text, "No hub answers. Start one with lightcode --hub.");
   const noSend = await callOn(alone, "Send", { target: "claude-fake", text: "hello" });
   ok("with no hub Send says so", noSend.text.startsWith("Not sent to claude-fake: no hub answers; start one with lightcode --hub."));
+  const noDispatch = await callOn(alone, "Dispatch", { folder: folderB, prompt: "hello" });
+  ok("with no hub Dispatch says so", noDispatch.text.startsWith("Not dispatched to " + folderB + ": no hub answers; start one with lightcode --hub."));
   closeLightcode(alone);
 
   // Enabled false (the default) and switched off: none of the tools.

@@ -162,6 +162,17 @@ const SEND = {
   required: ["target", "text"],
 };
 
+const DISPATCH = {
+  type: "object",
+  properties: {
+    folder: { type: "string", description: "The folder the new session works in." },
+    prompt: { type: "string", description: "Its first message, sent once the app is up." },
+    agent: { type: "string", description: "The agent to use; left out, the folder's default." },
+    resume: { type: "string", description: "A session to resume; left out, a new one." },
+  },
+  required: ["folder", "prompt"],
+};
+
 const ADD_TASK = {
   type: "object",
   properties: {
@@ -403,6 +414,26 @@ lightcode.plugin({
         if (answer.queued) return "Queued for " + target + ": it is busy, and the message runs when its turn ends.";
         const why = answer.why === "no hub" ? "no hub answers; start one with lightcode --hub" : answer.why.length > 0 ? answer.why : "the hub refused it";
         return "Not sent to " + target + ": " + why + ".";
+      },
+    });
+
+    api.tools.add({
+      name: "Dispatch",
+      category: "assistant",
+      description:
+        "Start a new session in a folder, run by the hub, with the prompt as its first message; the user watches or takes it over with lightcode --attach <key or pid>. Dispatch only when the user asked for it or agreed.",
+      input: DISPATCH,
+      call: async (args) => {
+        const folder = str(args.folder).trim();
+        const prompt = str(args.prompt);
+        if (folder.length === 0) return "Not dispatched: it needs a folder.";
+        if (prompt.trim().length === 0) return "Not dispatched: it needs a prompt.";
+        const answer = await api.hub.dispatch(folder, prompt, str(args.agent), str(args.resume));
+        if (!answer.ok || answer.pid <= 0) {
+          const why = answer.why === "no hub" ? "no hub answers; start one with lightcode --hub" : answer.why.length > 0 ? answer.why : "the hub refused it";
+          return "Not dispatched to " + folder + ": " + why + ".";
+        }
+        return "Dispatched to " + folder + " as pid " + String(answer.pid) + ". Attach with lightcode --attach " + String(answer.pid) + ".";
       },
     });
 

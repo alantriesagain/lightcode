@@ -11,7 +11,8 @@ import type { TaskRecord } from "../conversation/journal-types.ts";
 import run from "../controllers/run.ts";
 import { HubClient } from "../hub/client.ts";
 import type { HubStatus } from "../hub/client.ts";
-import { LiveLightcode, SendAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
+import { parseJson } from "@lightstart/lib/json.ts";
+import { DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
 import { str, json, listText, objectText } from "./values.ts";
 
 const clients = new Map<string, HubClient>();
@@ -40,6 +41,14 @@ const taskText = (t: TaskRecord): string =>
   );
 
 const sendText = (s: SendAnswer): string => objectText(["delivered", "queued", "why"], [String(s.delivered), String(s.queued), json(s.why)]);
+
+const dispatchText = (a: DispatchAnswer): string => objectText(["ok", "pid", "why"], [String(a.ok), String(a.pid), json(a.why)]);
+
+const dispatchWhy = (why: string): string => {
+  const a = new DispatchAnswer();
+  a.why = why;
+  return dispatchText(a);
+};
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
@@ -83,6 +92,26 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
         client.send(req).then((s: SendAnswer) => sendText(s)),
       );
     }
+    case "hub.dispatch": {
+      const owner = str(a[0]);
+      const fn = Number(a[5]);
+      if (client === null) return rt.settled(owner, fn, Promise.resolve(dispatchWhy("no hub")));
+      const req = new DispatchRequest();
+      req.folder = str(a[1]);
+      req.prompt = str(a[2]);
+      req.agent = str(a[3]);
+      req.resume = str(a[4]);
+      return rt.settled(
+        owner,
+        fn,
+        (async (): Promise<string> => {
+          if (!(await client.probe())) return dispatchWhy("no hub");
+          const answer = await client.request("POST", "/api/dispatch", req.toJson());
+          if (!answer.ok) return dispatchWhy(answer.status === 0 ? answer.text : "status " + String(answer.status));
+          return dispatchText(DispatchAnswer.of(parseJson(answer.text)));
+        })(),
+      );
+    }
     case "hub.addTask": {
       const owner = str(a[0]);
       const fn = Number(a[2]);
@@ -116,6 +145,7 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
 export const NAMESPACE_HUB = new PreludePart("hub", `        ensure: (start) => later("hub.ensure", id, start === true),
         live: () => later("hub.live", id),
         send: (target, text) => later("hub.send", id, String(target), String(text)),
+        dispatch: (folder, prompt, agent, resume) => later("hub.dispatch", id, String(folder), String(prompt), String(agent ?? ""), String(resume ?? "")),
         addTask: (task) => later("hub.addTask", id, task),
         updateTask: (task) => later("hub.updateTask", id, task),
 `);

@@ -50,6 +50,9 @@ export class LightcodeController extends Controller {
   keysNote = "";
   /** What this start tells once it runs ("" for nothing). */
   private opened = "";
+  /** Whether --prompt was sent or dropped, and while it waits for the folder to be trusted. */
+  private promptDone = false;
+  private promptPending = false;
   /** Once a process: what a mount wires to the terminal and the frames. */
   private wired = false;
   /** The session and its turn, as the log says them; the mounted app's. */
@@ -175,6 +178,8 @@ export class LightcodeController extends Controller {
     }
     if (current.load) await w.host.session.load(w.host.folder, w.host.hooks);
     if (this.opened.length > 0) w.host.screen.tell(this.opened);
+    // A test's start mounts no renderer: --prompt goes once the folder is trusted, as mounted's run does.
+    this.sendPrompt();
   }
 
   private async connect(current: Run): Promise<void> {
@@ -243,6 +248,34 @@ export class LightcodeController extends Controller {
     }
   }
 
+  /** Send --prompt once, after a --resume loaded: now when the folder is trusted, else when it becomes trusted. */
+  private sendPrompt(): void {
+    const text = app.args.string("prompt") ?? "";
+    if (text.length === 0 || this.promptDone) return;
+    if (this.w.host.session.trusted.peek()) {
+      this.promptDone = true;
+      this.w.host.roles.chat.submit(text);
+      return;
+    }
+    if (this.promptPending) return;
+    this.promptPending = true;
+    this.w.host.screen.tell("--prompt: the prompt is sent once the folder is trusted");
+    afterChange(this.w.host.session.trusted, () => {
+      if (!this.promptPending || !this.w.host.session.trusted.peek()) return;
+      this.promptPending = false;
+      this.promptDone = true;
+      this.w.host.roles.chat.submit(text);
+    });
+  }
+
+  /** Drop --prompt when the user chose to look only: it is not sent, and /trust later does not send it either. */
+  private dropPrompt(): void {
+    if (!this.promptPending) return;
+    this.promptPending = false;
+    this.promptDone = true;
+    this.w.host.screen.tell("--prompt was not sent: the folder was not trusted");
+  }
+
   /** A harness plugin file as the trust question lists it: the ids it registers, or why it does not load (checked in a context of its own, nothing run). */
   private checkPlugin(file: string): HarnessFile {
     const w = this.w;
@@ -274,7 +307,10 @@ export class LightcodeController extends Controller {
     o.onAgent = (id: string) => host.kernel.commands.run("/agent " + id);
     o.onModel = (name: string) => host.kernel.commands.run("/model " + name);
     o.onTrust = () => plugins.current.trustHere();
-    o.onLookOnly = () => host.screen.tell("looking only: /trust lets " + host.conversation.agent.name() + " work here");
+    o.onLookOnly = () => {
+      host.screen.tell("looking only: /trust lets " + host.conversation.agent.name() + " work here");
+      this.dropPrompt();
+    };
     o.onExit = () => quit();
     runOnboarding(o);
   }
@@ -429,6 +465,7 @@ export class LightcodeController extends Controller {
       if (this.opened.length > 0) host.screen.tell(this.opened);
       // --trust is a run with nothing asked; the first-run questions wait for a normal launch.
       this.onboard(!app.args.flag("trust") && this.store !== null && this.store.firstRun);
+      this.sendPrompt();
       for (const e of w.js.errors) log("plugins: " + e);
       if (settings.current.migrated.length > 0) {
         log(settings.current.migrated);

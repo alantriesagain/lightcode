@@ -829,6 +829,14 @@ declare namespace lightcode {
       send(target: string, text: string): Promise<{ delivered: boolean; queued: boolean; why: string }>;
       /** Add a task to a project (state "todo" unless given); null when no hub runs or the change is refused. */
       addTask(task: { project: string; title: string; state?: string; note?: string; sessions?: string[] }): Promise<RecordTask | null>;
+      /**
+       * Start a new session in `folder`: the hub runs a lightcode there in a pseudo-terminal of its
+       * own, with `prompt` as its first message (none when ""), on `agent` (the folder's default when
+       * left out), resuming `resume` when given. It shows in `live()` once it starts; the user sees it
+       * with `lightcode --attach <key or pid>`. An untrusted folder asks the user to trust it there
+       * first. Answers the new lightcode's pid, or why there is none.
+       */
+      dispatch(folder: string, prompt: string, agent?: string, resume?: string): Promise<{ ok: boolean; pid: number; why: string }>;
       /** Change a task: the fields given replace its own (`sessions` replaces the list); null when no hub runs, the id is unknown or the state is not one of the five. */
       updateTask(task: { project: string; id: string; title?: string; state?: string; note?: string; sessions?: string[] }): Promise<RecordTask | null>;
     };

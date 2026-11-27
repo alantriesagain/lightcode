@@ -22,6 +22,8 @@ import { Run } from "../../src/run.ts";
 export interface OpenOptions {
   /** The folder the app opens. */
   folder: string;
+  /** The message `--prompt` would give it. */
+  prompt?: string;
   /** Where the records store lives; "" (the default) keeps sessions in memory and writes nothing. */
   recordsRoot?: string;
   /** Where the hub's state file is read; "" (the default) registers with no hub. */
@@ -70,7 +72,9 @@ export const openLightcode = async (options: OpenOptions): Promise<Lightcode> =>
   next.builtinDir = join(process.cwd(), "dist", "plugins-test");
   run.next = next;
   // The folder is the app's --dir too, so its main store is that folder's .lightcode, as JSONL files as in the app.
-  opened = await openApp(manifest, { args: { dir: options.folder }, adapters: [new JsonlAdapterType()] });
+  const args: Record<string, string> = { dir: options.folder };
+  if (options.prompt !== undefined) args["prompt"] = options.prompt;
+  opened = await openApp(manifest, { args, adapters: [new JsonlAdapterType()] });
   return lightcode.w;
 };
 

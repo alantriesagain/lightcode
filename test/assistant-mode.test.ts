@@ -4,6 +4,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ImageBlock } from "../src/conversation/agent.ts";
+import { Agent } from "../src/conversation/agent.ts";
 import { prepareAssistant } from "../src/services/assistant.ts";
 import { TrustStore } from "../src/services/trust.ts";
 import run from "../src/controllers/run.ts";
@@ -12,6 +14,29 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const configOf = (path: string): { assistant?: { enabled?: unknown; model?: unknown }; plugins?: { git?: unknown }; mine?: unknown } =>
   JSON.parse(readFileSync(path, "utf8")) as { assistant?: { enabled?: unknown; model?: unknown }; plugins?: { git?: unknown }; mine?: unknown };
+
+/** An agent that keeps what it is sent, for --prompt. */
+class RecordingAgent extends Agent {
+  sent: string[] = [];
+
+  override id(): string {
+    return "recording";
+  }
+
+  override name(): string {
+    return "Recording";
+  }
+
+  override send(text: string, _images: ImageBlock[], _from: string = ""): string {
+    this.sent.push(text);
+    return "";
+  }
+}
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(() => resolve(), ms);
+  });
 
 const main = async (): Promise<void> => {
   const store = mkdtempSync(join(tmpdir(), "lightcode-assistant-"));
@@ -47,6 +72,28 @@ const main = async (): Promise<void> => {
   w.js.stopWatching();
   w.host.harness.stopWatching();
   w.host.workspace.close();
+
+  // --prompt: sent once, as the session's first message.
+  const promptFolder = mkdtempSync(join(tmpdir(), "lightcode-prompt-"));
+  const agent = new RecordingAgent();
+  const prompted = await openLightcode({
+    folder: promptFolder,
+    prompt: "the first message",
+    before: (w) => {
+      w.host.session.agentId.value = "recording";
+      w.host.session.addAgent("test", agent);
+    },
+  });
+  for (let i = 0; i < 100 && agent.sent.length === 0; i++) await wait(10);
+  eq("--prompt sends the message", agent.sent.join("|"), "the first message");
+  await wait(80);
+  eq("--prompt sends it once", agent.sent.join("|"), "the first message");
+  prompted.host.kernel.stop();
+  prompted.js.stopWatching();
+  prompted.host.harness.stopWatching();
+  prompted.host.workspace.close();
+  rmSync(promptFolder, { recursive: true, force: true });
+
   rmSync(store, { recursive: true, force: true });
   done();
 };

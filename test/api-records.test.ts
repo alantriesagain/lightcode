@@ -13,7 +13,7 @@ import { SessionRecordMeta, TaskRecord } from "../src/conversation/journal-types
 import run from "../src/controllers/run.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { LiveLightcode } from "../src/hub/protocol.ts";
+import { HubPaths, HubState, LiveLightcode } from "../src/hub/protocol.ts";
 import { Records } from "../src/services/records.ts";
 import { Store } from "../src/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";
@@ -34,6 +34,7 @@ const hubPlugin = `lightcode.plugin({ id: "records-hub-test", activate(api) {
   const say = (v) => api.tell("hub:" + JSON.stringify(v));
   api.commands.add({ name: "/hub-live", run: () => { api.hub.live().then(say); } });
   api.commands.add({ name: "/hub-send", run: (arg) => { const [target, text] = JSON.parse(arg); api.hub.send(target, text).then(say); } });
+  api.commands.add({ name: "/hub-dispatch", run: (arg) => { const [folder, prompt, agent, resume] = JSON.parse(arg); api.hub.dispatch(folder, prompt, agent, resume).then(say); } });
   api.commands.add({ name: "/hub-ensure", run: () => { api.hub.ensure(true).then(say); } });
   api.commands.add({ name: "/hub-add", run: () => { api.hub.addTask({ project: "hub-project", title: "First task", note: "made here", sessions: ["claude-fake"] }).then(say); } });
   api.commands.add({ name: "/hub-update", run: (arg) => { api.hub.updateTask(JSON.parse(arg)).then(say); } });
@@ -78,6 +79,47 @@ class FakeControl {
       });
     });
     made = new FakeControl(port, server);
+    return made;
+  }
+}
+
+/** A fake hub answering /api/state and /api/dispatch, keeping the dispatch's body. */
+class FakeDispatchHub {
+  readonly token = "dispatch-token";
+  readonly port: number;
+  readonly server: ReturnType<typeof createServer>;
+  bodies: string[] = [];
+
+  constructor(port: number, server: ReturnType<typeof createServer>) {
+    this.port = port;
+    this.server = server;
+  }
+
+  close(): void {
+    this.server.close();
+  }
+
+  static async start(answer: unknown): Promise<FakeDispatchHub> {
+    let made: FakeDispatchHub | null = null;
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      let body = "";
+      req.on("data", (c: Buffer) => {
+        body += c.toString("utf8");
+      });
+      req.on("end", () => {
+        if (made === null) return;
+        if (req.method === "POST" && req.url === "/api/dispatch") made.bodies.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(req.url === "/api/state" ? JSON.stringify({ pid: process.pid, startedMs: Date.now(), lightcodes: [] }) : JSON.stringify(answer));
+      });
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve(address !== null && typeof address === "object" ? address.port : 0);
+      });
+    });
+    made = new FakeDispatchHub(port, server);
     return made;
   }
 }
@@ -353,7 +395,24 @@ const main = async (): Promise<void> => {
   eq("no hub: a task is null", String(await asked(alone, "/hub-add")), "null");
   eq("no hub: an update is null", String(await asked(alone, '/hub-update {"project":"hub-project","id":"t-1","state":"done"}')), "null");
   eq("no hub: ensure is false", String(await asked(alone, "/hub-ensure")), "false");
+  const noDispatch = recordOf(await asked(alone, '/hub-dispatch ["/work","do it","claude","old"]'));
+  ok("no hub: dispatch is not ok", noDispatch?.["ok"] === false && String(noDispatch?.["why"]) === "no hub");
   eqn("no hub: the fake heard nothing", fake.bodies.length, contacted);
+
+  // Dispatch: a fake hub answers /api/dispatch, and the request carries what the call was given.
+  const fakeRoot = join(base, "dispatch-store");
+  mkdirSync(fakeRoot, { recursive: true });
+  const dispatcher = await FakeDispatchHub.start({ ok: true, pid: 5151, why: "" });
+  const fakePaths = new HubPaths(fakeRoot);
+  mkdirSync(fakePaths.dir, { recursive: true });
+  writeFileSync(fakePaths.state, JSON.stringify(new HubState(process.pid, dispatcher.port, dispatcher.token, Date.now()).toJson()));
+  run.current.hubRoot = fakeRoot;
+  const dispatched = recordOf(await asked(alone, '/hub-dispatch ["/work/place","do the thing","acp","session-9"]'));
+  ok("dispatch answers the pid", dispatched?.["ok"] === true && dispatched?.["pid"] === 5151);
+  const dispatchBody = recordOf(JSON.parse(dispatcher.bodies[dispatcher.bodies.length - 1]) as unknown);
+  eq("the dispatch's folder, prompt, agent and resume", [str(dispatchBody?.["folder"]), str(dispatchBody?.["prompt"]), str(dispatchBody?.["agent"]), str(dispatchBody?.["resume"])].join(" / "), "/work/place / do the thing / acp / session-9");
+  run.current.hubRoot = "";
+  dispatcher.close();
   closeLightcode(alone);
 
   fake.close();

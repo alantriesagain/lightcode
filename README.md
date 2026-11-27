@@ -253,6 +253,15 @@ assistant's own folder, one session to ask about every project. The folder is
 `--assistant` cannot be combined with `--dir`. Its `.lightcode/prompt.md` and
 `.lightcode/config.json` (which carries `"assistant": {"enabled": true}`) are the user's to edit:
 an edited prompt is kept, and the config keeps their keys and the assistant section's other fields.
+Its Dispatch tool starts a session in a folder through the hub; the user watches it or takes it
+over with `lightcode --attach <key or pid>`.
+
+`lightcode --attach <key or pid>` is a raw terminal for a session the hub runs: it opens the
+session's terminal stream at the current size, copies it to the terminal and the keys back, follows
+the window's resizes, and leaves on Ctrl+] or when the session exits, restoring the terminal modes
+lightcode's renderer turned on. `--prompt <text>` sends `text` as the session's first message once
+the folder is trusted, after `--resume` loads when one is given; a folder the user does not trust
+drops it with a notice.
 
 ## The harness: lightcode's own agent
 

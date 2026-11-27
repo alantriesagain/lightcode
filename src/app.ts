@@ -20,6 +20,7 @@ export default defineApp({
     effort: { description: "The effort level" },
     resume: { description: "Open a session of this folder" },
     open: { description: "A file to show at start, relative to the folder" },
+    prompt: { description: "A message to send as the session's first, once the folder is trusted" },
     log: { description: "The log's file (default: one of this run's own in ~/.lightcode/logs, as config.json's \"log\" says)" },
     "no-log": { flag: true, description: "Log to no file (stdout is the screen)" },
     selftest: { description: "A scripted check (selftest.ts)" },
