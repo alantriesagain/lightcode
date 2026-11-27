@@ -1,0 +1,475 @@
+// The assistant's tools (ASSISTANT.md, The assistant): the records queries it needs to answer
+// questions over every project, the live lightcodes and messages into them, and tasks. The plugin is
+// on only where config.json's assistant section says { "enabled": true }, which lightcode --assistant
+// writes into its own folder, so no other lightcode offers these tools.
+
+const { str, num, list, obj, strs } = lightcode.util;
+
+const STATES = ["todo", "doing", "blocked", "done", "dropped"];
+const COST_TAGS = ["project", "day", "session"];
+
+const pad2 = (n: number): string => (n < 10 ? "0" + String(n) : String(n));
+
+/** An epoch time as the local `YYYY-MM-DD HH:MM`. */
+const localTime = (at: number): string => {
+  const d = new Date(at);
+  return String(d.getFullYear()) + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+};
+
+/** A cost with 4 decimals, built from integers so the text does not drift. */
+const costText = (n: number): string => {
+  const scaled = Math.round(n * 10000);
+  const whole = Math.floor(scaled / 10000);
+  let frac = String(scaled - whole * 10000);
+  while (frac.length < 4) frac = "0" + frac;
+  return String(whole) + "." + frac;
+};
+
+/** A long text cut to `max` characters with a mark at the end. */
+const cut = (text: string, max = 300): string => {
+  const one = text.replace(/[ \t\r\n]+/g, " ").trim();
+  return one.length > max ? one.slice(0, max) + "..." : one;
+};
+
+/** `24h`, `7d`, `30m`, a local date `YYYY-MM-DD`, or epoch milliseconds; 0 for everything. */
+const parseSince = (value: unknown): number => {
+  if (typeof value === "number") return isFinite(value) ? value : 0;
+  const text = str(value).trim();
+  if (text.length === 0) return 0;
+  if (/^[0-9]+$/.test(text)) return Number(text);
+  const rel = /^([0-9]+)(m|h|d)$/.exec(text);
+  if (rel !== null) {
+    const n = Number(rel[1]);
+    const unit = rel[2];
+    const mult = unit === "m" ? 60000 : unit === "h" ? 3600000 : 86400000;
+    return Date.now() - n * mult;
+  }
+  const date = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(text);
+  if (date !== null) return new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])).getTime();
+  return 0;
+};
+
+/** The project names by id, for the rows that name only an id. */
+const projectNames = (api: lightcode.Api): Map<string, string> => {
+  const names = new Map<string, string>();
+  for (const p of api.records.projects()) names.set(p.id, p.name);
+  return names;
+};
+
+const nameOf = (names: Map<string, string>, id: string): string => {
+  const name = names.get(id);
+  return name !== undefined && name.length > 0 ? name : id;
+};
+
+const eventLine = (event: lightcode.RecordEvent): string => {
+  const f = event.fields;
+  const parts: string[] = [localTime(event.at), event.kind];
+  if (event.kind === "turn.end") {
+    parts.push("outcome=" + str(f["outcome"]), "ms=" + String(num(f["ms"])), "cost=" + costText(num(f["costUsd"])));
+  } else if (event.kind === "turn.start") {
+    parts.push("from=" + str(f["from"]), cut(str(f["text"])));
+  } else if (event.kind === "note") {
+    parts.push("[" + str(f["tag"]) + "]", cut(str(f["text"])));
+  } else if (event.kind === "request.open") {
+    parts.push("kind=" + str(f["kind"]), "name=" + str(f["name"]));
+  } else if (event.kind === "request.answer") {
+    parts.push("kind=" + str(f["kind"]), "waited=" + String(num(f["waitedMs"])) + "ms", "by=" + str(f["by"]), "outcome=" + str(f["outcome"]));
+  } else if (event.kind === "commit") {
+    parts.push(str(f["sha"]).slice(0, 12), cut(str(f["subject"]), 120));
+  } else if (event.kind === "files") {
+    parts.push("files=" + strs(f["paths"]).join(", "));
+  } else if (event.kind === "summary" || event.kind === "message.in") {
+    parts.push("scope=" + str(f["scope"]), "from=" + str(f["from"]), cut(str(f["text"])));
+  } else {
+    const raw = JSON.stringify(f);
+    parts.push(cut(raw === undefined ? "" : raw, 200));
+  }
+  return parts.join(" ");
+};
+
+const taskAnswer = (task: lightcode.RecordTask): string => {
+  const sessions = task.sessions.length > 0 ? " sessions=" + task.sessions.join(",") : "";
+  const note = task.note.length > 0 ? " note=" + cut(task.note) : "";
+  return "Task " + task.id + " (rev " + String(task.rev) + ") in " + task.project + ": " + task.state + " " + task.title + sessions + note + ".";
+};
+
+/** A project argument as its id: an id the records know, else a folder mapped by the records. */
+const projectIdOf = (api: lightcode.Api, value: string): string => {
+  for (const p of api.records.projects()) if (p.id === value) return p.id;
+  return api.records.projectOf(value).id;
+};
+
+const SESSIONS = {
+  type: "object",
+  properties: {
+    project: { type: "string", description: "A project id; left out, every project." },
+    folder: { type: "string", description: "A folder the session may write in." },
+    state: { type: "string", description: "working, waiting, idle, failed, limited or stopped." },
+    agent: { type: "string", description: "The agent, such as claude, opencode or harness." },
+    since: { type: "string", description: "24h, 7d, 30m, a date YYYY-MM-DD, or epoch ms." },
+    limit: { type: "integer", description: "How many sessions, 30 by default and 200 at most." },
+  },
+};
+
+const SESSION = {
+  type: "object",
+  properties: {
+    key: { type: "string", description: "The session key, <agent>-<id>." },
+    since: { type: "string", description: "Only events at or after this time: 24h, 7d, 30m, a date YYYY-MM-DD, or epoch ms." },
+    limit: { type: "integer", description: "How many events, 30 by default and 200 at most." },
+  },
+  required: ["key"],
+};
+
+const COST = {
+  type: "object",
+  properties: {
+    by: { type: "string", enum: COST_TAGS, description: "project (the default), day or session." },
+    since: { type: "string", description: "24h, 7d, 30m, a date YYYY-MM-DD, or epoch ms." },
+  },
+};
+
+const OUTCOMES = {
+  type: "object",
+  properties: {
+    since: { type: "string", description: "24h, 7d, 30m, a date YYYY-MM-DD, or epoch ms." },
+    project: { type: "string", description: "A project id; left out, every project." },
+  },
+};
+
+const PROJECTS = { type: "object", properties: {} };
+
+const TASKS = {
+  type: "object",
+  properties: {
+    project: { type: "string", description: "A project id; left out, every project." },
+    state: { type: "string", enum: STATES, description: "todo, doing, blocked, done or dropped." },
+    session: { type: "string", description: "A session key that works on the task." },
+    since: { type: "string", description: "24h, 7d, 30m, a date YYYY-MM-DD, or epoch ms." },
+  },
+};
+
+const RECORDS_GUIDE = { type: "object", properties: {} };
+
+const LIVE = { type: "object", properties: {} };
+
+const SEND = {
+  type: "object",
+  properties: {
+    target: { type: "string", description: "A session key from Live or Sessions." },
+    text: { type: "string", description: "The message, whole." },
+  },
+  required: ["target", "text"],
+};
+
+const ADD_TASK = {
+  type: "object",
+  properties: {
+    project: { type: "string", description: "A project id, or a folder it was seen at." },
+    title: { type: "string", description: "What the task is." },
+    state: { type: "string", enum: STATES, description: "todo (the default), doing, blocked, done or dropped." },
+    note: { type: "string", description: "A short note about it." },
+    sessions: { type: "array", items: { type: "string" }, description: "Session keys that work on it." },
+  },
+  required: ["project", "title"],
+};
+
+const UPDATE_TASK = {
+  type: "object",
+  properties: {
+    project: { type: "string", description: "A project id, or a folder it was seen at." },
+    id: { type: "string", description: "The task id." },
+    title: { type: "string", description: "A new title." },
+    state: { type: "string", enum: STATES, description: "todo, doing, blocked, done or dropped." },
+    note: { type: "string", description: "A new note." },
+    sessions: { type: "array", items: { type: "string" }, description: "The session keys that work on it, replacing the list." },
+  },
+  required: ["project", "id"],
+};
+
+lightcode.plugin({
+  id: "assistant",
+  defaults: () => ({ enabled: false }),
+  activate(api) {
+    const section = obj(api.settings.section());
+    if (section === null || section["enabled"] !== true) return;
+
+    api.tools.add({
+      name: "Sessions",
+      category: "assistant",
+      description:
+        "List sessions across projects, newest first, filtered by project, folder, state, agent or time, with each one's turns, cost and latest summary. Use it to find a session's key or see what ran recently.",
+      input: SESSIONS,
+      call: (args) => {
+        const filter = {
+          project: str(args.project),
+          folder: str(args.folder),
+          state: str(args.state),
+          agent: str(args.agent),
+          since: parseSince(args.since),
+        };
+        let limit = num(args.limit, 30);
+        if (limit < 1) limit = 30;
+        if (limit > 200) limit = 200;
+        const names = projectNames(api);
+        const rows = api.records.sessions(filter).slice(0, limit);
+        if (rows.length === 0) return "No sessions match.";
+        const lines: string[] = [];
+        for (const m of rows) {
+          const title = m.title.length > 0 ? m.title : "(untitled)";
+          let line = m.key + " " + m.state + " " + nameOf(names, m.project) + " " + title + " turns=" + String(m.turns) + " cost=" + costText(m.costUsd) + " updated=" + localTime(m.updatedMs);
+          if (m.summary.length > 0) line += "\n  summary: " + cut(m.summary);
+          lines.push(line);
+        }
+        return lines.join("\n");
+      },
+    });
+
+    api.tools.add({
+      name: "Session",
+      category: "assistant",
+      description:
+        "Read one session by key: its meta and its latest events (turns, notes, requests, commits, files). Use it after Sessions to see what a session did and how it ended.",
+      input: SESSION,
+      call: (args) => {
+        const key = str(args.key).trim();
+        if (key.length === 0) return "No session key was given.";
+        let limit = num(args.limit, 30);
+        if (limit < 1) limit = 30;
+        if (limit > 200) limit = 200;
+        const found = api.records.session(key, parseSince(args.since), limit);
+        if (found === null) return "No session with key " + key + ".";
+        const m = found.meta;
+        const lines: string[] = [
+          "key: " + m.key,
+          "id: " + m.id,
+          "agent: " + m.agent,
+          "project: " + m.project,
+          "folder: " + m.folder,
+          "folders: " + m.folders.join(", "),
+          "title: " + (m.title.length > 0 ? m.title : "(untitled)"),
+          "state: " + m.state,
+          "task: " + (m.task.length > 0 ? m.task : "none"),
+          "started: " + localTime(m.startedMs),
+          "updated: " + localTime(m.updatedMs),
+          "turns: " + String(m.turns),
+          "cost: " + costText(m.costUsd),
+          "tokens: in=" + String(Math.round(m.tokensIn)) + " out=" + String(Math.round(m.tokensOut)),
+          "outcome: " + m.outcome + (m.reason.length > 0 ? " (" + cut(m.reason) + ")" : ""),
+          "model: " + m.model,
+          "transcript: " + m.transcript,
+        ];
+        if (m.summary.length > 0) lines.push("summary: " + cut(m.summary));
+        lines.push("");
+        lines.push(found.events.length > 0 ? "events:" : "No events at or after that time.");
+        for (const event of found.events) lines.push(eventLine(event));
+        return lines.join("\n");
+      },
+    });
+
+    api.tools.add({
+      name: "Cost",
+      category: "assistant",
+      description:
+        "Cost and tokens by project, day or session since a time. Use it to answer what work cost or how many tokens it used.",
+      input: COST,
+      call: (args) => {
+        const asked = str(args.by);
+        const by = COST_TAGS.includes(asked) ? asked : "project";
+        const rows = api.records.cost(by as "project" | "day" | "session", parseSince(args.since));
+        if (rows.length === 0) return "No turns ended since that time.";
+        const names = projectNames(api);
+        const lines: string[] = [];
+        for (const row of rows) {
+          let line = row.key;
+          if (by === "project") line += " " + nameOf(names, row.key);
+          line +=
+            " sessions=" + String(row.sessions) +
+            " turns=" + String(row.turns) +
+            " cost=" + costText(row.costUsd) +
+            " in=" + String(Math.round(row.tokensIn)) +
+            " out=" + String(Math.round(row.tokensOut)) +
+            " cacheRead=" + String(Math.round(row.cacheRead)) +
+            " cacheWrite=" + String(Math.round(row.cacheWrite)) +
+            " thinking=" + String(Math.round(row.thinking));
+          lines.push(line);
+        }
+        return lines.join("\n");
+      },
+    });
+
+    api.tools.add({
+      name: "Outcomes",
+      category: "assistant",
+      description:
+        "How turns ended since a time, with counts and the recent turns that did not end ok. Use it to find failures, interruptions and rate limits.",
+      input: OUTCOMES,
+      call: (args) => {
+        const report = api.records.outcomes(parseSince(args.since), str(args.project));
+        const counts: string[] = [];
+        for (const count of report.counts) counts.push(count.outcome + "=" + String(count.turns));
+        const lines: string[] = [counts.length > 0 ? counts.join(" ") : "No turns ended since that time."];
+        if (report.recent.length > 0) {
+          lines.push("Not ok:");
+          for (const turn of report.recent) lines.push(localTime(turn.at) + " " + turn.session + " " + turn.outcome + (turn.reason.length > 0 ? " " + cut(turn.reason) : ""));
+        } else {
+          lines.push("Every turn ended ok.");
+        }
+        return lines.join("\n");
+      },
+    });
+
+    api.tools.add({
+      name: "Projects",
+      category: "assistant",
+      description: "Every project with its folders and task counts by state. Use it to see what lightcode knows and which tasks are open.",
+      input: PROJECTS,
+      call: () => {
+        const projects = api.records.projects();
+        if (projects.length === 0) return "No projects are recorded.";
+        const lines: string[] = [];
+        for (const p of projects) {
+          const counts: string[] = [];
+          for (const count of p.tasks) counts.push(count.state + "=" + String(count.tasks));
+          lines.push(p.id + " " + p.name + " folders=" + p.folders.join(", ") + " tasks=" + counts.join(","));
+        }
+        return lines.join("\n");
+      },
+    });
+
+    api.tools.add({
+      name: "Tasks",
+      category: "assistant",
+      description:
+        "List a project's tasks at their latest revision, filtered by project, state, session or time. Use it to see work to do, under way or done.",
+      input: TASKS,
+      call: (args) => {
+        const rows = api.records.tasks({
+          project: str(args.project),
+          state: str(args.state),
+          session: str(args.session),
+          since: parseSince(args.since),
+        });
+        if (rows.length === 0) return "No tasks match.";
+        const lines: string[] = [];
+        for (const t of rows) {
+          const sessions = t.sessions.length > 0 ? " sessions=" + t.sessions.join(",") : "";
+          const note = t.note.length > 0 ? " note=" + cut(t.note) : "";
+          lines.push(t.id + " " + t.state + " " + t.project + " " + t.title + " rev=" + String(t.rev) + sessions + " updated=" + localTime(t.updatedMs) + note);
+        }
+        return lines.join("\n");
+      },
+    });
+
+    api.tools.add({
+      name: "RecordsGuide",
+      category: "assistant",
+      description:
+        "The records guide: where lightcode keeps sessions, events and tasks and what each field means. Read it when a records question needs the file layout or event fields.",
+      input: RECORDS_GUIDE,
+      call: () => api.records.guide(),
+    });
+
+    api.tools.add({
+      name: "Live",
+      category: "assistant",
+      description:
+        "The lightcodes running now with their state, folder and title. Use it to find a session to message; when no hub answers, start one with lightcode --hub.",
+      input: LIVE,
+      call: async () => {
+        const up = await api.hub.ensure(false);
+        if (!up) return "No hub answers. Start one with lightcode --hub.";
+        const rows = await api.hub.live();
+        if (rows.length === 0) return "A hub runs, but no lightcodes are registered with it.";
+        const lines: string[] = [];
+        for (const l of rows) lines.push(l.key + " " + l.state + " " + l.folder + " " + (l.title.length > 0 ? l.title : "(untitled)"));
+        return lines.join("\n");
+      },
+    });
+
+    api.tools.add({
+      name: "Send",
+      category: "assistant",
+      description:
+        "Send a message into a running session, by a key from Live or Sessions. It reaches that session as the assistant's message, never the user's, and cannot approve or answer a request for the user. Send only when the user asked for it or agreed.",
+      input: SEND,
+      call: async (args) => {
+        const target = str(args.target).trim();
+        const text = str(args.text).trim();
+        if (target.length === 0) return "Not sent: it needs a target, a key from Live or Sessions.";
+        if (text.length === 0) return "Not sent: it needs text.";
+        const answer = await api.hub.send(target, text);
+        if (answer.delivered) return "Delivered to " + target + ".";
+        if (answer.queued) return "Queued for " + target + ": it is busy, and the message runs when its turn ends.";
+        const why = answer.why === "no hub" ? "no hub answers; start one with lightcode --hub" : answer.why.length > 0 ? answer.why : "the hub refused it";
+        return "Not sent to " + target + ": " + why + ".";
+      },
+    });
+
+    api.tools.add({
+      name: "AddTask",
+      category: "assistant",
+      description:
+        "Add a task to a project (an id or a folder), with a title, optional state, note and session keys. Use it when the user wants work tracked; it answers the task as it is now, or why not.",
+      input: ADD_TASK,
+      call: async (args) => {
+        const project = str(args.project).trim();
+        const title = str(args.title).trim();
+        const state = str(args.state).trim();
+        if (project.length === 0) return "The task was not added: it needs a project, an id or a folder.";
+        if (title.length === 0) return "The task was not added: it needs a title.";
+        if (state.length > 0 && !STATES.includes(state)) return "The task was not added: state must be one of " + STATES.join(", ") + ".";
+        const change: { project: string; title: string; state?: string; note?: string; sessions?: string[] } = { project: projectIdOf(api, project), title };
+        if (state.length > 0) change.state = state;
+        const note = str(args.note);
+        if (note.length > 0) change.note = note;
+        const sessions = strs(args.sessions);
+        if (sessions.length > 0) change.sessions = sessions;
+        const task = await api.hub.addTask(change);
+        if (task === null) return "The task was not added: no hub answers (start one with lightcode --hub), or the change was refused.";
+        return taskAnswer(task);
+      },
+    });
+
+    api.tools.add({
+      name: "UpdateTask",
+      category: "assistant",
+      description:
+        "Change a task's title, state, note or session keys. Use it when the user says work moved; it answers the task as it is now, or why not.",
+      input: UPDATE_TASK,
+      call: async (args) => {
+        const project = str(args.project).trim();
+        const id = str(args.id).trim();
+        const state = str(args.state).trim();
+        if (project.length === 0) return "The task was not updated: it needs a project, an id or a folder.";
+        if (id.length === 0) return "The task was not updated: it needs a task id.";
+        if (state.length > 0 && !STATES.includes(state)) return "The task was not updated: state must be one of " + STATES.join(", ") + ".";
+        const change: { project: string; id: string; title?: string; state?: string; note?: string; sessions?: string[] } = { project: projectIdOf(api, project), id };
+        let changed = false;
+        const title = str(args.title).trim();
+        if (title.length > 0) {
+          change.title = title;
+          changed = true;
+        }
+        if (state.length > 0) {
+          change.state = state;
+          changed = true;
+        }
+        if (args.note !== undefined) {
+          change.note = str(args.note);
+          changed = true;
+        }
+        if (args.sessions !== undefined) {
+          change.sessions = list(args.sessions).map((v) => String(v));
+          changed = true;
+        }
+        if (!changed) return "The task was not updated: give a title, state, note or sessions.";
+        const task = await api.hub.updateTask(change);
+        if (task === null) return "The task was not updated: no hub answers (start one with lightcode --hub), or the change was refused.";
+        return taskAnswer(task);
+      },
+    });
+  },
+});
+
+export {};
