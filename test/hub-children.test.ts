@@ -35,7 +35,8 @@ const main = async (): Promise<void> => {
   const script = join(root, "child.sh");
   writeFileSync(
     script,
-    "stty size\n" +
+    "printf 'args:%s\\n' \"$*\"\n" +
+      "stty size\n" +
       "while IFS= read -r line; do\n" +
       "  if [ \"$line\" = \"quit\" ]; then exit 7; fi\n" +
       "  stty size\n" +
@@ -136,6 +137,22 @@ const main = async (): Promise<void> => {
   ok("the child is listed exited", exited);
   eqn("with its exit code", code, 7);
   stream.close();
+
+  // The assistant: started with --assistant instead of --dir, whatever folder the request names.
+  const assistant = new DispatchRequest();
+  assistant.assistant = true;
+  assistant.folder = join(root, "not-there");
+  const started = await client.dispatch(assistant);
+  ok("the assistant starts without a folder of its own", started.ok && started.pid > 0);
+  let said = "";
+  const watch = client.attach(String(started.pid), 100, 40, (text: string) => {
+    said += text;
+  }, () => {});
+  const argsUntil = Date.now() + 4000;
+  while (Date.now() < argsUntil && !said.includes("args:")) await wait(10);
+  ok("it is started with --assistant, not --dir", said.includes("args:--assistant") && !said.includes("--dir"));
+  await client.input(String(started.pid), "quit\n");
+  watch.close();
 
   const unauthorized = await fetch("http://127.0.0.1:" + String(hub.port) + "/api/children");
   eq("a call without the token is refused", String(unauthorized.status), "401");

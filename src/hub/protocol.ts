@@ -230,9 +230,11 @@ export class DispatchRequest {
   /** The terminal's size until a client attaches (0 for 160 x 48). */
   cols = 0;
   rows = 0;
+  /** Start the user's assistant (`lightcode --assistant`, its own folder) instead of a session in `folder`. */
+  assistant = false;
 
   toJson(): unknown {
-    const v: unknown = { folder: this.folder, prompt: this.prompt, agent: this.agent, resume: this.resume, cols: this.cols, rows: this.rows };
+    const v: unknown = { folder: this.folder, prompt: this.prompt, agent: this.agent, resume: this.resume, cols: this.cols, rows: this.rows, assistant: this.assistant };
     return v;
   }
 
@@ -246,6 +248,7 @@ export class DispatchRequest {
     d.resume = str(r["resume"]);
     d.cols = num(r["cols"], 0);
     d.rows = num(r["rows"], 0);
+    d.assistant = r["assistant"] === true;
     return d;
   }
 }

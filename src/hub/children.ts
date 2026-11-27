@@ -8,7 +8,7 @@
 // the list with its exit status. A child is named by its pid as text, or by the session key it
 // registered with the hub, which the hub's registry of live lightcodes turns into that pid.
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Pty } from "@lightstart/pty";
 import { trail } from "@lightstart/lib/log.ts";
@@ -147,7 +147,8 @@ export class HubChildren {
    */
   async dispatch(request: DispatchRequest): Promise<DispatchAnswer> {
     const answer = new DispatchAnswer();
-    const folder = request.folder;
+    // The assistant opens in its own folder (--assistant makes it); its terminal starts in the home folder.
+    const folder = request.assistant ? homedir() : request.folder;
     if (folder.length === 0 || !existsSync(folder) || !statSync(folder).isDirectory()) {
       answer.why = "no folder " + folder;
       return answer;
@@ -158,7 +159,8 @@ export class HubChildren {
     }
     const argv: string[] = [];
     for (const part of this.command) argv.push(part);
-    argv.push("--dir", folder);
+    if (request.assistant) argv.push("--assistant");
+    else argv.push("--dir", folder);
     if (request.agent.length > 0) argv.push("--agent", request.agent);
     if (request.resume.length > 0) argv.push("--resume", request.resume);
     if (request.prompt.length > 0) argv.push("--prompt", request.prompt);
