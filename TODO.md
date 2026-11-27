@@ -40,6 +40,10 @@ Open issues found along the way, each with what is known.
   (also used for columns) and `mergePermissions` (`src/services/harness.ts`) are separate merge
   policies, and keymap, agent and log read only from the user's `config.json`, with no project
   merge at all.
+- `test/task-box.test.ts`'s "the idle box is stopped once after the last run" (through
+  `down --if-idle`) fails under load: seen in full node runs while other test runs shared the
+  machine, never alone (it passed four times in a row standalone). The idle timer's wait is
+  shorter than a loaded run needs.
 - `test/plugins.test.ts`'s "every built-in plugin answers its defaults" flakes on whether the
   `skills` plugin's default carries a `*` (its value is not plain `true`): seen passing and failing
   across two otherwise identical node-only runs with no change to that plugin in between. Not
