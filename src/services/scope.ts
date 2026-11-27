@@ -73,6 +73,15 @@ const expand = (path: string, home: string): string => {
   return path.startsWith("~/") ? join(home, path.slice(2)) : path;
 };
 
+/** The runtime folder programs keep their sockets in: `$XDG_RUNTIME_DIR`, or on Linux `/run/user/<uid>` when it exists and the variable is unset. */
+const runtimeDir = (): string => {
+  const env = process.env["XDG_RUNTIME_DIR"] ?? "";
+  if (env.length > 0) return env;
+  if (process.platform !== "linux") return "";
+  const path = "/run/user/" + String(process.getuid?.());
+  return existsSync(path) ? path : "";
+};
+
 /**
  * The paths kept writable besides the session's folders, defaults first: the agents' own state
  * (never the rest of ~/.lightcode, whose config.json must stay out of an agent's reach), the tool
@@ -95,10 +104,12 @@ const defaultSpecs = (home: string): string[] => [
   "~/.deno",
   "~/.gradle",
   "~/.m2",
+  "~/.config/gh",
   "~/Library/Caches",
   "/tmp",
   "/var/tmp",
   process.env["TMPDIR"] ?? "",
+  runtimeDir(),
   "/private/tmp",
   "/private/var/folders",
   "~/.gitconfig",

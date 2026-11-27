@@ -44,6 +44,11 @@ const main = async (): Promise<void> => {
   const defaults = defaultWritable();
   ok("the default writable paths exist and are absolute", defaults.length > 0 && defaults.every((p) => p.startsWith("/") && existsSync(p)));
   ok("the temp folder is among them", defaults.includes("/tmp") || defaults.includes(realpathSync(tmpdir())));
+  const runtimeEnv = process.env["XDG_RUNTIME_DIR"] ?? "";
+  const runtime = runtimeEnv.length > 0 ? runtimeEnv : process.platform === "linux" ? "/run/user/" + String(process.getuid?.()) : "";
+  if (runtime.length > 0 && existsSync(runtime)) ok("the runtime folder is among them when it exists", defaults.includes(realpathSync(runtime)));
+  const ghConfig = join(homedir(), ".config", "gh");
+  if (existsSync(ghConfig)) ok("the GitHub CLI's config folder is among them when it exists", defaults.includes(realpathSync(ghConfig)));
   ok("the rest of ~/.lightcode is not", !defaults.includes(join(homedir(), ".lightcode")));
 
   // The macOS profile: everything allowed, writes denied outside the paths, the devices allowed.
