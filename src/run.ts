@@ -23,6 +23,8 @@ export class Run {
   recordsRoot = "";
   /** Where the hub's state file is read ("" for no hub: a test, a selftest or --ephemeral). The real app's is ~/.lightcode. */
   hubRoot = "";
+  /** This lightcode is the assistant (`lightcode --assistant`, ASSISTANT.md): its messages to other sessions are the assistant's. */
+  assistant = false;
   /** A test's: config.json's "plugins" (null for none), what plugins keep, compiled plugins after the JS ones. */
   plugins: unknown = null;
   state: StateFile = new NoStateFile();
@@ -43,6 +45,7 @@ export class Run {
     next.real = this.real;
     next.recordsRoot = this.recordsRoot;
     next.hubRoot = this.hubRoot;
+    next.assistant = this.assistant;
     next.plugins = this.plugins;
     next.state = this.state;
     next.extra = this.extra;

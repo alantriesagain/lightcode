@@ -227,6 +227,93 @@ declare namespace lightcode {
   }
 
   /** A session as an agent lists it. */
+  /** A session as the records keep it (ASSISTANT.md, Records; src/conversation/journal-types.ts SessionRecordMeta). `key` is `<agent>-<id>`. */
+  interface RecordSession {
+    key: string;
+    id: string;
+    agent: string;
+    project: string;
+    folder: string;
+    folders: string[];
+    title: string;
+    /** "working", "waiting", "idle", "failed", "limited" or "stopped". */
+    state: string;
+    task: string;
+    summary: string;
+    startedMs: number;
+    updatedMs: number;
+    turns: number;
+    costUsd: number;
+    tokensIn: number;
+    tokensOut: number;
+    outcome: string;
+    reason: string;
+    model: string;
+    transcript: string;
+  }
+
+  /** One event of a session's timeline: its time, its kind (journal-types.ts lists them) and its fields. */
+  interface RecordEvent {
+    at: number;
+    kind: string;
+    fields: Record<string, unknown>;
+  }
+
+  /** Cost and tokens summed from the turns that ended, under one key (a project id, a day YYYY-MM-DD, or a session key). */
+  interface RecordCost {
+    key: string;
+    sessions: number;
+    turns: number;
+    costUsd: number;
+    tokensIn: number;
+    tokensOut: number;
+    cacheRead: number;
+    cacheWrite: number;
+    thinking: number;
+  }
+
+  /** How turns ended: a count per outcome ("ok", "error", "interrupted", "limit"), and the latest that did not end ok. */
+  interface RecordOutcomes {
+    counts: { outcome: string; turns: number }[];
+    recent: { session: string; at: number; outcome: string; reason: string }[];
+  }
+
+  /** A project: its id, name, the folders it was seen at, and its tasks counted by state. */
+  interface RecordProject {
+    id: string;
+    name: string;
+    rootCommit: string;
+    folders: string[];
+    tasks: { state: string; tasks: number }[];
+  }
+
+  /** A project's task at its latest revision. `state` is "todo", "doing", "blocked", "done" or "dropped"; `sessions` are session keys. */
+  interface RecordTask {
+    id: string;
+    rev: number;
+    project: string;
+    title: string;
+    state: string;
+    sessions: string[];
+    by: string;
+    note: string;
+    createdMs: number;
+    updatedMs: number;
+  }
+
+  /** A lightcode running now, as it registered with the hub. */
+  interface LiveSession {
+    pid: number;
+    folder: string;
+    project: string;
+    agent: string;
+    session: string;
+    /** `<agent>-<session>`, the target `hub.send` takes. */
+    key: string;
+    state: string;
+    title: string;
+  }
+
   interface AgentSession {
     id: string;
     title?: string;
@@ -712,6 +799,38 @@ declare namespace lightcode {
        * Answers false when the conversation has no journal, true when the note was kept.
        */
       note(tag: "decision" | "finding" | "outcome" | "blocker" | "remember" | "user", text: string, by?: "agent" | "user"): boolean;
+      /** Every session the records keep, newest first, filtered by project id, a folder among its folders, state, agent, or updated since (epoch ms). */
+      sessions(filter?: { project?: string; folder?: string; state?: string; agent?: string; since?: number }): RecordSession[];
+      /** One session by its key (`<agent>-<id>`), with its timeline's latest `limit` events (100 when left out) at or after `since`; null for an unknown key. */
+      session(key: string, since?: number, limit?: number): { meta: RecordSession; events: RecordEvent[] } | null;
+      /** Cost and tokens by project, day or session, from turns that ended at or after `since` (everything when left out). */
+      cost(by: "project" | "day" | "session", since?: number): RecordCost[];
+      /** How turns ended since `since`, for one project or all. */
+      outcomes(since?: number, project?: string): RecordOutcomes;
+      projects(): RecordProject[];
+      /** Tasks at their latest revision, filtered by project, state, a session that worked on it, or updated since. */
+      tasks(filter?: { project?: string; state?: string; session?: string; since?: number }): RecordTask[];
+      /** The project a folder belongs to (its real path's repository, or the path itself). */
+      projectOf(folder: string): RecordProject;
+      /** RECORDS.md: where the records are, what each file and event holds, and how to read them. */
+      guide(): string;
+    };
+    /**
+     * The hub (`lightcode --hub`, ASSISTANT.md): the lightcodes running now, messages into them, and
+     * the tasks it keeps. Every call answers null, false or an empty list when no hub runs; a test or
+     * another program hosting the app never reaches the user's hub.
+     */
+    hub: {
+      /** A hub answering: the one running, or one started now when `start` is true. */
+      ensure(start?: boolean): Promise<boolean>;
+      /** The lightcodes registered with the hub (an empty list without one). */
+      live(): Promise<LiveSession[]>;
+      /** Send `text` to a running session (its key, or its pid as text) as this session's message, never the user's: it runs as a turn when that session is idle and waits in its queue when a turn runs. */
+      send(target: string, text: string): Promise<{ delivered: boolean; queued: boolean; why: string }>;
+      /** Add a task to a project (state "todo" unless given); null when no hub runs or the change is refused. */
+      addTask(task: { project: string; title: string; state?: string; note?: string; sessions?: string[] }): Promise<RecordTask | null>;
+      /** Change a task: the fields given replace its own (`sessions` replaces the list); null when no hub runs, the id is unknown or the state is not one of the five. */
+      updateTask(task: { project: string; id: string; title?: string; state?: string; note?: string; sessions?: string[] }): Promise<RecordTask | null>;
     };
     /** Call `run` every `ms` while the plugin runs. */
     every(ms: number, run: () => void): void;
