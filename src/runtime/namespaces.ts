@@ -5,12 +5,14 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import { NAMESPACE_AGENTS, NAMESPACE_CONVERSATION, NAMESPACE_AGENT } from "../api/agent.ts";
 import { NAMESPACE_AGENT_PART } from "../api/agent-part.ts";
+import { NAMESPACE_FOLDERS, answerFolders } from "../api/folders.ts";
 import { NAMESPACE_FS } from "../api/fs.ts";
 import { NAMESPACE_GIT } from "../api/git.ts";
 import { NAMESPACE_HUB } from "../api/hub.ts";
 import { NAMESPACE_PEERS } from "../api/peers.ts";
 import { NAMESPACE_PLUGINS, NAMESPACE_HARNESS } from "../api/plugins.ts";
 import { NAMESPACE_PROCESS } from "../api/process.ts";
+import { NAMESPACE_SCOPE, answerScope } from "../api/scope.ts";
 import { NAMESPACE_RECORDS, answerRecords } from "../api/records.ts";
 import { NAMESPACE_SESSIONS, NAMESPACE_STORE, NAMESPACE_TITLES } from "../api/sessions.ts";
 import { NAMESPACE_SETTINGS, NAMESPACE_STATE } from "../api/state.ts";
@@ -55,8 +57,10 @@ export const PARTS: PreludePart[] = [
   NAMESPACE_SETTINGS,
   NAMESPACE_UI,
   NAMESPACE_PROCESS,
+  NAMESPACE_SCOPE,
   NAMESPACE_AGENTS,
   NAMESPACE_FS,
+  NAMESPACE_FOLDERS,
   NAMESPACE_CONVERSATION,
   NAMESPACE_TOOLS,
   new PreludePart("", `      every: (ms, f) => call("every", id, Number(ms), fn(() => { f(); })),
@@ -108,7 +112,9 @@ export const API_ANSWERS: ApiNamespace[] = [
   new ApiNamespace(["hub"], answerHub),
   new ApiNamespace(["records"], answerRecords),
   new ApiNamespace(["process"], answerProcess),
+  new ApiNamespace(["scope"], answerScope),
   new ApiNamespace(["fs"], answerFs),
+  new ApiNamespace(["folders"], answerFolders),
   new ApiNamespace(["tools"], answerTools),
   new ApiNamespace(["plugins", "harness"], answerPlugins),
 ];

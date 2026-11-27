@@ -20,6 +20,7 @@ export const AGENT_SLOTS = [
   "withdraw",
   "sideQuestion",
   "toAgentPart",
+  "restartAtTurnEnd",
 ];
 
 /** `name`'s place in `slots`. */

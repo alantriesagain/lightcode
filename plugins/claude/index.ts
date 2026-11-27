@@ -619,7 +619,9 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     if (o.model.length > 0) command.push("--model", o.model);
     const resume = o.resume.length > 0 ? o.resume : resumed.length > 0 ? resumed : o.args.includes("--no-session-persistence") ? "" : api.agent.sessionId();
     if (resume.length > 0) command.push("--resume", resume);
-    for (const f of allowedFolders) command.push("--add-dir", f);
+    // The session's folders: the first is cwd, every other one is added.
+    for (let i = 1; i < o.folders.length; i++) command.push("--add-dir", o.folders[i]);
+    for (const f of allowedFolders) if (!o.folders.includes(f)) command.push("--add-dir", f);
     // The session's approval mode decides Claude Code's own: ask first, auto through edits in the folder, plan, or full.
     const approval = api.agent.approval();
     command.push("--permission-mode", permissionModeOf(approval));
@@ -645,7 +647,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     if (Object.keys(settings).length > 0) command.push("--settings", JSON.stringify(settings));
     command.push("--permission-prompt-tool", "stdio", "--forward-subagent-text", "--replay-user-messages", ...o.args);
     const mine = ++processes;
-    const p = api.process.spawn(command, { cwd: folder }, {
+    const p = api.process.spawn(command, { cwd: folder, scoped: true }, {
       lines: (ls) => {
         if (mine !== processes) return;
         for (const l of ls) line(l, true);
@@ -942,6 +944,11 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
         return true;
       }
       return false;
+    },
+    restartAtTurnEnd() {
+      if (proc === null) return;
+      if (turnOpen) restartWanted = true;
+      else restart();
     },
     reset() {
       cancelRetry();

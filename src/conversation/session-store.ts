@@ -8,6 +8,8 @@ import type { SessionsRow } from "../../.light/models.ts";
 export class SessionMeta {
   id = "";
   folder = "";
+  /** Every folder the session may write in, the one it started in first. */
+  folders: string[] = [];
   title = "";
   /** "claude" or "user". */
   titleBy = "";

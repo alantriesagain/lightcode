@@ -180,7 +180,8 @@ export class SessionController extends Controller {
     await kept.open(folder);
     this.conversation.store = kept;
     if (store !== null && this.recordsRoot.length > 0) historyDir = records.historyPath(record.id);
-    const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realPath(folder)]);
+    const realFolder = realPath(folder);
+    const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realFolder]);
     this.journal = journal;
     const config = store !== null ? store.readConfig() : null;
     journal.summaries = config !== null ? config.summaries : "session";
@@ -188,6 +189,9 @@ export class SessionController extends Controller {
     this.history = new PromptHistory(historyDir);
     // A fresh status that starts from the limits the store saw last.
     this.conversation.reset();
+    // The folder it started in, by its real path.
+    this.conversation.folders = [realFolder];
+    journal.setFolders(this.conversation.folders);
   }
 
   /** Trust the folder from now on, or not: the harness follows. */

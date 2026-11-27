@@ -27,6 +27,7 @@ import {
 import {
   FAILED,
   FILES,
+  FOLDER_ADD,
   IDLE,
   JournalSink,
   LIMIT,
@@ -252,6 +253,21 @@ export class Journal {
     this.lastSummaryTurns = 0;
     this.meta.summary = "";
     this.clearIdleSummary();
+    this.writeMeta();
+  }
+
+  /** The session's folders are these now (a new session, or one resumed from its record). */
+  setFolders(folders: string[]): void {
+    this.meta.folders = [];
+    for (const f of folders) this.meta.folders.push(f);
+    this.writeMeta();
+  }
+
+  /** The session gained folder `path` (api.folders.add): recorded now, and in its meta. */
+  addFolder(path: string): void {
+    if (this.meta.folders.includes(path)) return;
+    this.meta.folders.push(path);
+    this.emit(FOLDER_ADD, Date.now(), { path: path, mode: "write" });
     this.writeMeta();
   }
 

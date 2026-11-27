@@ -222,7 +222,17 @@ as it was, so a crash can be read afterwards (`"log": false` turns it off, `{"di
 "keep": 10}` moves it, `--log <path>` names one file, `--no-log` none); `prompt.md` there is the
 user-wide prompt, appended to the agent's before a trusted folder's. The first run moves an
 earlier `~/.ctui` over, and a config.json from before plugins has its keys moved under `"plugins"`
-once. A session
+once. An agent's writes are kept inside the session's folders. On Linux it runs under bubblewrap
+(`/usr/bin/bwrap`): the root read-only, the session's folders and a fixed set writable (the agents'
+own state and caches, `/tmp`, git's own config), the real home readable and the network open. On macOS
+it is `sandbox-exec` with a profile that denies writes outside the same paths. config.json's
+`"scope": "off"` turns the lock off; `{"mode": "on", "writable": ["~/builds"], "answers": "user",
+"rules": []}` adds writable paths (a leading `~` is the home folder) and keeps who answers an access
+request and its rules for a later step. A project's `.lightcode/config.json` cannot change the
+setting: only the user's own config.json is read. When the setting is on and neither lock is
+available, the session says so in the chat once and runs the agent as usual.
+
+A session
 gets a short title written by Claude after its first turn (a separate call: haiku, no tools, nothing
 saved; `"sessions": {"titles": false}` turns it off); `/rename` sets one, `/title` asks again. Each
 turn and, when the session goes idle, the session get a one- or two-sentence summary from the same

@@ -37,6 +37,19 @@ export class LogConfig {
   keep = 30;
 }
 
+/**
+ * config.json's "scope": whether an agent's process is locked to the session's folders. "on" (the
+ * default) or "off", or an object with `mode`, `writable` (paths kept writable besides the folders,
+ * a leading `~` the home folder), `answers` (who answers an access request) and `rules` (the
+ * assistant's rules for it, read by a later step).
+ */
+export class ScopeConfig {
+  mode = "on";
+  writable: string[] = [];
+  answers = "user";
+  rules: string[] = [];
+}
+
 export class Config {
   /** The "plugins" object as read (null: none, every plugin on with its defaults). */
   plugins: unknown = null;
@@ -56,6 +69,8 @@ export class Config {
   pluginMemoryMb = 256;
   /** The summaries kept: "session" when it goes idle, "turn" after each turn, "both", or "off". */
   summaries = "session";
+  /** Whether an agent's process is locked to the session's folders (`"scope"`). */
+  scope = new ScopeConfig();
   /** Why the file was not used as written, or what was moved in it ("" for neither). */
   notice = "";
   /** There was no config.json: `seedConfig` writes one with the plugins' sections. */
@@ -76,6 +91,11 @@ interface Fields {
   keymap?: unknown;
   pluginMemoryMb?: unknown;
   summaries?: unknown;
+  scope?: unknown;
+  mode?: unknown;
+  writable?: unknown;
+  answers?: unknown;
+  rules?: unknown;
   titles?: unknown;
   models?: unknown;
   statusline?: unknown;
@@ -110,6 +130,22 @@ const logConfigOf = (v: unknown): LogConfig => {
   if (typeof f.enabled === "boolean") c.enabled = f.enabled;
   if (typeof f.dir === "string") c.dir = f.dir.trim();
   if (typeof f.keep === "number" && Number.isFinite(f.keep) && f.keep >= 1) c.keep = Math.floor(f.keep);
+  return c;
+};
+
+/**
+ * config.json's "scope": "on" (or nothing) leaves the lock on, "off" turns it off, an object sets
+ * `mode`, `writable`, `answers` and `rules`; what is not of its type is left at its default.
+ */
+const scopeConfigOf = (v: unknown): ScopeConfig => {
+  const c = new ScopeConfig();
+  if (v === "off") c.mode = "off";
+  const f = fields(v);
+  if (f === null) return c;
+  if (f.mode === "on" || f.mode === "off") c.mode = f.mode;
+  if (Array.isArray(f.writable)) for (const p of f.writable as unknown[]) if (typeof p === "string" && p.trim().length > 0) c.writable.push(p.trim());
+  if (f.answers === "user" || f.answers === "assistant") c.answers = f.answers;
+  if (Array.isArray(f.rules)) for (const r of f.rules as unknown[]) if (typeof r === "string" && r.trim().length > 0) c.rules.push(r.trim());
   return c;
 };
 
@@ -323,6 +359,7 @@ export class Store {
     if (typeof root.agent === "string") c.agent = root.agent;
     if (typeof root.keymap === "string") c.keymap = root.keymap;
     if (root.summaries === "session" || root.summaries === "turn" || root.summaries === "both" || root.summaries === "off") c.summaries = root.summaries;
+    c.scope = scopeConfigOf(root.scope);
     if (root.permissions !== undefined) c.permissions = root.permissions;
     c.log = logConfigOf(root.log);
     if (root.pluginMemoryMb !== undefined) {

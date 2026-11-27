@@ -79,6 +79,9 @@ export class Agent {
   /** Forget the session and stop the process: the next message starts a new one. */
   reset(): void {}
 
+  /** The session's folders changed: stop after the turn, so the next start has them on the same session. */
+  restartAtTurnEnd(): void {}
+
   /** Show session `id` in the model; the next message resumes it. */
   resume(_id: string): void {}
 

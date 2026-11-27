@@ -30,6 +30,7 @@ const LOAD_SUBAGENT = slotOf(AGENT_SLOTS, "loadSubagent");
 const WITHDRAW = slotOf(AGENT_SLOTS, "withdraw");
 const SIDE_QUESTION = slotOf(AGENT_SLOTS, "sideQuestion");
 const TO_AGENT_PART = slotOf(AGENT_SLOTS, "toAgentPart");
+const RESTART_AT_TURN_END = slotOf(AGENT_SLOTS, "restartAtTurnEnd");
 export const FNS = AGENT_SLOTS.length;
 
 /** A session's history read into the conversation (a resume, the part before, a subagent's) may take this long. */
@@ -187,7 +188,9 @@ export class JsAgent extends Agent {
     for (const a of c.extraArgs) args.push(json(a));
     const fn = this.onSystemPrompt;
     const pfn = this.onPermissions;
-    const options = '{"cwd":' + json(c.folder) + ',"model":' + json(c.modelName) + ',"effort":' + json(c.effort) + ',"resume":' + json(c.resumeId) + ',"executable":' + json(c.executable) + ',"systemPrompt":' + json(fn !== null ? fn() : "") + ',"permissions":' + (pfn !== null ? pfn() : '{"allow":[],"ask":[],"deny":[]}') + ',"args":[' + args.join(",") + "]}";
+    const folders: string[] = [];
+    for (const f of c.folders) folders.push(json(f));
+    const options = '{"cwd":' + json(c.folder) + ',"model":' + json(c.modelName) + ',"effort":' + json(c.effort) + ',"resume":' + json(c.resumeId) + ',"executable":' + json(c.executable) + ',"systemPrompt":' + json(fn !== null ? fn() : "") + ',"permissions":' + (pfn !== null ? pfn() : '{"allow":[],"ask":[],"deny":[]}') + ',"folders":[' + folders.join(",") + '],"args":[' + args.join(",") + "]}";
     this.heard = false;
     const error = this.text(this.call(START, "[" + options + "]"));
     if (error.length === 0) this.running = true;
@@ -197,6 +200,10 @@ export class JsAgent extends Agent {
   override reset(): void {
     this.call(RESET, "[]");
     this.running = false;
+  }
+
+  override restartAtTurnEnd(): void {
+    if (this.fns[RESTART_AT_TURN_END] >= 0) this.call(RESTART_AT_TURN_END, "[]");
   }
 
   override resume(id: string): void {

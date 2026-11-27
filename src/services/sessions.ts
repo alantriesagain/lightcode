@@ -33,6 +33,7 @@ const sessionOf = (m: SessionRecordMeta): SessionMeta => {
   const s = new SessionMeta();
   s.id = m.id;
   s.folder = m.folder;
+  for (const f of m.folders) s.folders.push(f);
   s.title = m.title;
   s.titleBy = m.titleBy;
   s.createdMs = m.startedMs;

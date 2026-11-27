@@ -408,6 +408,13 @@ declare namespace lightcode {
     respond?(request: AgentRequest, reply: AgentReply): void;
     /** Show session `id` (events), and resume it on the next start. */
     resume?(id: string): void;
+    /**
+     * The session's folders changed (`api.folders.add`): stop the agent once the turn ends, so the
+     * next start has them on the same session. An agent that gets folders by argument restarts; one
+     * that gets them from the operating system's lock (api.scope) restarts too when the lock is
+     * made at its start.
+     */
+    restartAtTurnEnd?(): void;
     /** Forget the session (a new one starts on the next message). */
     reset?(): void;
     /** Read the part of the session before the part shown, and apply all of it again (the conversation's model is a new one); false when there is none. */

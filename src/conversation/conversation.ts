@@ -141,6 +141,8 @@ export class Conversation {
   /** Stop the agent and start over with an empty chat. */
   reset(): void {
     if (this.journal !== null) this.journal.startSession();
+    this.folders = [this.folder];
+    if (this.journal !== null) this.journal.setFolders(this.folders);
     this.agent.reset();
     this.settleAsks(true);
     this.info = this.freshInfo();
@@ -151,6 +153,16 @@ export class Conversation {
     this.changed();
   }
 
+  /** Add `path`, a real folder not among the session's, to its folders (api.folders.add); false when it is already one. The agent gets it when its turn ends. */
+  addFolder(path: string): boolean {
+    if (this.folders.includes(path)) return false;
+    this.folders.push(path);
+    if (this.journal !== null) this.journal.addFolder(path);
+    this.agent.restartAtTurnEnd();
+    this.changed();
+    return true;
+  }
+
   /** Show session `id`; the next message resumes it. */
   resume(id: string, title: string): void {
     this.reset();
@@ -159,6 +171,11 @@ export class Conversation {
     // The model the session ran on, as lightcode last started or switched it.
     const store = this.store;
     const meta = store !== null ? store.session(id, this.folder) : null;
+    if (meta !== null && meta.folders.length > 0) {
+      this.folders = [];
+      for (const f of meta.folders) this.folders.push(f);
+      if (this.journal !== null) this.journal.setFolders(this.folders);
+    }
     if (meta !== null && meta.model.length > 0) this.modelName = meta.model;
     // Named by that model until the agent reports one, its window the one stored.
     this.info.modelHint = this.modelHintFor(this.modelName);

@@ -1,0 +1,217 @@
+// Whether an agent's process is locked to the session's folders (ASSISTANT.md, Folders and
+// access): the user's setting, the lock the operating system gives (bubblewrap on Linux,
+// sandbox-exec on macOS) and the argv that runs a command under it. The setting is read from the
+// user's own config.json alone, never from a project's .lightcode/config.json: an agent can edit
+// its project, so a project could unlock it.
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { realPath } from "@lightstart/lib/fs.ts";
+import { ScopeConfig, Store } from "./store.ts";
+export { ScopeConfig };
+
+/** How a scoped process stands: locked under `how`, or not, with `why`. */
+export interface ScopeState {
+  locked: boolean;
+  how: string;
+  why: string;
+  writable: string[];
+}
+
+const BWRAP = "/usr/bin/bwrap";
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+
+/** A program on PATH, or "" (the common folders first, so a lock beside the system is found without a shell). */
+const which = (name: string): string => {
+  const dirs = (process.env["PATH"] ?? "").split(":").concat(["/usr/bin", "/bin", "/usr/local/bin"]);
+  for (const dir of dirs) {
+    if (dir.length === 0) continue;
+    const path = join(dir, name);
+    if (existsSync(path)) return path;
+  }
+  return "";
+};
+
+const bwrapPath = (): string => {
+  if (existsSync(BWRAP)) return BWRAP;
+  const found = which("bwrap");
+  return found.length > 0 ? found : "bwrap";
+};
+
+/** The lock in use for this run: "bwrap", "sandbox-exec", or "" (none). Probed once. */
+let lockOnce: string | null = null;
+
+const probeLock = (): string => {
+  if (process.platform === "darwin") return existsSync(SANDBOX_EXEC) ? "sandbox-exec" : "";
+  const bwrap = bwrapPath();
+  if (bwrap === "bwrap" && !existsSync(BWRAP) && which("bwrap").length === 0) return "";
+  const run = spawnSync(bwrap, ["--ro-bind", "/", "/", "--dev", "/dev", "/bin/true"], { stdio: "ignore", timeout: 10000 });
+  return run.status === 0 ? "bwrap" : "";
+};
+
+/** The lock the operating system gives, "bwrap" on Linux and "sandbox-exec" on macOS; "" when neither is available. */
+export const lockOf = (): string => {
+  if (lockOnce === null) lockOnce = probeLock();
+  return lockOnce;
+};
+
+/** `path` with a leading `~` as the home folder, else as it is. */
+const expand = (path: string, home: string): string => {
+  if (path === "~") return home;
+  return path.startsWith("~/") ? join(home, path.slice(2)) : path;
+};
+
+/**
+ * The paths kept writable besides the session's folders, defaults first: the agents' own state
+ * (never the rest of ~/.lightcode, whose config.json must stay out of an agent's reach), the tool
+ * caches, the temp folders and git's own. Only those that exist are bound.
+ */
+const defaultSpecs = (home: string): string[] => [
+  "~/.claude",
+  "~/.claude.json",
+  "~/.config/opencode",
+  "~/.local/share/opencode",
+  "~/.local/state/opencode",
+  "~/.lightcode/harness",
+  "~/.lightcode/logs",
+  "~/.cache",
+  "~/.npm",
+  "~/.local/share/pnpm",
+  "~/.cargo",
+  "~/go",
+  "~/.bun",
+  "~/.deno",
+  "~/.gradle",
+  "~/.m2",
+  "~/Library/Caches",
+  "/tmp",
+  "/var/tmp",
+  process.env["TMPDIR"] ?? "",
+  "/private/tmp",
+  "/private/var/folders",
+  "~/.gitconfig",
+  "~/.config/git",
+].map((p) => expand(p, home));
+
+/** The default writable paths that exist, their links resolved, each once. */
+export const defaultWritable = (): string[] => {
+  const out: string[] = [];
+  for (const spec of defaultSpecs(homedir())) {
+    if (spec.length === 0 || !existsSync(spec)) continue;
+    const real = realPath(spec);
+    if (!out.includes(real)) out.push(real);
+  }
+  return out;
+};
+
+/** `text` with every regex special escaped, for a profile's regex rule. */
+const regexEscape = (text: string): string => text.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
+
+/**
+ * The home folder kept writable for new files at its top (Claude Code writes ~/.claude.json
+ * through a temp file beside it and renames it over), with every entry already there mounted
+ * read-only again except ~/.claude.json and what `kept` binds writable after it. A link is left as
+ * it is: what it points to is read-only already, unless bound writable.
+ */
+const homeArgs = (kept: string[]): string[] => {
+  const home = realPath(homedir());
+  if (kept.includes(home)) return [];
+  const args = ["--bind", home, home];
+  let names: string[] = [];
+  try {
+    names = readdirSync(home);
+  } catch {
+    names = [];
+  }
+  for (const name of names.sort()) {
+    if (name === ".claude.json") continue;
+    const path = join(home, name);
+    if (kept.includes(path)) continue;
+    let link = false;
+    try {
+      link = lstatSync(path).isSymbolicLink();
+    } catch {
+      continue;
+    }
+    if (link) continue;
+    args.push("--ro-bind", path, path);
+  }
+  return args;
+};
+
+/** The macOS profile: everything allowed, writes only under the folders and writable paths, plus what a process needs. */
+export const profileText = (folders: string[], writable: string[]): string => {
+  const lines = ["(version 1)", "(allow default)", "(deny file-write*)", "(allow file-write*"];
+  for (const path of folders.concat(writable)) {
+    if (path.length === 0) continue;
+    lines.push("  (subpath " + JSON.stringify(realPath(path)) + ")");
+  }
+  lines.push('  (literal "/dev/null")');
+  lines.push('  (literal "/dev/tty")');
+  lines.push('  (literal "/dev/fd")');
+  lines.push('  (literal "/dev/stdout")');
+  lines.push('  (literal "/dev/stderr")');
+  lines.push('  (regex #"^/dev/(pty|ttys)[^/]*$")');
+  // Claude Code rewrites ~/.claude.json through a temp file beside it, renamed over it.
+  lines.push("  (regex #\"^" + regexEscape(realPath(homedir())) + "/\\.claude\\.json\"))");
+  return lines.join("\n") + "\n";
+};
+
+/** The user's scope setting: the store's own config.json, never a project's .lightcode/config.json (a project cannot unlock the agent). */
+export const scopeSettingOf = (store: Store | null): ScopeConfig => (store !== null ? store.readConfig().scope : new ScopeConfig());
+
+export class Scope {
+  readonly setting: ScopeConfig;
+
+  constructor(setting: ScopeConfig) {
+    this.setting = setting;
+  }
+
+  /** The writable paths besides the session's folders: the user's `writable`, then `defaultWritable`. */
+  writable(): string[] {
+    const home = homedir();
+    const out: string[] = [];
+    for (const spec of this.setting.writable) {
+      const path = expand(spec, home);
+      if (path.length === 0 || !existsSync(path)) continue;
+      const real = realPath(path);
+      if (!out.includes(real)) out.push(real);
+    }
+    for (const path of defaultWritable()) if (!out.includes(path)) out.push(path);
+    return out;
+  }
+
+  state(): ScopeState {
+    const writable = this.writable();
+    if (this.setting.mode !== "on") return { locked: false, how: "", why: "scope is off in config.json", writable: writable };
+    const how = lockOf();
+    if (how === "") return { locked: false, how: "", why: process.platform === "darwin" ? "sandbox-exec is not installed" : "bwrap is not installed", writable: writable };
+    return { locked: true, how: how, why: "", writable: writable };
+  }
+
+  /** `argv` wrapped so it may write only inside `folders` and the writable paths; unchanged when the setting is off or no lock is available. */
+  wrap(argv: string[], folders: string[], cwd = ""): string[] {
+    if (this.setting.mode !== "on") return argv;
+    const how = lockOf();
+    if (how === "") return argv;
+    const writable = this.writable();
+    if (how === "sandbox-exec") return [SANDBOX_EXEC, "-p", profileText(folders, writable)].concat(argv);
+    const args = [bwrapPath(), "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
+    const kept: string[] = [];
+    for (const path of folders.concat(writable)) if (path.length > 0) kept.push(realPath(path));
+    for (const arg of homeArgs(kept)) args.push(arg);
+    const bound: string[] = [];
+    for (const folder of folders.concat(writable)) {
+      if (folder.length === 0) continue;
+      const real = realPath(folder);
+      if (bound.includes(real)) continue;
+      bound.push(real);
+      args.push("--bind", real, real);
+    }
+    args.push("--die-with-parent");
+    if (cwd.length > 0) args.push("--chdir", realPath(cwd));
+    args.push("--");
+    return args.concat(argv);
+  }
+}

@@ -34,6 +34,7 @@ import { PluginTable } from "./registry.ts";
 import { ProcessTable } from "./processes.ts";
 import { HostRouter } from "./router.ts";
 import { ViewTable } from "./view-registry.ts";
+import { Scope, scopeSettingOf } from "../services/scope.ts";
 import { McpCall, McpServer } from "../agent/mcp.ts";
 import { ProcessRun, spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { Closer, Latest } from "@lightstart/lib/timing.ts";
@@ -167,6 +168,8 @@ export class JsRuntime extends Bridge {
   private ctxNow = -1;
   private ctxJson = "";
   private closers: Closer[] = [];
+  /** Whether the session's agent said it is not locked (the setting on, no lock available). */
+  private scopeNoticed = false;
   /** The agents plugins brought, and the processes they started (by handle). */
   agents: JsAgent[] = [];
   private readonly processes = new ProcessTable();
@@ -589,9 +592,21 @@ export class JsRuntime extends Bridge {
     return this.processes.find(id);
   }
 
-  /** Start plugin `owner`'s long-running `command` in `cwd`; its lines, exit and errors go to `onLines`, `onExit`, `onError`. Answers its handle, -1 when it could not start (`onError` hears why). */
-  spawnProcess(owner: string, command: string[], cwd: string, onLines: number, onExit: number, onError: number): number {
+  /** Start plugin `owner`'s long-running `command` in `cwd`; its lines, exit and errors go to `onLines`, `onExit`, `onError`. Answers its handle, -1 when it could not start (`onError` hears why). With `scoped`, it runs locked to the session's folders and the config's writable paths (services/scope.ts). */
+  spawnProcess(owner: string, command: string[], cwd: string, scoped: boolean, onLines: number, onExit: number, onError: number): number {
     const l = this.life(owner);
+    let argv = command;
+    if (scoped) {
+      const scope = new Scope(scopeSettingOf(this.host.session.store));
+      const state = scope.state();
+      if (!state.locked && scope.setting.mode === "on" && !this.scopeNoticed) {
+        this.scopeNoticed = true;
+        const c = this.host.conversation;
+        c.model.notice("the agent is not locked to its folders: " + state.why, "info", "", "");
+        c.changed();
+      }
+      argv = scope.wrap(command, this.host.conversation.folders, cwd);
+    }
     const live = (): boolean => this.alive(l);
     const p = this.processes.create(owner);
     p.onLines = (lines: string[]) => {
@@ -604,7 +619,7 @@ export class JsRuntime extends Bridge {
     p.onError = (text: string) => {
       if (live() && onError >= 0) this.invoke(owner, onError, "[" + json(text) + "]");
     };
-    const error = p.start(command, cwd);
+    const error = p.start(argv, cwd);
     if (error.length > 0) {
       if (onError >= 0) this.invoke(owner, onError, "[" + json(error) + "]");
       return -1;

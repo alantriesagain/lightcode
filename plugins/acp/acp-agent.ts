@@ -64,6 +64,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   const queue: { text: string; images: { mediaType: string; data: string; path?: string }[] }[] = [];
   /** A prompt is out, since when, and whether the user cancelled it (an agent may answer end_turn then). */
   let inTurn = false;
+  /** The session's folders changed: stop at the turn's end so the next start's lock has them. */
+  let restartWanted = false;
   let turnAt = 0;
   let cancelled = false;
   /** The prompts out for the turn that runs (one, and those sent into it), and the first error one answered. */
@@ -694,7 +696,9 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       else if (reason === "max_tokens") notice("Stopped: the reply reached its token limit", "info");
       else if (reason === "max_turn_requests") notice("Stopped: the turn reached its limit of model requests", "info");
       emit({ type: "end", error: error.length > 0 || reason === "refusal", status: reason, durationMs: Date.now() - turnAt });
-      pump();
+      // The session's folders changed: once nothing is queued, start again under a lock that has them.
+      if (restartWanted && queue.length === 0) restartProcess();
+      else pump();
     });
   };
 
@@ -956,6 +960,19 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     flush();
   };
 
+  /** Stop between turns so the next start loads the same session under a lock that has its new folders. */
+  const restartProcess = (): void => {
+    restartWanted = false;
+    const p = proc;
+    if (p === null) return;
+    const sid = session;
+    processes++;
+    proc = null;
+    p.stop(2000);
+    exited(-1);
+    if (sid.length > 0) api.note(id + " stopped to take the session's folders; resumes " + sid + " on the next message");
+  };
+
   /** Start the process and initialize it, then `then`; "" or why it could not start. */
   const spawn = (folder: string, then: () => void): string => {
     // The folder as the agent's own commands name it (a child's process.cwd, pwd, git): its links resolved, so the sessions and skills it reports compare with it.
@@ -966,7 +983,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     // Its lines and its end are heard while it is the process (one killed is replaced at once).
     const seq = ++processes;
     const command = resolved(api, entry.command);
-    const p = api.process.spawn(command, { cwd: where }, {
+    const p = api.process.spawn(command, { cwd: where, scoped: true }, {
       lines: (ls) => {
         if (seq === processes) lines(ls);
       },
@@ -1279,6 +1296,11 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       if (events.length === 0) return false;
       api.conversation.subagent(callId, events as lightcode.ConversationEvent[], true);
       return true;
+    },
+    restartAtTurnEnd() {
+      if (proc === null) return;
+      if (inTurn) restartWanted = true;
+      else restartProcess();
     },
     stop() {
       if (proc !== null) proc.stop(2000);

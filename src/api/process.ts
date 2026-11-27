@@ -12,7 +12,7 @@ export const answerProcess = (rt: JsRuntime, name: string, a: unknown[]): HostAn
       rt.runProcess(str(a[0]), str(a[1]), str(a[2]), num(a[3]), num(a[4]));
       return answer(null);
     case "process.spawn":
-      return answer(rt.spawnProcess(str(a[0]), strs(a[1]), str(a[2]), num(a[3]), num(a[4]), num(a[5])));
+      return answer(rt.spawnProcess(str(a[0]), strs(a[1]), str(a[2]), str(a[3]).length > 0, num(a[4]), num(a[5]), num(a[6])));
     case "process.write": {
       const p = rt.process(num(a[0]));
       if (p !== null) p.write(str(a[1]));
@@ -40,7 +40,8 @@ export const answerProcess = (rt: JsRuntime, name: string, a: unknown[]): HostAn
 export const NAMESPACE_PROCESS = new PreludePart("process", `        run: (command, input, timeoutMs) => later("process.run", id, String(command), String(input ?? ""), Number(timeoutMs ?? 2000)),
         spawn: (command, options, handlers) => {
           const h = handlers ?? {};
-          const pid = call("process.spawn", id, Array.from(command, String), String((options ?? {}).cwd ?? ""), opt(h.lines, (lines) => { h.lines(lines); }), opt(h.exit, (code) => { h.exit(code); }), opt(h.error, (text) => { h.error(text); }));
+          const o = options ?? {};
+          const pid = call("process.spawn", id, Array.from(command, String), String(o.cwd ?? ""), o.scoped === true ? "1" : "", opt(h.lines, (lines) => { h.lines(lines); }), opt(h.exit, (code) => { h.exit(code); }), opt(h.error, (text) => { h.error(text); }));
           return Object.freeze({
             started: pid >= 0,
             write: (line) => call("process.write", pid, String(line)),

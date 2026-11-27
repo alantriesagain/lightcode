@@ -1,0 +1,111 @@
+// ffi: @lightstart/plugins/native/ffi.json
+// The scope setting (config.json's "scope") and the lock it asks for (ASSISTANT.md, Folders and
+// access): the user's config parsed (a project's config never), the default writable paths, the
+// bubblewrap argv and the macOS profile, a real bubblewrap run (a write inside a folder and in
+// /tmp is allowed, one outside them refused, and with the setting off it is allowed), and the
+// plugin API's api.scope.state().
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { PluginSource } from "@lightstart/plugins/sources.ts";
+import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { Scope, ScopeConfig, defaultWritable, lockOf, profileText, scopeSettingOf } from "../src/services/scope.ts";
+import { Store } from "../src/services/store.ts";
+import { closeLightcode, openLightcode } from "./support/app.ts";
+import type { Lightcode } from "../src/compose.ts";
+
+const main = async (): Promise<void> => {
+  const roots: string[] = [];
+  const temp = (prefix: string, parent = tmpdir()): string => {
+    const dir = mkdtempSync(join(parent, prefix));
+    roots.push(dir);
+    return dir;
+  };
+
+  // The config: absent, "off", and the object; a project's .lightcode/config.json is not read.
+  const absent = new Store(temp("lightcode-scope-absent-")).readConfig().scope;
+  eq("a config with no scope leaves it on", absent.mode + " " + String(absent.writable.length) + " " + absent.answers + " " + String(absent.rules.length), "on 0 user 0");
+  const offRoot = temp("lightcode-scope-off-");
+  writeFileSync(join(offRoot, "config.json"), '{"scope": "off"}\n');
+  eq("scope off", new Store(offRoot).readConfig().scope.mode, "off");
+  const objRoot = temp("lightcode-scope-obj-");
+  writeFileSync(join(objRoot, "config.json"), '{"scope": {"mode": "off", "writable": ["~/x", "/tmp/y"], "answers": "assistant", "rules": ["allow the build folder", "deny /etc"]}}\n');
+  const obj = new Store(objRoot).readConfig().scope;
+  eq("scope object: mode, writable, answers and rules", obj.mode + " " + obj.writable.join(",") + " " + obj.answers + " " + obj.rules.join("|"), "off ~/x,/tmp/y assistant allow the build folder|deny /etc");
+  const projectRoot = temp("lightcode-scope-project-");
+  mkdirSync(join(projectRoot, ".lightcode"), { recursive: true });
+  writeFileSync(join(projectRoot, ".lightcode", "config.json"), '{"scope": "off"}\n');
+  const userRoot = temp("lightcode-scope-user-");
+  writeFileSync(join(userRoot, "config.json"), '{"scope": "on"}\n');
+  eq("a project's config is never the scope setting", scopeSettingOf(new Store(userRoot)).mode, "on");
+
+  // The defaults expanded: absolute paths that exist, no `~` left.
+  const defaults = defaultWritable();
+  ok("the default writable paths exist and are absolute", defaults.length > 0 && defaults.every((p) => p.startsWith("/") && existsSync(p)));
+  ok("the temp folder is among them", defaults.includes("/tmp") || defaults.includes(process.env["TMPDIR"] ?? ""));
+  ok("the rest of ~/.lightcode is not", !defaults.includes(join(homedir(), ".lightcode")));
+
+  // The macOS profile: everything allowed, writes denied outside the paths, the devices allowed.
+  const profile = profileText(["/work/project"], ["/tmp"]);
+  ok("the profile denies writes", profile.includes("(deny file-write*)"));
+  ok("the folders and writable paths are writable", profile.includes('(subpath "/work/project")') && profile.includes('(subpath "/tmp")'));
+  ok("the devices a process needs", profile.includes('/dev/null') && profile.includes('/dev/tty') && profile.includes("/dev/(pty|ttys)"));
+
+  // The bubblewrap argv, and a real run.
+  const inFolder = temp("lightcode-scope-in-");
+  const outside = temp("lightcode-scope-out-", homedir());
+  const setting = new ScopeConfig();
+  const scope = new Scope(setting);
+  if (lockOf() !== "bwrap") {
+    console.log("scope: bwrap is not available; the real run is skipped");
+  } else {
+    const argv = scope.wrap(["sh", "-c", "true"], [inFolder], inFolder);
+    const raw = argv.slice(argv.indexOf("--") + 1).join(" ");
+    ok("the command runs under bwrap", argv[0].endsWith("bwrap"));
+    ok("the root is read-only and its links real", argv.join(" ").includes("--ro-bind / /") && argv.includes(inFolder));
+    ok("the network stays open", !argv.includes("--unshare-net"));
+    ok("the command follows --", raw === "sh -c true");
+    ok("the folder is bound to itself", argv.filter((a) => a === inFolder).length >= 2);
+    ok("the cwd is the session's", argv[argv.indexOf("--chdir") + 1] === inFolder);
+    ok("it dies with its parent", argv.indexOf("--die-with-parent") > 0 && argv.indexOf("--die-with-parent") < argv.indexOf("--"));
+
+    const run = (command: string[]): number | null => spawnSync(command[0], command.slice(1), { encoding: "utf8", timeout: 30000 }).status;
+    const insideFile = join(inFolder, "inside.txt");
+    const insideRun = run(scope.wrap(["sh", "-c", "printf ok > " + insideFile], [inFolder], inFolder));
+    eq("a write inside the folder is allowed", String(insideRun) + " " + (existsSync(insideFile) ? readFileSync(insideFile, "utf8") : "missing"), "0 ok");
+    const tmpFile = join("/tmp", "lightcode-scope-tmp-" + String(process.pid));
+    const tmpRun = run(scope.wrap(["sh", "-c", "printf ok > " + tmpFile], [inFolder], inFolder));
+    eq("a write in /tmp is allowed", String(tmpRun) + " " + (existsSync(tmpFile) ? readFileSync(tmpFile, "utf8") : "missing"), "0 ok");
+    rmSync(tmpFile, { force: true });
+    const outsideFile = join(outside, "outside.txt");
+    const outsideRun = run(scope.wrap(["sh", "-c", "printf no > " + outsideFile], [inFolder], inFolder));
+    ok("a write outside the folder and the writable paths is refused", outsideRun !== 0 && !existsSync(outsideFile));
+    const unlocked = new ScopeConfig();
+    unlocked.mode = "off";
+    const offRun = spawnSync("sh", ["-c", "printf ok > " + outsideFile], { encoding: "utf8" });
+    eq("with the setting off the outside write succeeds", String(offRun.status) + " " + (existsSync(outsideFile) ? readFileSync(outsideFile, "utf8") : "missing"), "0 ok");
+
+    // The plugin API: api.scope.state() says the session is locked by bwrap.
+    const commandFolder = temp("lightcode-scope-plugin-");
+    const plugin = `lightcode.plugin({
+  id: "scopetest",
+  activate(api) {
+    api.commands.add({ name: "/scope", help: "read the lock", run: () => api.tell(JSON.stringify(api.scope.state())) });
+  },
+});`;
+    const w = await openLightcode({ folder: commandFolder, before: (w: Lightcode) => { w.js.extra = [new PluginSource("scopetest.js", plugin)]; } });
+    w.host.roles.chat.submit("/scope");
+    const answer = JSON.parse(w.host.screen.message.peek()) as { locked?: unknown; how?: unknown };
+    eq("api.scope.state() reports the lock", String(answer.locked) + " " + String(answer.how), "true bwrap");
+    closeLightcode(w);
+  }
+
+  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+  done();
+};
+
+main().catch((err: unknown) => {
+  console.log("FAIL " + (err instanceof Error ? err.message : String(err)));
+  process.exit(1);
+});

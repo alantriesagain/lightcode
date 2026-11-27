@@ -248,6 +248,7 @@ export const NAMESPACE_AGENTS = new PreludePart("agents", `        register: (a)
             opt(a.withdraw, () => a.withdraw() ?? ""),
             opt(a.sideQuestion, (question) => a.sideQuestion(question) ?? ""),
             opt(a.toAgentPart, (plugin, type, data) => a.toAgentPart(plugin, type, data) === true),
+            opt(a.restartAtTurnEnd, () => { a.restartAtTurnEnd(); }),
           ], a.eager === true);
         },
 `);
