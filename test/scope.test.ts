@@ -5,7 +5,7 @@
 // /tmp is allowed, one outside them refused, and with the setting off it is allowed), and the
 // plugin API's api.scope.state().
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
@@ -43,19 +43,23 @@ const main = async (): Promise<void> => {
   // The defaults expanded: absolute paths that exist, no `~` left.
   const defaults = defaultWritable();
   ok("the default writable paths exist and are absolute", defaults.length > 0 && defaults.every((p) => p.startsWith("/") && existsSync(p)));
-  ok("the temp folder is among them", defaults.includes("/tmp") || defaults.includes(process.env["TMPDIR"] ?? ""));
+  ok("the temp folder is among them", defaults.includes("/tmp") || defaults.includes(realpathSync(tmpdir())));
   ok("the rest of ~/.lightcode is not", !defaults.includes(join(homedir(), ".lightcode")));
 
   // The macOS profile: everything allowed, writes denied outside the paths, the devices allowed.
-  const profile = profileText(["/work/project"], ["/tmp"]);
+  const profileFolder = temp("lightcode-scope-profile-");
+  const profileWritable = realpathSync("/tmp");
+  const realProfileFolder = realpathSync(profileFolder);
+  const profile = profileText([profileFolder], [profileWritable]);
   ok("the profile denies writes", profile.includes("(deny file-write*)"));
-  ok("the folders and writable paths are writable", profile.includes('(subpath "/work/project")') && profile.includes('(subpath "/tmp")'));
+  ok("the folders and writable paths are writable", profile.includes('(subpath ' + JSON.stringify(realProfileFolder) + ')') && profile.includes('(subpath ' + JSON.stringify(profileWritable) + ')'));
   ok("the devices a process needs", profile.includes('/dev/null') && profile.includes('/dev/tty') && profile.includes("/dev/(pty|ttys)"));
   const hiddenProfile = profileText(["/work/project"], ["/tmp"], ["/home/u/.lightcode/hub", "/home/u/.lightcode/peers"]);
   ok("the hub and peers folders are denied reads", hiddenProfile.includes('(deny file-read* (subpath "/home/u/.lightcode/hub"))') && hiddenProfile.includes('(deny file-read* (subpath "/home/u/.lightcode/peers"))'));
 
   // The bubblewrap argv, and a real run.
   const inFolder = temp("lightcode-scope-in-");
+  const realInFolder = realpathSync(inFolder);
   const outside = temp("lightcode-scope-out-", homedir());
   const setting = new ScopeConfig();
   const scope = new Scope(setting);
@@ -65,11 +69,11 @@ const main = async (): Promise<void> => {
     const argv = scope.wrap(["sh", "-c", "true"], [inFolder], inFolder);
     const raw = argv.slice(argv.indexOf("--") + 1).join(" ");
     ok("the command runs under bwrap", argv[0].endsWith("bwrap"));
-    ok("the root is read-only and its links real", argv.join(" ").includes("--ro-bind / /") && argv.includes(inFolder));
+    ok("the root is read-only and its links real", argv.join(" ").includes("--ro-bind / /") && argv.includes(realInFolder));
     ok("the network stays open", !argv.includes("--unshare-net"));
     ok("the command follows --", raw === "sh -c true");
-    ok("the folder is bound to itself", argv.filter((a) => a === inFolder).length >= 2);
-    ok("the cwd is the session's", argv[argv.indexOf("--chdir") + 1] === inFolder);
+    ok("the folder is bound to itself", argv.filter((a) => a === realInFolder).length >= 2);
+    ok("the cwd is the session's", argv[argv.indexOf("--chdir") + 1] === realInFolder);
     ok("it dies with its parent", argv.indexOf("--die-with-parent") > 0 && argv.indexOf("--die-with-parent") < argv.indexOf("--"));
 
     const run = (command: string[]): number | null => spawnSync(command[0], command.slice(1), { encoding: "utf8", timeout: 30000 }).status;
@@ -104,7 +108,7 @@ const main = async (): Promise<void> => {
       const readPeers = spawnSync(lock.wrap(["sh", "-c", "cat " + peersFile], [inFolder], inFolder)[0], lock.wrap(["sh", "-c", "cat " + peersFile], [inFolder], inFolder).slice(1), { encoding: "utf8", timeout: 30000 });
       ok("a scoped process cannot read the hub's state file", readHub.status !== 0 && !readHub.stdout.includes("hub-secret"));
       ok("a scoped process cannot read the peers daemon's state file", readPeers.status !== 0 && !readPeers.stdout.includes("peers-secret"));
-      ok("the hub and peers folders are empty mounts", lock.wrap(["sh", "-c", "true"], [inFolder], inFolder).join(" ").includes("--tmpfs " + storeHome + "/hub"));
+      ok("the hub and peers folders are empty mounts", lock.wrap(["sh", "-c", "true"], [inFolder], inFolder).join(" ").includes("--tmpfs " + realpathSync(join(storeHome, "hub"))));
     } finally {
       if (oldHome === undefined) delete process.env["LIGHTCODE_HOME"];
       else process.env["LIGHTCODE_HOME"] = oldHome;
