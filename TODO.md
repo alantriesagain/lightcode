@@ -55,3 +55,24 @@ Open issues found along the way, each with what is known.
   vercel-labs/scriptc#4304, pull request #4305. Once a release carries it, move lightcode's pinned
   scriptc (`tools/scriptc-node`, AGENTS.md "The compiler") to that release and run the four tests
   natively on the Mac.
+- The generated skill-run model (`src/models/skills.ts`) is kept only because the session
+  controller's row signal names its `SkillsRow` type. A skill run is a `skill` event in the records
+  now (`src/services/records.ts`), so nothing reads or writes `.lightcode/skills.jsonl` through the
+  model; the file only keeps old rows the records import once. The model can go when the row signal
+  stops naming that type.
+- A lightcode the user opened in another terminal shows in home's rail but cannot be shown in its
+  pane: only a child the hub started can (`src/home/model.ts`, whose `show()` needs an attached
+  child), and the model says so in the row. Showing one would need the hub to proxy to its control
+  endpoint, or the session to move under the hub.
+- A dispatched session in an untrusted folder waits for the user to trust it there, and they see
+  that only by showing or attaching to it. `--prompt` says it waits and sends once `/trust` runs,
+  and is dropped if the user chooses to look only (`src/controllers/lightcode.ts:251`), but the
+  dispatch answer names only the pid. Home could mark a child that waits for trust in its row.
+- Messages to a session (the assistant's, another session's) and access answers go through the hub;
+  without one running nothing reaches another session. `HubClient.send` and `answerAccess`
+  (`src/hub/client.ts`) have no local fallback, and a control endpoint exists only beside a running
+  app.
+- Session summaries call a cheap model once a session goes idle (at most once in 10 minutes,
+  `Journal.summaryEveryMs` in `src/conversation/journal.ts`), which uses the user's quota;
+  `"summaries": "off"` in config.json stops them. The turns still record; only the summary text is
+  missing.
