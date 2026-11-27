@@ -8,19 +8,22 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeAtomic } from "@lightstart/lib/fs.ts";
-import { errorMessage, num, parseJson, recordOf } from "@lightstart/lib/json.ts";
+import { errorMessage, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { newToken } from "../peers/identity.ts";
 import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
-import { HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { DispatchRequest, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { TaskBook } from "./tasks.ts";
+import { HubChildren } from "./children.ts";
 
 const MAX_BODY = 1048576;
 
 export class HubOptions {
   /** Where the task files go ("" for `join(storeRoot, "records")`, the records store's default). */
   recordsRoot = "";
+  /** The command a dispatched lightcode is started as (the binary itself, or a test's script). */
+  childCommand: string[] = [process.execPath];
 }
 
 /** The state file the hub writes and a lightcode reads. */
@@ -66,6 +69,7 @@ const readBody = (req: IncomingMessage): Promise<string> =>
 export class Hub {
   readonly paths: HubPaths;
   readonly tasks: TaskBook;
+  readonly children: HubChildren;
   readonly token = newToken();
   readonly startedMs = Date.now();
   port = 0;
@@ -77,9 +81,11 @@ export class Hub {
   /** Hears that the hub stopped (stop was asked, or its state file went away). */
   onStop: (() => void) | null = null;
 
-  constructor(paths: HubPaths, recordsRoot: string) {
+  constructor(paths: HubPaths, recordsRoot: string, childCommand: string[]) {
     this.paths = paths;
     this.tasks = new TaskBook(recordsRoot);
+    this.children = new HubChildren(childCommand, (key: string) => this.pidOfKey(key));
+    this.children.onLog = (line: string) => this.note(line);
   }
 
   note(line: string): void {
@@ -100,6 +106,7 @@ export class Hub {
     writeAtomic(this.paths.state, JSON.stringify(new HubState(process.pid, port, this.token, this.startedMs).toJson(), null, 2) + "\n");
     chmodSync(this.paths.state, 0o600);
     this.stateWritten = true;
+    this.children.start();
     this.note("listening on 127.0.0.1:" + String(port));
     return "";
   }
@@ -111,6 +118,7 @@ export class Hub {
   }
 
   stop(): void {
+    this.children.stop();
     const server = this.server;
     this.server = null;
     if (server !== null) server.close();
@@ -142,6 +150,12 @@ export class Hub {
   private register(l: LiveLightcode): void {
     this.lightcodes.set(l.pid, l);
     this.note("registered " + l.key() + " (pid " + String(l.pid) + ")");
+  }
+
+  /** The pid a session key names among the live lightcodes, 0 when none. */
+  private pidOfKey(key: string): number {
+    const l = this.find(key);
+    return l === null ? 0 : l.pid;
   }
 
   private find(target: string): LiveLightcode | null {
@@ -176,6 +190,33 @@ export class Hub {
     }
   }
 
+  /**
+   * A chunked stream of a child's terminal output, until it exits or the client goes away. The
+   * open sizes the child to the client's terminal (a resize to one row less and back when it is
+   * already that size, so the child redraws everything).
+   */
+  private attach(url: RequestUrl, req: IncomingMessage, res: ServerResponse): void {
+    const target = url.param("target");
+    const cols = Number(url.param("cols"));
+    const rows = Number(url.param("rows"));
+    const stream = this.children.attach(
+      target,
+      cols,
+      rows,
+      (text: string) => {
+        if (!res.destroyed && !res.writableEnded) res.write(text);
+      },
+      () => {
+        if (!res.writableEnded) res.end();
+      },
+    );
+    if (stream === null) return plain(res, 404, "no child " + target);
+    res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" });
+    res.flushHeaders();
+    res.on("close", () => stream.close());
+    req.on("error", () => stream.close());
+  }
+
   private async request(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const depth = trail.enter("hub", (req.method ?? "") + " " + (req.url ?? "/"));
     try {
@@ -197,6 +238,13 @@ export class Hub {
       const v: unknown = { tasks };
       return json(res, 200, v);
     }
+    if (req.method === "GET" && url.path === "/api/children") {
+      const children: unknown[] = [];
+      for (const c of this.children.list()) children.push(c.toJson());
+      const v: unknown = { children };
+      return json(res, 200, v);
+    }
+    if (req.method === "GET" && url.path === "/api/attach") return this.attach(url, req, res);
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const body = recordOf(parseJson(await readBody(req))) ?? {};
     const now = Date.now();
@@ -224,6 +272,18 @@ export class Hub {
         if (typeof r === "string") return json(res, 400, { error: r });
         return json(res, 200, r.toJson());
       }
+      case "/api/dispatch":
+        return json(res, 200, (await this.children.dispatch(DispatchRequest.of(body))).toJson());
+      case "/api/input": {
+        const target = str(body["target"]);
+        if (!this.children.input(target, str(body["data"]))) return json(res, 404, { ok: false, error: "no child " + target });
+        return json(res, 200, { ok: true });
+      }
+      case "/api/resize": {
+        const target = str(body["target"]);
+        if (!this.children.resize(target, num(body["cols"], 0), num(body["rows"], 0))) return json(res, 404, { ok: false, error: "no child " + target });
+        return json(res, 200, { ok: true });
+      }
       case "/api/stop":
         json(res, 200, { ok: true });
         setTimeout(() => {
@@ -249,7 +309,7 @@ export const startHub = async (storeRoot: string, options: HubOptions): Promise<
   const running = readHubState(paths);
   if (running !== null && (await hubAnswers(running))) return "another hub is running (pid " + String(running.pid) + ", port " + String(running.port) + ")";
   const recordsRoot = options.recordsRoot.length > 0 ? options.recordsRoot : join(storeRoot, "records");
-  const hub = new Hub(paths, recordsRoot);
+  const hub = new Hub(paths, recordsRoot, options.childCommand);
   const why = await hub.start();
   return why.length > 0 ? why : hub;
 };

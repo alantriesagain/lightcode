@@ -26,6 +26,9 @@ importers:
       '@lightstart/plugins':
         specifier: link:light/packages/plugins
         version: link:light/packages/plugins
+      '@lightstart/pty':
+        specifier: link:light/packages/pty
+        version: link:light/packages/pty
       '@lightstart/tui':
         specifier: link:light/packages/tui
         version: link:light/packages/tui

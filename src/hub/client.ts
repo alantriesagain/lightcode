@@ -3,11 +3,14 @@
 // peers client's recipe: setsid where there is one, a subshell elsewhere, every stream closed), a
 // bounded number of times, and only when given the program to start. A call to a hub that is not
 // there answers null (or a SendAnswer with why), never throws.
+import { request as httpRequest, type ClientRequest } from "node:http";
+import { StringDecoder } from "node:string_decoder";
 import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { listOf, num, parseJson, recordOf } from "@lightstart/lib/json.ts";
+import { trail } from "@lightstart/lib/log.ts";
 import { TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
-import { HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { DispatchAnswer, DispatchRequest, HubChild, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
 
 export class HubAnswer {
@@ -56,6 +59,63 @@ export const HUB_LAUNCH_POLL_MS = 5000;
 export const HUB_LAUNCH_WAIT_MS = 30000;
 /** How many times one client starts a hub in its life. */
 export const HUB_LAUNCHES_MAX = 3;
+
+/** An open stream of a child's terminal output: `close()` ends it; it ends on its own when the child exits. */
+export class AttachHandle {
+  private req: ClientRequest | null = null;
+  private closed = false;
+  private finished = false;
+  private readonly onChunk: (text: string) => void;
+  private readonly onDone: () => void;
+
+  constructor(onChunk: (text: string) => void, onDone: () => void) {
+    this.onChunk = onChunk;
+    this.onDone = onDone;
+  }
+
+  /** Stop reading: the stream's connection is dropped. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    const req = this.req;
+    this.req = null;
+    if (req !== null) req.destroy();
+  }
+
+  /** Whether `close()` was called (the open must not start then). */
+  wasClosed(): boolean {
+    return this.closed;
+  }
+
+  /** Keep the request the stream runs on, or drop it when the handle is already closed. */
+  takeRequest(req: ClientRequest): void {
+    if (this.closed) {
+      req.destroy();
+      return;
+    }
+    this.req = req;
+  }
+
+  /** Hand a piece of output to the client. */
+  push(text: string): void {
+    if (this.closed || text.length === 0) return;
+    this.onChunk(text);
+  }
+
+  /** The stream ended (the child exited, or the connection went away). */
+  end(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.finished = true;
+    this.req = null;
+    this.onDone();
+  }
+
+  /** Whether `end()` was already called. */
+  didEnd(): boolean {
+    return this.finished;
+  }
+}
 
 export class HubClient {
   readonly paths: HubPaths;
@@ -201,6 +261,110 @@ export class HubClient {
     const a = await this.call("POST", path, change.toJson());
     if (!a.ok) return null;
     return taskOf(parseJson(a.text));
+  }
+
+  /** Start a lightcode for `request`; its answer says the pid or why there is none. */
+  async dispatch(request: DispatchRequest): Promise<DispatchAnswer> {
+    const a = await this.call("POST", "/api/dispatch", request.toJson());
+    if (!a.ok) {
+      const answer = new DispatchAnswer();
+      answer.why = a.status === 0 ? a.text : "status " + String(a.status);
+      return answer;
+    }
+    return DispatchAnswer.of(parseJson(a.text));
+  }
+
+  /** The lightcodes the hub started, live and exited; empty when none answers. */
+  async children(): Promise<HubChild[]> {
+    const a = await this.call("GET", "/api/children", null);
+    const out: HubChild[] = [];
+    if (!a.ok) return out;
+    const r = recordOf(parseJson(a.text));
+    if (r === null) return out;
+    for (const v of listOf(r["children"])) {
+      const c = HubChild.of(v);
+      if (c !== null) out.push(c);
+    }
+    return out;
+  }
+
+  /** Write keys or a paste to a child's terminal; false when the hub did not take it. */
+  async input(target: string, data: string): Promise<boolean> {
+    const v: unknown = { target, data };
+    const a = await this.call("POST", "/api/input", v);
+    return a.ok;
+  }
+
+  /** Resize a child's terminal; false when the hub did not take it. */
+  async resize(target: string, cols: number, rows: number): Promise<boolean> {
+    const v: unknown = { target, cols, rows };
+    const a = await this.call("POST", "/api/resize", v);
+    return a.ok;
+  }
+
+  /**
+   * Read a child's terminal output as it comes, until it exits or `close()` is called. Its open
+   * sizes the child to `cols` x `rows`, so it draws its whole screen; `onChunk` gets each piece,
+   * `onDone` is called once when the stream ends.
+   */
+  attach(target: string, cols: number, rows: number, onChunk: (text: string) => void, onDone: () => void): AttachHandle {
+    const handle = new AttachHandle(onChunk, onDone);
+    void this.openAttach(handle, target, cols, rows);
+    return handle;
+  }
+
+  private async openAttach(handle: AttachHandle, target: string, cols: number, rows: number): Promise<void> {
+    if (handle.wasClosed()) return;
+    if (!(await this.probe())) {
+      handle.end();
+      return;
+    }
+    const s = this.current;
+    if (s === null || handle.wasClosed()) {
+      handle.end();
+      return;
+    }
+    const path = "/api/attach?target=" + encodeURIComponent(target) + "&cols=" + String(cols) + "&rows=" + String(rows);
+    const decoder = new StringDecoder("utf8");
+    let req: ClientRequest;
+    try {
+      req = httpRequest(
+        { method: "GET", host: "127.0.0.1", port: s.port, path, headers: { authorization: "Bearer " + s.token } },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          if (status !== 200) {
+            res.resume();
+            handle.end();
+            return;
+          }
+          res.on("data", (c: Buffer) => {
+            const depth = trail.enter("hub", "attach stream");
+            try {
+              handle.push(decoder.write(c));
+            } finally {
+              trail.leave(depth);
+            }
+          });
+          res.on("end", () => {
+            const depth = trail.enter("hub", "attach end");
+            try {
+              handle.push(decoder.end());
+            } finally {
+              trail.leave(depth);
+            }
+            handle.end();
+          });
+          res.on("error", () => handle.end());
+        },
+      );
+    } catch {
+      handle.end();
+      return;
+    }
+    req.on("error", () => handle.end());
+    req.on("socket", (socket) => socket.on("error", () => {}));
+    handle.takeRequest(req);
+    req.end();
   }
 
   /** Ask the hub to stop; false when none answered or it could not. */

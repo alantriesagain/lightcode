@@ -14,6 +14,18 @@
 //   POST /api/tasks/add        TaskChange (no id) -> TaskRecord
 //   POST /api/tasks/update     TaskChange (with id) -> TaskRecord
 //   POST /api/stop             -> { ok }, then the hub ends
+//   POST /api/dispatch         DispatchRequest -> DispatchAnswer: a new lightcode in a pseudo-terminal
+//                              the hub owns (`lightcode --dir <folder> [--agent] [--resume] [--prompt]`);
+//                              it registers itself like any lightcode once it starts
+//   GET  /api/children         -> { children: [HubChild] }, the lightcodes the hub started
+//   GET  /api/attach?target=&cols=&rows=
+//                              a stream of the child's terminal output as it comes (chunked); on
+//                              open the hub sizes the child's terminal to cols x rows, which makes it
+//                              draw its whole screen; the stream ends when the child exits
+//   POST /api/input            { target, data } -> { ok }: keys and pastes for the child, as a
+//                              terminal sends them
+//   POST /api/resize           { target, cols, rows } -> { ok }
+// `target` names a child by its pid as text or by the key of the session it registered.
 // A lightcode's control API (every call carries `Authorization: Bearer <its own token>`):
 //   GET  /control/state        -> LiveLightcode
 //   POST /control/send         SendRequest (target ignored) -> SendAnswer
@@ -204,5 +216,90 @@ export class TaskChange {
     c.hasSessions = r["hasSessions"] === true || Array.isArray(r["sessions"]);
     c.by = str(r["by"]);
     return c;
+  }
+}
+
+/** A session for the hub to start: the folder it works in, and what the new lightcode is given. */
+export class DispatchRequest {
+  folder = "";
+  /** The first message, sent once the app is up ("" for none). */
+  prompt = "";
+  /** The agent to use ("" for the folder's default) and a session to resume ("" for a new one). */
+  agent = "";
+  resume = "";
+  /** The terminal's size until a client attaches (0 for 160 x 48). */
+  cols = 0;
+  rows = 0;
+
+  toJson(): unknown {
+    const v: unknown = { folder: this.folder, prompt: this.prompt, agent: this.agent, resume: this.resume, cols: this.cols, rows: this.rows };
+    return v;
+  }
+
+  static of(value: unknown): DispatchRequest {
+    const r = recordOf(value);
+    const d = new DispatchRequest();
+    if (r === null) return d;
+    d.folder = str(r["folder"]);
+    d.prompt = str(r["prompt"]);
+    d.agent = str(r["agent"]);
+    d.resume = str(r["resume"]);
+    d.cols = num(r["cols"], 0);
+    d.rows = num(r["rows"], 0);
+    return d;
+  }
+}
+
+/** What became of a dispatch: the child's pid, or why there is none. */
+export class DispatchAnswer {
+  ok = false;
+  pid = 0;
+  why = "";
+
+  toJson(): unknown {
+    const v: unknown = { ok: this.ok, pid: this.pid, why: this.why };
+    return v;
+  }
+
+  static of(value: unknown): DispatchAnswer {
+    const r = recordOf(value);
+    const a = new DispatchAnswer();
+    if (r === null) {
+      a.why = "no answer";
+      return a;
+    }
+    a.ok = r["ok"] === true;
+    a.pid = num(r["pid"], 0);
+    a.why = str(r["why"]);
+    return a;
+  }
+}
+
+/** A lightcode the hub started: its pid, folder, when it started, and whether and how it exited. */
+export class HubChild {
+  pid = 0;
+  folder = "";
+  startedMs = 0;
+  exited = false;
+  exitCode = -1;
+  /** Clients attached to it now. */
+  attached = 0;
+
+  toJson(): unknown {
+    const v: unknown = { pid: this.pid, folder: this.folder, startedMs: this.startedMs, exited: this.exited, exitCode: this.exitCode, attached: this.attached };
+    return v;
+  }
+
+  static of(value: unknown): HubChild | null {
+    const r = recordOf(value);
+    if (r === null) return null;
+    const c = new HubChild();
+    c.pid = num(r["pid"], 0);
+    c.folder = str(r["folder"]);
+    c.startedMs = num(r["startedMs"], 0);
+    c.exited = r["exited"] === true;
+    c.exitCode = num(r["exitCode"], -1);
+    c.attached = num(r["attached"], 0);
+    return c.pid > 0 ? c : null;
   }
 }

@@ -19,6 +19,7 @@
     "@lightstart/lib": "link:light/packages/lib",
     "@lightstart/light": "link:light/packages/light",
     "@lightstart/plugins": "link:light/packages/plugins",
+    "@lightstart/pty": "link:light/packages/pty",
     "@lightstart/tui": "link:light/packages/tui",
     "@lightstart/tui-markdown": "link:light/packages/tui-markdown",
     "@lightstart/workspace": "link:light/packages/workspace"
@@ -42,7 +43,8 @@
     "binary": "lightcode",
     "ffi": [
       "@lightstart/plugins/native/ffi.json",
-      "@lightstart/lib/native/ffi.json"
+      "@lightstart/lib/native/ffi.json",
+      "@lightstart/pty/native/ffi.json"
     ],
     "prepare": [
       "node --no-warnings scripts/builtin-plugins.mjs",
