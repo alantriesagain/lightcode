@@ -263,6 +263,21 @@ lightcode's renderer turned on. `--prompt <text>` sends `text` as the session's 
 the folder is trusted, after `--resume` loads when one is given; a folder the user does not trust
 drops it with a notice.
 
+## Home
+
+`lightcode --home` is one window over every session the hub runs: the assistant and each project's
+sessions in a rail on the left, the shown session's terminal in the pane beside it, and a message
+row at the bottom. The rail marks each session's state, makes a session waiting for the user stand
+out, marks a session another lightcode owns (it cannot be shown here), and shows the session on
+screen. A click on a row shows it.
+
+Keys go to the shown session as the terminal sent them. Ctrl+Shift+Left and Ctrl+Shift+Right show
+the previous and next session, and Ctrl+] leaves home; the hub and its sessions keep running. Mouse
+reports over the rail select a session, and reports over the pane are moved into the session's grid
+and passed to it when it asked for the mouse. Clipboard writes, notifications and the bell from the
+session reach the user's terminal. The window is titled "lightcode home". Home starts a hub when
+none runs, following the store `$LIGHTCODE_HOME` names.
+
 ## The harness: lightcode's own agent
 
 `lightcode --agent harness` (or `"agent": "harness"` in config.json) talks to lightcode's own coding
