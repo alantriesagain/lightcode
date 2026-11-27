@@ -24,6 +24,8 @@ export class Conversation {
   model = new ChatModel();
   /** The folder it works in. */
   readonly folder: string;
+  /** Every folder the session may write in, `folder` first (its links resolved where they are added; ASSISTANT.md, Folders and access). */
+  folders: string[] = [];
   /** The agent it talks to (Claude Code unless another was chosen). */
   agent: Agent;
   /** The command that runs the agent ("" for its own default), and flags added to it (tests: a fake's fixture, `--no-session-persistence`). */
@@ -55,6 +57,7 @@ export class Conversation {
 
   constructor(folder: string) {
     this.folder = folder;
+    this.folders = [folder];
     // None until a plugin's is chosen (Claude Code's comes with the built-in claude plugin).
     this.agent = new Agent();
   }

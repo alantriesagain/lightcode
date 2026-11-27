@@ -338,6 +338,8 @@ declare namespace lightcode {
     /** Tool permission rules in Claude Code's syntax: the user's, with the trusted project's ask and deny rules added (every list empty for none). */
     permissions: { allow: string[]; ask: string[]; deny: string[] };
     args: string[];
+    /** Every folder the session may write in, `cwd` first (ASSISTANT.md, Folders and access); Claude Code gets each other one as --add-dir. */
+    folders: string[];
   }
 
   /**
@@ -728,7 +730,34 @@ declare namespace lightcode {
        * `lines` in batches, its end `exit`, what it writes to stderr (or why it did not start) `error`.
        * It ends with stop (its input closed, killed after `graceMs`), kill, or when the plugins load again.
        */
-      spawn(command: string[], options?: { cwd?: string }, handlers?: { lines?(lines: string[]): void; exit?(code: number): void; error?(text: string): void }): ProcessHandle;
+      /**
+       * With `scoped`, the program runs locked to the session's folders (`api.scope`): it and every
+       * process it starts may write only inside them and the paths config.json's scope keeps
+       * writable; the rest of the disk reads as usual and the network is open. An agent plugin
+       * starts its agent scoped. Without a lock available (or with "scope": "off") it runs as usual.
+       */
+      spawn(command: string[], options?: { cwd?: string; scoped?: boolean }, handlers?: { lines?(lines: string[]): void; exit?(code: number): void; error?(text: string): void }): ProcessHandle;
+    };
+    /** Whether the session's agent is locked to its folders, and how (ASSISTANT.md, Folders and access). */
+    scope: {
+      /**
+       * `locked` when a scoped process runs under the operating system's lock: `how` is "bwrap"
+       * (Linux) or "sandbox-exec" (macOS); otherwise `why` says why it is not ("scope is off in
+       * config.json", "bwrap is not installed"). `writable` are the paths kept writable besides the
+       * session's folders.
+       */
+      state(): { locked: boolean; how: string; why: string; writable: string[] };
+    };
+    /** The folders the session may write in. */
+    folders: {
+      /** The session's folders, the one it started in first. */
+      list(): string[];
+      /**
+       * Add `path` (absolute, an existing folder, its links resolved) to the session's folders.
+       * The agent gets it once its turn ends (its process restarts with the session resumed) and a
+       * folder.add event records it. Answers false for a path that is not a folder or is one already.
+       */
+      add(path: string): boolean;
     };
     /** An agent the conversation can talk to (chosen with "agent" in config.json or `--agent`). */
     agents: {
