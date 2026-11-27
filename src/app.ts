@@ -1,11 +1,12 @@
 // lightcode's app config: the name, the terminal host, the flags the interface takes and its stores.
 // The host parses the flags strictly before any controller starts, and a controller reads them
 // from `app.args`. The `main` store is the folder's: its session and skill records as JSONL files in
-// `<folder>/.lightcode/` (a widecode .widecode/ renamed to it first), or memory with --ephemeral, so
-// such a run leaves nothing behind.
-import { resolve } from "node:path";
+// `<folder>/.lightcode/` (a widecode .widecode/ renamed to it first), the assistant's own folder with
+// --assistant, or memory with --ephemeral, so such a run leaves nothing behind.
+import { join, resolve } from "node:path";
 import { defineApp } from "@lightstart/app";
 import { projectFolder } from "./services/rename.ts";
+import { Store } from "./services/store.ts";
 
 export default defineApp({
   name: "lightcode",
@@ -25,11 +26,15 @@ export default defineApp({
     "fake-fixture": { description: "The fixture the fake CLI replays" },
     ephemeral: { flag: true, description: "Sessions are not saved (--no-session-persistence)" },
     trust: { flag: true, description: "Trust the folder for this run" },
+    assistant: { flag: true, description: "Open lightcode as the assistant, in its own folder (~/.lightcode/assistant)" },
   },
   stores: {
     main: {
       adapter: (args) => (args.flag("ephemeral") ? "memory" : "jsonl"),
-      at: (args) => projectFolder(resolve(args.string("dir") ?? process.cwd())),
+      at: (args) =>
+        args.flag("assistant")
+          ? join(Store.defaultRoot(), "assistant", ".lightcode")
+          : projectFolder(resolve(args.string("dir") ?? process.cwd())),
     },
   },
 });

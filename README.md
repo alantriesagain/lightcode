@@ -245,6 +245,15 @@ Enter switches. A command's name completes the same way after "/", and `/effort`
 `PROTOCOL.md`; the manual checklist, driven in a pseudo-terminal, is in
 `test/checklist/`.
 
+## The assistant
+
+`lightcode --assistant` opens lightcode as the user's assistant: the interface as usual, in the
+assistant's own folder, one session to ask about every project. The folder is
+`~/.lightcode/assistant/` (or `$LIGHTCODE_HOME/assistant/`), made and trusted on the first run;
+`--assistant` cannot be combined with `--dir`. Its `.lightcode/prompt.md` and
+`.lightcode/config.json` (which carries `"assistant": {"enabled": true}`) are the user's to edit:
+an edited prompt is kept, and the config keeps their keys and the assistant section's other fields.
+
 ## The harness: lightcode's own agent
 
 `lightcode --agent harness` (or `"agent": "harness"` in config.json) talks to lightcode's own coding

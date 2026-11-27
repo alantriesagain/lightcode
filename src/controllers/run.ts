@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { Controller } from "@lightstart/light/controller/class.ts";
 import app from "../app.ts";
 import { Carry, Run } from "../run.ts";
+import { prepareAssistant } from "../services/assistant.ts";
 import { Records } from "../services/records.ts";
 import { Store } from "../services/store.ts";
 
@@ -29,10 +30,21 @@ export class RunController extends Controller {
     return null;
   }
 
-  /** The real app's run: its folder from --dir. */
+  /** The real app's run: its folder from --dir, or the assistant's with --assistant. */
   private real(): Run {
     const run = new Run();
-    run.folder = resolve(app.args.string("dir") ?? process.cwd());
+    const dir = app.args.string("dir") ?? "";
+    if (app.args.flag("assistant")) {
+      // The assistant has one folder of its own: --dir would name another.
+      if (dir.length > 0) {
+        console.error("lightcode: --assistant cannot be used with --dir");
+        process.exit(2);
+      }
+      run.assistant = true;
+      run.folder = prepareAssistant(Store.defaultRoot());
+    } else {
+      run.folder = resolve(dir.length > 0 ? dir : process.cwd());
+    }
     run.recordsRoot = Records.defaultRoot();
     // The hub's state file lives in the user's store; a selftest and --ephemeral register with none.
     if (!app.args.flag("ephemeral") && (app.args.string("selftest") ?? "").length === 0) run.hubRoot = Store.defaultRoot();
