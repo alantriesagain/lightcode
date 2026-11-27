@@ -35,10 +35,10 @@ const main = async (): Promise<void> => {
   const script = join(root, "child.sh");
   writeFileSync(
     script,
-    "printf 'args:%s\\n' \"$*\"\n" +
-      "stty size\n" +
+    "stty size\n" +
       "while IFS= read -r line; do\n" +
       "  if [ \"$line\" = \"quit\" ]; then exit 7; fi\n" +
+      "  if [ \"$line\" = \"args\" ]; then printf 'args:%s\\n' \"$*\"; continue; fi\n" +
       "  stty size\n" +
       "  printf 'got:%s\\n' \"$line\"\n" +
       "done\n",
@@ -148,8 +148,12 @@ const main = async (): Promise<void> => {
   const watch = client.attach(String(started.pid), 100, 40, (text: string) => {
     said += text;
   }, () => {});
-  const argsUntil = Date.now() + 4000;
-  while (Date.now() < argsUntil && !said.includes("args:")) await wait(10);
+  // Output reaches a client from the moment it attaches: ask for the arguments once attached.
+  const askUntil = Date.now() + 4000;
+  while (Date.now() < askUntil && !said.includes("args:")) {
+    await client.input(String(started.pid), "args\n");
+    await wait(100);
+  }
   ok("it is started with --assistant, not --dir", said.includes("args:--assistant") && !said.includes("--dir"));
   await client.input(String(started.pid), "quit\n");
   watch.close();

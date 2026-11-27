@@ -5,7 +5,7 @@
 // folder and an update with a bad state is refused, with no hub Live and Send say so, and with the
 // plugin off, or enabled false, none of the tools is offered.
 import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
@@ -257,7 +257,7 @@ const main = async (): Promise<void> => {
   ok("Outcomes filters by project", !(await call("Outcomes", { project: pA })).text.includes("acp-s2"));
 
   const projects = await call("Projects", {});
-  ok("Projects lists a project's folders and task counts", projects.text.includes(pA + " alpha folders=" + folderA + " tasks=todo=1,doing=1,blocked=0,done=0,dropped=0"));
+  ok("Projects lists a project's folders and task counts", projects.text.includes(pA + " alpha folders=" + realpathSync(folderA) + " tasks=todo=1,doing=1,blocked=0,done=0,dropped=0"));
   ok("Projects lists the other project", projects.text.includes(pB + " beta") && projects.text.includes("done=1"));
 
   const tasks = await call("Tasks", { project: pA });
