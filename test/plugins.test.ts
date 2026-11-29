@@ -200,7 +200,7 @@ const main = async (): Promise<void> => {
   const bare = await openLightcode({ folder: repo, start: false });
   const defaults = bare.defaults();
   closeLightcode(bare);
-  eq("every built-in plugin answers its defaults", defaults.map((d) => d.id + (d.value === true ? "" : "*")).join(" "), "access acp* agents alerts* ask* assistant* box changes chat claude* claude-rules clipboard code dirty-repo-guard emacs files folders git git-checkpoint harness inline-bash languages menus models* note peers* permission-gate* pi* protected-paths* queue sessions* skills status* todo tools tools-switch vi");
+  eq("every built-in plugin answers its defaults", defaults.map((d) => d.id + (d.value === true ? "" : "*")).join(" "), "access acp* agents alerts* ask* assistant* box changes chat claude* claude-rules clipboard code dirty-repo-guard emacs files folders git git-checkpoint harness home-sessions inline-bash languages menus models* note peers* permission-gate* pi* protected-paths* queue sessions* skills status* todo tools tools-switch vi");
   rmSync(repo, { recursive: true, force: true });
   done();
 };

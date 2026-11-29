@@ -172,6 +172,8 @@ export class HubChildren {
     }
     env.push("TERM=xterm-256color");
     env.push("COLORTERM=truecolor");
+    // A child runs inside home: its plugins may offer the sessions menu (plugins/home-sessions).
+    env.push("LIGHTCODE_IN_HOME=1");
     const dir = mkdtempSync(join(tmpdir(), "lightcode-child-"));
     const pidFile = join(dir, "pid");
     env.push("LIGHTCODE_PTY_PID=" + pidFile);

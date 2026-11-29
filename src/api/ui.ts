@@ -180,6 +180,29 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       h.screen.addMenuEntry(owner, new MenuEntry(str(a[1]), str(a[2]), str(a[3]), num(a[4])));
       return answer(null);
     }
+    case "ui.menus": {
+      // Replace plugin `owner`'s rows under menu `menu`: rows of { label, action, order }; "-" is a separator.
+      const owner = str(a[0]);
+      const menu = str(a[1]);
+      const entries: MenuEntry[] = [];
+      const rows = list(a[2]);
+      for (let i = 0; i < rows.length; i++) {
+        const v = rows[i];
+        if (v === null || typeof v !== "object" || Array.isArray(v)) continue;
+        const r = v as { label?: unknown; action?: unknown; order?: unknown };
+        const label = str(r.label);
+        if (label.length === 0) continue;
+        entries.push(new MenuEntry(menu, label, str(r.action), typeof r.order === "number" ? r.order : i));
+      }
+      h.screen.setMenuEntries(owner, menu, entries);
+      return answer(null);
+    }
+    case "ui.write": {
+      // Raw text to the user's terminal, through the write the clipboard and notifications use.
+      const write = rt.host.screen.clipboard.onWrite;
+      if (write !== null) write(str(a[0]));
+      return answer(null);
+    }
     case "ui.refresh": {
       const id = str(a[1]);
       for (const p of rt.views.panels) if (p.id === id && p.owner === str(a[0])) p.refresh();
@@ -350,6 +373,8 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
           call("ui.segment", id, String(s.name), fn((ctx) => s.draw(ctx)), typeof s.press === "function" ? fn(() => { s.press(); }) : -1);
         },
         menu: (m) => call("ui.menu", id, String(m.menu), String(m.label ?? ""), String(m.action ?? ""), Number(m.order ?? 50)),
+        menus: (menu, rows) => call("ui.menus", id, String(menu), rows ?? []),
+        write: (text) => call("ui.write", String(text)),
         notice: (text, detail) => call("ui.notice", String(text), String(detail ?? "")),
         moveColumn: (column, index) => call("ui.moveColumn", id, String(column), Number(index)),
         bell: () => call("ui.bell"),

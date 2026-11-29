@@ -1,6 +1,7 @@
-// The home screen without a real terminal: the rail's rows and the pane's styled runs from a known
-// VtScreen, and the input filter's decisions on keys, mouse reports over the rail and the pane, a
-// report split across two chunks, and a clipboard write reaching the pane's writer.
+// The home screen without a real terminal: the shown session's pane filling the window, the model's
+// message centered when nothing is shown, a private OSC switching sessions, and the input filter's
+// decisions on keys, mouse reports over the pane, a report split across two chunks, and a clipboard
+// write reaching the pane's writer.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,12 +67,12 @@ const main = async (): Promise<void> => {
   const root = mkdtempSync(join(tmpdir(), "lightcode-home-screen-"));
   const store = join(root, "store");
   const output = new FakeOutput();
-  const pane = new VtPane(71, 19, output);
+  const pane = new VtPane(100, 20, output);
   const options = new HomeOptions();
   options.storeRoot = store;
   options.sink = pane;
-  options.cols = 71;
-  options.rows = 19;
+  options.cols = 100;
+  options.rows = 20;
   const model = new HomeModel(options);
   const assistant = group("assistant", "Assistant", true, [row("a", "Alpha session", "waiting", true, true)]);
   const project = group("p1", "Project One", false, [row("b", "Idle session", "idle", true, false), row("c", "Away session", "working", false, false)]);
@@ -83,21 +84,33 @@ const main = async (): Promise<void> => {
   const screen = new HomeScreen(model, pane, 100, 20);
   const view = new Headless(screen, 100, 20);
 
-  const painted = view.paint();
-  ok("the rail names the assistant's group", painted.rowText(0, 0, 28).includes("Assistant"));
-  ok("the waiting row stands out with its mark", painted.rowText(1, 0, 28).startsWith("! Alpha session"));
-  ok("a project has its heading", painted.rowText(2, 0, 28).includes("Project One"));
-  ok("a session row holds its title", painted.rowText(3, 0, 28).includes("Idle session"));
-  ok("a session that runs elsewhere is marked", painted.rowText(4, 0, 28).includes("↗"));
-  eqn("the shown row has the selected background", painted.bg[1 * 100], 4);
-
-  eqn("the pane's first run is red", painted.fg[0 * 100 + 29], 1);
-  eqn("the next run is green", painted.fg[0 * 100 + 33], 2);
-  ok("the pane draws its text", painted.rowText(0, 29, 100).startsWith("red green 中"));
-  eq("the wide character keeps its glyph", painted.rowText(0, 39, 40), "中");
-  eqn("its second cell is a continuation", painted.glyph[0 * 100 + 40], 0xffffffff);
-  ok("the cursor cell is inverse", (painted.attrs[2 * 100 + 31] & ATTR_INVERSE) !== 0);
+  let painted = view.paint();
+  ok("the pane is the whole window", painted.rowText(0, 0, 100).startsWith("red green 中"));
+  ok("there is no rail", !painted.rowText(0, 0, 100).includes("Assistant"));
+  eqn("the pane's first run is red", painted.fg[0 * 100 + 0], 1);
+  eqn("the next run is green", painted.fg[0 * 100 + 4], 2);
+  eq("the wide character keeps its glyph", painted.rowText(0, 10, 11), "中");
+  eqn("its second cell is a continuation", painted.glyph[0 * 100 + 11], 0xffffffff);
+  ok("the cursor cell is inverse", (painted.attrs[2 * 100 + 2] & ATTR_INVERSE) !== 0);
   view.unmount();
+
+  const empty = new Headless(screen, 100, 20);
+  model.shown.value = "";
+  model.message.value = "Waiting for a session";
+  painted = empty.paint();
+  ok("the model's message is centered when nothing is shown", painted.rowText(9, 0, 100).includes("Waiting for a session"));
+  eq("nothing else is drawn", painted.rowText(9, 0, 100).trim(), "Waiting for a session");
+  ok("there is no message row at the bottom", !painted.rowText(19, 0, 100).includes("Waiting for a session"));
+  empty.unmount();
+
+  model.shown.value = "a";
+  const shown = new Headless(screen, 100, 20);
+  shown.paint();
+  output.text = "";
+  pane.feed("\x1b]7737;show;b\x07");
+  eq("the shown session's private OSC switches sessions", model.shown.value, "b");
+  eq("the private OSC never reaches the terminal", output.text, "");
+  shown.unmount();
 
   const actions = new FakeActions();
   let quits = 0;
@@ -124,14 +137,10 @@ const main = async (): Promise<void> => {
   eqn("a paste does not quit on its bytes", pasteQuits, 0);
   ok("the paste reaches the session whole", pasteActions.inputs.join("") === "\x1b[200~a\x1db\x1b[201~");
 
-  const rail = input.filter(bytes("\x1b[<0;6;3M"));
-  ok("a report over the rail is kept for the decoder", rail !== null && Buffer.from(rail).toString("latin1") === "\x1b[<0;6;3M");
-  eqn("and not sent to the session", actions.inputs.length, 1);
-
   pane.feed("\x1b[?1000h\x1b[?1006h");
   const got = input.filter(bytes("\x1b[<0;31;4M"));
   ok("a report over the pane is held back from the decoder", got === null);
-  eq("it is translated into the pane's grid and forwarded", actions.inputs[actions.inputs.length - 1], "\x1b[<0;2;4M");
+  eq("it is translated into the pane's grid and forwarded", actions.inputs[actions.inputs.length - 1], "\x1b[<0;31;4M");
 
   const split = new HomeInput(actions, pane, () => {});
   const whole = "\x1b[<0;31;4M";
@@ -139,13 +148,13 @@ const main = async (): Promise<void> => {
   ok("half a report is held", split.filter(bytes(whole.slice(0, 8))) === null);
   split.filter(bytes(whole.slice(8)));
   eqn("the completed report is forwarded once", actions.inputs.length, before + 1);
-  eq("with the pane's coordinates", actions.inputs[actions.inputs.length - 1], "\x1b[<0;2;4M");
+  eq("with the pane's coordinates", actions.inputs[actions.inputs.length - 1], "\x1b[<0;31;4M");
 
-  const quiet = new VtPane(71, 19, output);
+  const quiet = new VtPane(100, 20, output);
   const off = new HomeInput(actions, quiet, () => {});
   const dropped = off.filter(bytes("\x1b[<0;31;4M"));
   ok("a pane report with mouse reporting off is dropped", dropped === null);
-  eq("and sends nothing", actions.inputs[actions.inputs.length - 1], "\x1b[<0;2;4M");
+  eq("and sends nothing", actions.inputs[actions.inputs.length - 1], "\x1b[<0;31;4M");
 
   const clip = new VtPane(20, 5, output);
   output.text = "";

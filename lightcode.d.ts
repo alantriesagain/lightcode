@@ -170,6 +170,13 @@ declare namespace lightcode {
     order?: number;
   }
 
+  /** A row of a menu a plugin replaces (`ui.menus`): the menu comes from the call, a label of "-" is a separator. */
+  interface MenuRow {
+    label: string;
+    action?: string;
+    order?: number;
+  }
+
   /** Drawn things a plugin refreshes when its data changed. */
   interface Drawn {
     refresh(): void;
@@ -711,6 +718,10 @@ declare namespace lightcode {
       segment(segment: Segment): void;
       /** A row of the menu bar, running its action as the key bound to it would (label "-" is a separator). */
       menu(entry: MenuContribution): void;
+      /** Replace this plugin's rows under `menu` with `rows` ([] removes them); the bar draws again. */
+      menus(menu: string, rows: MenuRow[]): void;
+      /** Write `text` to the user's terminal as it is, through the write the clipboard and notifications use. */
+      write(text: string): void;
       /** A notice in the chat, as /help answers: `text` shown, `detail` when it is opened. */
       notice(text: string, detail?: string): void;
       /** Move column `id` to `index` among the columns, kept for the next run; false for an unknown id or a position it is already at. */

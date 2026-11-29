@@ -53,7 +53,7 @@ export class HomeRow {
   assistant = false;
 }
 
-/** The rows under one rail heading: the assistant, or a project. */
+/** The rows under one heading: the assistant, or a project. */
 export class HomeGroup {
   /** "assistant", or the project's id, or the folder when no project knows it. */
   key = "";

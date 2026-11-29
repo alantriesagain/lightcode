@@ -151,6 +151,20 @@ export class ScreenController extends Controller {
     this.menus.value = this.menus.peek() + 1;
   }
 
+  /** Replace plugin `owner`'s menu bar rows under `menu` with `entries` (none removes them). */
+  setMenuEntries(owner: string, menu: string, entries: MenuEntry[]): void {
+    for (let i = this.menuEntries.length - 1; i >= 0; i--) {
+      const e = this.menuEntries[i];
+      if (e.owner === owner && e.menu === menu) this.menuEntries.splice(i, 1);
+    }
+    for (const e of entries) {
+      e.owner = owner;
+      this.menuEntries.push(e);
+    }
+    this.menuEntries.sort((a, b) => a.order - b.order);
+    this.menus.value = this.menus.peek() + 1;
+  }
+
   /** Drop everything plugin `owner` put on the screen: columns, tabs, band parts, menu entries, segments. */
   removeOwner(owner: string): void {
     for (let i = this.columns.length - 1; i >= 0; i--) if (this.columns[i].owner === owner) this.columns.splice(i, 1);

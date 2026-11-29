@@ -278,18 +278,21 @@ drops it with a notice.
 
 ## Home
 
-`lightcode --home` is one window over every session the hub runs: the assistant and each project's
-sessions in a rail on the left, the shown session's terminal in the pane beside it, and a message
-row at the bottom. The rail marks each session's state, makes a session waiting for the user stand
-out, marks a session another lightcode owns (it cannot be shown here), and shows the session on
-screen. A click on a row shows it.
+`lightcode --home` shows one session the hub runs, filling the window. The hub starts every child
+with `LIGHTCODE_IN_HOME=1`, so the session on screen carries a Sessions menu in its own menu bar:
+one row per live session, grouped by project, with `●` on this session and `!` on one waiting for
+the user, and choosing a row shows that session in home. A project's sessions start with the
+assistant (or `lightcode --dir <folder>`); the menu leaves out a New session row because home has no
+folder picker to start one. When no session can be shown (no hub yet, the assistant starting), the
+model's message sits in the middle of the empty window.
 
 Keys go to the shown session as the terminal sent them. Ctrl+Shift+Left and Ctrl+Shift+Right show
 the previous and next session, and Ctrl+] leaves home; the hub and its sessions keep running. Mouse
-reports over the rail select a session, and reports over the pane are moved into the session's grid
-and passed to it when it asked for the mouse. Clipboard writes, notifications and the bell from the
-session reach the user's terminal. The window is titled "lightcode home". Home starts a hub when
-none runs, following the store `$LIGHTCODE_HOME` names.
+reports are moved into the session's grid and passed to it when it asked for the mouse. Clipboard
+writes, notifications and the bell from the session reach the user's terminal; the private
+`ESC ] 7737 ; show ; <key> BEL` sequence a Sessions row writes is read by home and never reaches it.
+The window is titled "lightcode home". Home starts a hub when none runs, following the store
+`$LIGHTCODE_HOME` names.
 
 ## The harness: lightcode's own agent
 

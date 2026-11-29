@@ -1,7 +1,7 @@
 // lightcode --home: one window over every session the hub runs (ASSISTANT.md, The home UI). It is
 // its own light interface, not the app: a terminal, a renderer and the home screen, with no project
-// opened and no plugins loaded. Leaving stops the model's timer and detaches; the hub and its
-// sessions go on.
+// opened and no plugins loaded. The shown session fills the window. Leaving stops the model's timer
+// and detaches; the hub and its sessions go on.
 import { Renderer, TRoot, Terminal, frames, mount } from "@lightstart/light/native/tui";
 import { HomeModel, HomeOptions } from "../home/model.ts";
 import { HomeScreen, HomeInput, VtPane } from "../home/screen.ts";
@@ -9,7 +9,7 @@ import { Store } from "../services/store.ts";
 
 export const matches = (argv: readonly string[]): boolean => argv.includes("--home");
 
-const paneSize = (cols: number, rows: number): number[] => [Math.max(1, cols - 29), Math.max(1, rows - 1)];
+const paneSize = (cols: number, rows: number): number[] => [Math.max(1, cols), Math.max(1, rows)];
 
 const firstShowable = (model: HomeModel): string => {
   for (const g of model.groups.peek()) for (const r of g.rows) if (r.started) return r.key;

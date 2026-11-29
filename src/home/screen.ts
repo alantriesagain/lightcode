@@ -1,18 +1,14 @@
-// The home screen's view: a rail of projects and sessions, the shown session's VtScreen in the pane
-// beside it, and a message row. The pane is a PaneSink fed by the model; the input filter holds the
-// two session keys and Ctrl+], and moves mouse reports from the pane into the session's grid.
+// The home screen's view: the shown session's VtScreen filling the window. The pane is a PaneSink fed
+// by the model; the input filter holds the two session keys and Ctrl+], and moves mouse reports into
+// the session's grid. A private OSC (7737;show;<key>) from the shown session switches what home shows.
 import { ATTR_INVERSE, COLOR_DEFAULT, TemplateResult, View, VtScreen, colorName, html, signal } from "@lightstart/light/native/tui";
 import { Utf8Decoder } from "@lightstart/light/native/tui/input.ts";
 import { trail } from "@lightstart/lib/log.ts";
-import { HomeGroup, HomeModel, HomeRow } from "./model.ts";
+import { HomeModel } from "./model.ts";
 import type { PaneSink } from "./model.ts";
 
-/** The rail's cells, and the one-cell border after it. */
-export const RAIL_WIDTH = 28;
-export const BORDER_WIDTH = 1;
-export const PANE_X = RAIL_WIDTH + BORDER_WIDTH;
-
 const SYNC_TIMEOUT_MS = 100;
+const HOME_OSC = 7737;
 
 /** Where the pane's own terminal writes what the session meant for the user's terminal. */
 export interface PaneOutput {
@@ -31,6 +27,8 @@ export class VtPane implements PaneSink {
   rows: number;
   /** Bumped when the pane should draw again. */
   readonly revision = signal(0);
+  /** An OSC number the VtScreen does not handle, from the shown session (home's own 7737). */
+  onPrivate: ((code: number, data: string) => void) | null = null;
   private readonly output: PaneOutput;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -51,6 +49,10 @@ export class VtPane implements PaneSink {
     };
     vt.onBell = (): void => {
       this.output.write("\x07");
+    };
+    vt.onPrivate = (code: number, data: string): void => {
+      const cb = this.onPrivate;
+      if (cb !== null) cb(code, data);
     };
     return vt;
   }
@@ -157,27 +159,7 @@ class PaneView extends View {
   }
 }
 
-const fit = (text: string, width: number): string => (text.length <= width ? text : width <= 0 ? "" : text.slice(0, width));
-
-const markOf = (row: HomeRow): string => {
-  if (row.waiting) return "!";
-  if (row.state === "working") return "●";
-  if (row.state === "failed") return "✘";
-  if (row.state === "limited") return "◷";
-  if (row.state === "stopped") return "■";
-  return "·";
-};
-
-const markColor = (row: HomeRow): string => {
-  if (row.waiting) return "yellow";
-  if (row.state === "working") return "cyan";
-  if (row.state === "failed") return "red";
-  if (row.state === "limited") return "magenta";
-  if (row.state === "stopped") return "gray";
-  return "gray";
-};
-
-/** The home's root: the rail, the border, the pane, and the message row. */
+/** The home's root: the shown session's pane filling the window, or the model's message centered. */
 export class HomeScreen extends View {
   readonly model: HomeModel;
   readonly pane: VtPane;
@@ -192,56 +174,43 @@ export class HomeScreen extends View {
     this.cols.value = cols;
     this.rows.value = rows;
     this.paneView = new PaneView(pane);
+    pane.onPrivate = (code: number, data: string): void => {
+      this.privateOsc(code, data);
+    };
   }
 
-  /** The terminal changed size: the rail stays, the pane and the session follow. */
+  /** The terminal changed size: the pane and the session take the whole window. */
   resized(cols: number, rows: number): void {
     this.cols.value = cols;
     this.rows.value = rows;
-    const paneCols = Math.max(1, cols - PANE_X);
-    const paneRows = Math.max(1, rows - 1);
-    void this.model.resize(paneCols, paneRows);
+    void this.model.resize(Math.max(1, cols), Math.max(1, rows));
   }
 
-  private railRow(row: HomeRow, shown: string): TemplateResult {
-    const selected = row.key === shown;
-    const away = row.started ? "" : " ↗";
-    const limit = RAIL_WIDTH - 2 - (away.length > 0 ? 2 : 0);
-    const title = fit(row.title.length > 0 ? row.title : row.key, limit);
-    return html`<p wrap="none" bg=${selected ? "blue" : "default"} fg=${selected ? "white" : "default"} bold=${selected} @click=${() => {
-      void this.model.show(row.key);
-    }}><span fg=${markColor(row)} bold=${row.waiting} inverse=${row.waiting}>${markOf(row)}</span> ${title}<span dim=${true}>${away}</span></p>`;
+  /** The shown session's own sequence: `7737;show;<key>` shows that session. */
+  private privateOsc(code: number, data: string): void {
+    if (code !== HOME_OSC) return;
+    const semi = data.indexOf(";");
+    if (semi < 0 || data.slice(0, semi) !== "show") return;
+    const key = data.slice(semi + 1);
+    if (key.length > 0) void this.model.show(key);
   }
 
-  private rail(groups: HomeGroup[], shown: string): TemplateResult {
+  /** The model's message in the middle of the empty window. */
+  private emptyView(): TemplateResult {
+    const text = this.model.message.value.length > 0 ? this.model.message.value : "Starting the assistant…";
+    const width = this.cols.value;
+    const height = this.rows.value;
+    const line = text.length <= width ? text : text.slice(0, width);
+    const left = Math.max(0, Math.floor((width - line.length) / 2));
+    const top = Math.max(0, Math.floor((height - 1) / 2));
     const rows: unknown[] = [];
-    for (const g of groups) {
-      rows.push(html`<div fg="cyan" bold=${true}>${fit(g.name, RAIL_WIDTH)}</div>`);
-      for (const r of g.rows) rows.push(this.railRow(r, shown));
-    }
-    return html`<div width=${RAIL_WIDTH} direction="column">${rows}</div>`;
-  }
-
-  private border(): TemplateResult {
-    const rows: unknown[] = [];
-    const count = Math.max(1, this.rows.value - 1);
-    for (let i = 0; i < count; i++) rows.push(html`<div>│</div>`);
-    return html`<div width=${BORDER_WIDTH} direction="column" fg="gray">${rows}</div>`;
+    for (let y = 0; y < height; y++) rows.push(html`<p wrap="none">${y === top ? " ".repeat(left) + line : ""}</p>`);
+    return html`<div flex=1 direction="column">${rows}</div>`;
   }
 
   override render(): unknown {
-    const groups = this.model.groups.value;
-    const shown = this.model.shown.value;
-    const message = this.model.message.value;
-    const hint = "Ctrl+Shift+←/→ session   Ctrl+] quit";
-    return html`<div direction="column">
-      <div direction="row" flex=1>
-        ${this.rail(groups, shown)}
-        ${this.border()}
-        <div flex=1 direction="column">${this.paneView}</div>
-      </div>
-      <div height=1 fg=${message.length > 0 ? "yellow" : "gray"}>${message.length > 0 ? message : hint}</div>
-    </div>`;
+    if (this.model.shown.value.length === 0) return this.emptyView();
+    return html`<div flex=1 direction="column">${this.paneView}</div>`;
   }
 }
 
@@ -364,7 +333,7 @@ export class HomeInput {
           }
           if (end >= 0) {
             const report = data.subarray(i, end + 1);
-            if (this.railReport(report)) {
+            if (this.paneReport(report)) {
               for (let k = 0; k < report.length; k++) out.push(report[k]);
             }
             i = end + 1;
@@ -383,7 +352,7 @@ export class HomeInput {
     return out.length > 0 ? Buffer.from(out) : null;
   }
 
-  private railReport(report: Uint8Array): boolean {
+  private paneReport(report: Uint8Array): boolean {
     const s = Buffer.from(report).toString("latin1");
     const inner = s.slice(3, s.length - 1);
     const parts = inner.split(";");
@@ -392,11 +361,10 @@ export class HomeInput {
     const x = Number(parts[1]) - 1;
     const y = Number(parts[2]) - 1;
     if (!Number.isFinite(b) || !Number.isFinite(x) || !Number.isFinite(y)) return true;
-    if (x < PANE_X) return true;
-    if (y < 0 || y >= this.pane.vt.rows) return false;
+    if (x < 0 || y < 0 || x >= this.pane.vt.cols || y >= this.pane.vt.rows) return true;
     if (!this.pane.vt.mouseReporting) return false;
     const up = s.charAt(s.length - 1) === "M";
-    void this.actions.input(this.encodeMouse(b, x - PANE_X, y, up));
+    void this.actions.input(this.encodeMouse(b, x, y, up));
     return false;
   }
 
