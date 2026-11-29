@@ -141,6 +141,9 @@ const main = async (): Promise<void> => {
   const got = input.filter(bytes("\x1b[<0;31;4M"));
   ok("a report over the pane is held back from the decoder", got === null);
   eq("it is translated into the pane's grid and forwarded", actions.inputs[actions.inputs.length - 1], "\x1b[<0;31;4M");
+  const release = input.filter(bytes("\x1b[<0;57;12m"));
+  ok("a release is held back from the decoder too", release === null);
+  eq("and reaches the session in its grid as a release", actions.inputs[actions.inputs.length - 1], "\x1b[<0;57;12m");
 
   const split = new HomeInput(actions, pane, () => {});
   const whole = "\x1b[<0;31;4M";

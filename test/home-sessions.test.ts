@@ -7,11 +7,11 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeyEvent } from "@lightstart/light/native/tui";
+import { KeyEvent, TRoot, mount } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
-import { HubClient } from "../src/hub/client.ts";
+import { HubAnswer, HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { LiveLightcode } from "../src/hub/protocol.ts";
 import type { MenuEntry } from "../src/screen/contributions.ts";
@@ -61,6 +61,7 @@ const main = async (): Promise<void> => {
 
   const options = new HubOptions();
   options.recordsRoot = records;
+  // A dispatched child is a sleep: the hub starts it in a pty and lists it like any session.
   const hub = await startHub(store, options);
   if (typeof hub === "string") throw new Error(hub);
   const client = new HubClient(store);
@@ -68,14 +69,23 @@ const main = async (): Promise<void> => {
   ok("a session in Beta registers", await client.register(live(betaProcess.pid, "Beta", "s2", "idle", "Idle two")));
 
   const folder = mkdtempSync(join(root, "app-"));
+  mkdirSync(join(folder, "sub"));
+  const homeRoot = join(root, "home");
+  mkdirSync(join(homeRoot, "project"), { recursive: true });
+  const oldHome = process.env.HOME;
+  process.env.HOME = homeRoot;
   process.env.LIGHTCODE_IN_HOME = "1";
   const w = await openLightcode({ folder, hubRoot: store, recordsRoot: records });
+  const wroot = new TRoot();
+  w.shell.resize(160);
+  mount(w.shell, wroot);
   ok("the Sessions menu appears in the bar", await waitForMenu(w));
   const entries = sessionsMenu(w);
   const labels = entries.map((e: MenuEntry) => e.label);
   ok("a waiting session has its mark under its project", labels.includes(" ! Alpha · Waiting one"));
   ok("another project's session follows a separator", labels.includes("   Beta · Idle two") && labels.includes("-"));
   ok("each row runs an action", entries.filter((e: MenuEntry) => e.label !== "-").every((e: MenuEntry) => w.host.kernel.actions.find(e.action) !== null));
+  ok("after the sessions and a separator, New session here and New session in…", labels.slice(-3).join("|") === "-|New session here|New session in…");
 
   let written = "";
   w.host.screen.clipboard.onWrite = (text: string): void => {
@@ -86,6 +96,60 @@ const main = async (): Promise<void> => {
   ok("the waiting row's action is there", action !== null);
   if (action !== null) action.onRun(new KeyEvent("none", "", false, false, false), 1);
   eq("choosing it writes home's private OSC for that session", written, "\x1b]7737;show;claude-s1\x07");
+
+  // The dispatch reaches the hub over its client: record the request and answer a pid, so no pty starts.
+  const sent: { folder: string; prompt: string }[] = [];
+  const realProbe = HubClient.prototype.probe;
+  const realRequest = HubClient.prototype.request;
+  HubClient.prototype.probe = async (): Promise<boolean> => true;
+  HubClient.prototype.request = async (method: string, path: string, body: unknown | null): Promise<HubAnswer> => {
+    if (path === "/api/dispatch") {
+      const b = (body ?? {}) as { folder?: unknown; prompt?: unknown };
+      sent.push({ folder: String(b.folder ?? ""), prompt: String(b.prompt ?? "") });
+      return new HubAnswer(200, JSON.stringify({ ok: true, pid: 900 + sent.length, why: "" }));
+    }
+    return realRequest.call(new HubClient(store), method, path, body);
+  };
+
+  written = "";
+  const newHere = w.host.kernel.actions.find("home-sessions.new-here");
+  ok("New session here is an action", newHere !== null);
+  if (newHere !== null) newHere.onRun(new KeyEvent("none", "", false, false, false), 1);
+  await wait(50);
+  eq("it dispatches in this session's folder", sent.length > 0 ? sent[0].folder : "", folder);
+  eq("with no first message", sent.length > 0 ? sent[0].prompt : "?", "");
+  eq("and shows the new session through home's OSC", written, "\x1b]7737;show;901\x07");
+
+  const newIn = w.host.kernel.actions.find("home-sessions.new-in");
+  ok("New session in… is an action", newIn !== null);
+  if (newIn !== null) newIn.onRun(new KeyEvent("none", "", false, false, false), 1);
+  const composer = w.host.roles.chat.composer;
+  eq("it puts /dispatch in the composer, focused", composer !== null ? composer.input.value() : "none", "/dispatch ");
+
+  written = "";
+  ok("/dispatch takes a relative folder from this session's", w.host.kernel.commands.run("/dispatch sub first message"));
+  await wait(50);
+  eq("and dispatches there with the message", sent.length > 1 ? sent[1].folder + "|" + sent[1].prompt : "", join(folder, "sub") + "|first message");
+  eq("showing the new session", written, "\x1b]7737;show;902\x07");
+
+  written = "";
+  ok("/dispatch expands ~", w.host.kernel.commands.run("/dispatch ~/project"));
+  await wait(50);
+  eq("and dispatches in the home folder it names", sent.length > 2 ? sent[2].folder : "", join(homeRoot, "project"));
+  eq("showing it too", written, "\x1b]7737;show;903\x07");
+
+  HubClient.prototype.probe = realProbe;
+  HubClient.prototype.request = realRequest;
+
+  w.host.screen.message.value = "";
+  ok("/dispatch with no folder is taken", w.host.kernel.commands.run("/dispatch"));
+  ok("and says how to use it", w.host.screen.message.peek().includes("/dispatch <folder>"));
+  ok("/dispatch to a folder that is not there is taken", w.host.kernel.commands.run("/dispatch /nope/not-here"));
+  await wait(100);
+  ok("and its refusal is a notice", w.host.screen.message.peek().includes("no folder"));
+
+  if (oldHome !== undefined) process.env.HOME = oldHome;
+  else delete process.env.HOME;
   closeLightcode(w);
 
   const offFolder = mkdtempSync(join(root, "off-"));
