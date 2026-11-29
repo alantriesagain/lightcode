@@ -104,8 +104,8 @@ const main = async (): Promise<void> => {
   /** The side tabs: the files column's top edge, as the row reads. */
   const tabs = (w: Lightcode, shown: string[]): string => {
     const x = w.shell.xOf("side");
-    // Row 2: the columns start under the menu bar and its margin.
-    return shown[2].slice(x, x + w.shell.widthOf("side")).replace(/[▏▕]/g, " ").trim().replace(/\s+/g, " ");
+    // Row 1: the columns start under the menu bar.
+    return shown[1].slice(x, x + w.shell.widthOf("side")).replace(/[▏▕]/g, " ").trim().replace(/\s+/g, " ");
   };
   const press = (w: Lightcode, name: string, text: string): boolean => w.shell.handleKey(new KeyEvent(name, text, false, false, false));
   const mountApp = (w: Lightcode): void => {

@@ -620,7 +620,7 @@ export class Shell extends View {
     }} @copy=${(e: CustomEvent) => {
       const copy = e.detail;
       if (copy instanceof LineCopy) this.screen.copySelection(copy.text, copy.rows);
-    }}>${this.menuBar}<div height=1></div>
+    }}>${this.menuBar}
       <div flex=1 direction="row">${columns.map((c, i) => {
         const host = c.tabHost;
         const tabs = this.tabs.get(c.id);
