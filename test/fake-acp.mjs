@@ -21,6 +21,8 @@
  *   in its raw output's metadata, as opencode gives them (the file is not written);
  * - `ask`: a call that asks permission first; it completes when allowed, fails when rejected
  *   (`ask quietly`: the call is not announced before the request);
+ * - `asktwice`: two execute calls that ask permission one after the other in the same turn;
+ * - `readoutside`: a read outside the folder that asks permission first;
  * - `plan`: a todo list of three entries, as a `todowrite` call's input (a plan update with
  *   `--legacy`);
  * - `task`: a subagent's call (`subagent_type`, `description`, `prompt` in its input);
@@ -318,6 +320,36 @@ const prompt = (id, sessionId, params) => {
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_ask", status: allowed ? "completed" : "failed", content: [{ type: "content", content: text(allowed ? "removed" : "rejected by the user") }] });
       end("end_turn");
     });
+  } else if (first === "readoutside") {
+    const path = "/etc/passwd";
+    const call = { toolCallId: "call_readoutside", title: "read /etc/passwd", kind: "read", locations: [{ path }], rawInput: { filePath: path } };
+    const options = [
+      { optionId: "once", name: "Allow once", kind: "allow_once" },
+      { optionId: "always", name: "Always allow", kind: "allow_always" },
+      { optionId: "reject", name: "Reject", kind: "reject_once" },
+    ];
+    ask("session/request_permission", { sessionId, toolCall: call, options }, (result) => {
+      const outcome = result.outcome;
+      const allowed = outcome.outcome === "selected" && (outcome.optionId === "once" || outcome.optionId === "always");
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_readoutside", status: allowed ? "completed" : "failed", content: [{ type: "content", content: text(allowed ? "outside" : "rejected by the user") }] });
+      end("end_turn");
+    });
+  } else if (first === "asktwice") {
+    const options = [
+      { optionId: "once", name: "Allow once", kind: "allow_once" },
+      { optionId: "always", name: "Always allow", kind: "allow_always" },
+      { optionId: "reject", name: "Reject", kind: "reject_once" },
+    ];
+    const once = (callId, then) => {
+      const call = { toolCallId: callId, title: "rm a.txt", kind: "execute", rawInput: { command: "rm a.txt" } };
+      ask("session/request_permission", { sessionId, toolCall: call, options }, (result) => {
+        const outcome = result.outcome;
+        const allowed = outcome.outcome === "selected" && (outcome.optionId === "once" || outcome.optionId === "always");
+        update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: callId, status: allowed ? "completed" : "failed", content: [{ type: "content", content: text(allowed ? "removed" : "rejected by the user") }] });
+        then();
+      });
+    };
+    once("call_asktwice1", () => once("call_asktwice2", () => end("end_turn")));
   } else if (first === "plan") {
     const entries = [
       { content: "read the code", priority: "high", status: "completed" },

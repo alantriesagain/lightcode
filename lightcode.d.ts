@@ -1130,6 +1130,8 @@ declare namespace lightcode {
       setMode(mode: string): string;
       /** The session's approval mode: "ask", "auto", "plan" or "full". */
       approval(): string;
+      /** The mode plan was entered from, kept for the next run; "" when none was kept. */
+      approvalBefore(): string;
       /** Set the session's approval mode; "" or why not. */
       setApproval(mode: string): string;
       interrupt(): void;

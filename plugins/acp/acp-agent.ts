@@ -67,6 +67,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   /** The session's folders changed: stop at the turn's end so the next start's lock has them. */
   let restartWanted = false;
   let turnAt = 0;
+  /** Whether this turn has said that plan mode turned a request down. */
+  let planNotice = false;
   let cancelled = false;
   /** The prompts out for the turn that runs (one, and those sent into it), and the first error one answered. */
   let prompts = 0;
@@ -643,6 +645,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     const m = queue.shift()!;
     inTurn = true;
     turnAt = Date.now();
+    planNotice = false;
     cancelled = false;
     open = "";
     emit({ type: "take", text: m.text });
@@ -736,6 +739,11 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     const decision = approve(mode, kind, pathsOf(locations, input), cwd);
     if (decision !== "ask") {
       const allowed = decision === "allow";
+      if (decision === "reject" && !planNotice) {
+        planNotice = true;
+        const what = summaryOf(kind, title, input);
+        notice("plan mode turned down " + (what.length > 0 ? what : title.length > 0 ? title : "the call") + ": Shift+Tab or /mode leaves plan", "info");
+      }
       const want = allowed ? (mode === "full" ? ["allow_always", "allow_once"] : ["allow_once", "allow_always"]) : ["reject_once"];
       const chosen = options.find((o) => o.kind === want[0]) ?? options.find((o) => o.kind === want[1]);
       send({ jsonrpc: "2.0", id: m.id, result: { outcome: chosen !== undefined ? { outcome: "selected", optionId: chosen.optionId } : { outcome: "cancelled" } } });

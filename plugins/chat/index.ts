@@ -21,7 +21,8 @@ lightcode.plugin({
 
     /** The mode plan mode was entered from ("" before it was), and the approval mode it was entered from. */
     let beforePlan = "";
-    let beforePlanApproval = "ask";
+    const keptBefore = api.agent.approvalBefore();
+    let beforePlanApproval = keptBefore.length > 0 ? keptBefore : "ask";
     const modeValues = (): string[] => api.agent.choices().modes.map((m) => m.value);
     const hasPlan = (): boolean => modeValues().includes("plan");
     /** Switch the agent to its plan mode, remembering what it was. */

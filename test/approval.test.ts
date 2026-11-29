@@ -9,8 +9,10 @@ import { approve, pathsOf } from "../plugins/acp/approval.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import type { Lightcode } from "../src/compose.ts";
 import { Store } from "../src/services/store.ts";
+import { NOTICE } from "../src/conversation/model.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
-import { done, eq } from "@lightstart/test/assert.ts";
+import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { until } from "@lightstart/test/headless.ts";
 
 const folder = "/work/project";
 
@@ -19,8 +21,13 @@ const main = async (): Promise<void> => {
   eq("ask: an edit outside asks", approve("ask", "edit", ["/etc/passwd"], folder), "ask");
   eq("full: a shell command is allowed", approve("full", "execute", [], folder), "allow");
   eq("full: a path outside is allowed", approve("full", "edit", ["/etc/passwd"], folder), "allow");
+  eq("plan: a read inside is allowed", approve("plan", "read", [folder + "/a.txt"], folder), "allow");
+  eq("plan: a read outside is allowed", approve("plan", "read", ["/etc/passwd"], folder), "allow");
+  eq("plan: a search is allowed", approve("plan", "search", [folder + "/src"], folder), "allow");
+  eq("plan: a think is allowed", approve("plan", "think", [], folder), "allow");
   eq("plan: an edit inside is rejected", approve("plan", "edit", [folder + "/a.txt"], folder), "reject");
-  eq("plan: no paths is rejected", approve("plan", "read", [], folder), "reject");
+  eq("plan: an edit outside is rejected", approve("plan", "edit", ["/etc/passwd"], folder), "reject");
+  eq("plan: a command is rejected", approve("plan", "execute", [], folder), "reject");
   eq("auto: a read inside is allowed", approve("auto", "read", [folder + "/a.txt"], folder), "allow");
   eq("auto: a search inside is allowed", approve("auto", "search", [folder + "/src"], folder), "allow");
   eq("auto: a think is allowed", approve("auto", "think", [], folder), "allow");
@@ -49,14 +56,24 @@ const main = async (): Promise<void> => {
   const next = await openLightcode({ folder: dir, state: new Store(home).stateFile() });
   eq("the next run starts on the mode kept", next.host.approval.approval.peek(), "auto");
   closeLightcode(next);
+  new Store(home).stateFile().write(JSON.stringify({ approval: "plan", approvalBeforePlan: "auto" }));
+  const restored = await openLightcode({ folder: dir, state: new Store(home).stateFile() });
+  eq("plan kept with the mode before it starts in that mode", restored.host.approval.approval.peek(), "auto");
+  closeLightcode(restored);
+  new Store(home).stateFile().write(JSON.stringify({ approval: "plan" }));
+  const asked = await openLightcode({ folder: dir, state: new Store(home).stateFile() });
+  eq("plan kept alone starts in ask", asked.host.approval.approval.peek(), "ask");
+  closeLightcode(asked);
   rmSync(home, { recursive: true, force: true });
   rmSync(dir, { recursive: true, force: true });
 
   // Shift+Tab cycles through the chat plugin, the fake ACP agent offering a plan mode.
   const fake = join(process.cwd(), "test/fake-acp.mjs");
   const chatFolder = mkdtempSync(join(tmpdir(), "lightcode-approval-chat-"));
+  const chatHome = mkdtempSync(join(tmpdir(), "lightcode-approval-chat-home-"));
   const w = await openLightcode({
     folder: chatFolder,
+    state: new Store(chatHome).stateFile(),
     plugins: { acp: { agents: { fake: { name: "Fake", command: ["node", fake] } } } },
     before: (app: Lightcode) => {
       app.host.session.agentId.value = "fake";
@@ -78,7 +95,46 @@ const main = async (): Promise<void> => {
   eq("/mode sets one", w.host.approval.approval.peek(), "full");
   w.host.roles.chat.submit("/mode yolo");
   eq("/mode refuses another", w.host.screen.message.peek(), "/mode takes ask, auto, plan or full (now full)");
+  w.host.roles.chat.submit("/mode auto");
+  w.host.roles.chat.submit("/plan");
+  eq("/plan enters plan from auto", w.host.approval.approval.peek(), "plan");
+  w.host.roles.chat.submit("/plan");
+  eq("/plan returns to auto", w.host.approval.approval.peek(), "auto");
+  w.host.roles.chat.submit("/plan");
+  eq("plan again, kept for the restart with auto before it", w.host.approval.approval.peek(), "plan");
   closeLightcode(w);
+
+  const again = await openLightcode({
+    folder: chatFolder,
+    state: new Store(chatHome).stateFile(),
+    plugins: { acp: { agents: { fake: { name: "Fake", command: ["node", fake] } } } },
+    before: (app: Lightcode) => {
+      app.host.session.agentId.value = "fake";
+    },
+  });
+  again.host.conversation.prepare();
+  eq("a kept plan starts on the mode before it", again.host.approval.approval.peek(), "auto");
+  again.host.roles.chat.submit("/plan");
+  eq("and /plan enters plan", again.host.approval.approval.peek(), "plan");
+  again.host.roles.chat.submit("/plan");
+  eq("and /plan returns to the kept mode", again.host.approval.approval.peek(), "auto");
+
+  const c = again.host.conversation;
+  const idle = (): boolean => !c.model.running && c.model.pending.length === 0;
+  const turn = async (text: string): Promise<boolean> => {
+    const before = c.model.turns.length;
+    again.host.roles.chat.submit(text);
+    return until(() => c.model.turns.length > before && idle());
+  };
+  again.host.roles.chat.submit("/mode plan");
+  ok("plan lets a read outside the folder through", await turn("readoutside"));
+  const read = c.model.tool("call_readoutside");
+  eq("the read ran", read === null || read.result === null ? "" : read.result.text + " " + String(read.result.isError), "outside false");
+  ok("plan turns down a command", await turn("asktwice"));
+  const notices = c.model.turns[c.model.turns.length - 1].body.children.filter((i) => i.kind === NOTICE).map((i) => i.text);
+  eq("one notice for the turn", notices.join(" | "), "plan mode turned down rm a.txt: Shift+Tab or /mode leaves plan");
+  closeLightcode(again);
+  rmSync(chatHome, { recursive: true, force: true });
   rmSync(chatFolder, { recursive: true, force: true });
   done();
 };

@@ -424,10 +424,12 @@ session and prompt. An entry with the id of a default replaces it.
 The session's approval mode (`api.agent.approval()`, `api.agent.setApproval(mode)`, `/mode`, and
 Shift+Tab in the chat) decides what asks for permission. `ask` puts every permission request to
 the request panel. `auto` lets a read, edit, search or think whose paths are all inside the
-session's folder through, and asks about everything else. `plan` rejects permission requests and
-switches the agent to its plan mode when it has one. `full` allows every request at once. The mode
-covers ACP agents, lightcode's Task subagents and Claude Code, whose own modes it maps to (`ask`
-`default`, `auto` `acceptEdits`, `plan` `plan`, `full` `bypassPermissions`).
+session's folder through, and asks about everything else. `plan` lets a read, search or think
+through and rejects every other kind, and switches the agent to its plan mode when it has one;
+plan is not kept for the next run, which starts on the mode plan was entered from. `full` allows
+every request at once. The mode covers ACP agents, lightcode's Task subagents and Claude Code,
+whose own modes it maps to (`ask` `default`, `auto` `acceptEdits`, `plan` `plan`, `full`
+`bypassPermissions`).
 
 A session is listed from the agent's `session/list` while it runs and offers it, else from the
 entry's `sessions` command, which prints them as JSON. ACP does not say which tools an agent has:

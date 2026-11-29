@@ -154,6 +154,11 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
     case "agent.approval":
       // What asks for permission: "ask", "auto", "plan" or "full".
       return answer(h.approval.approval.value);
+    case "agent.approvalBefore": {
+      // The mode plan was entered from, kept in state.json; "" when none was kept.
+      const before = h.kernel.settings.state("approvalBeforePlan");
+      return answer(typeof before === "string" && before !== "plan" ? before : "");
+    }
     case "agent.setApproval":
       return answer(h.approval.set(str(a[0])));
     case "agent.sideQuestion":
@@ -275,6 +280,7 @@ export const NAMESPACE_AGENT = new PreludePart("agent", `        info: () => cal
         mode: () => call("agent.mode"),
         setMode: (mode) => call("agent.setMode", String(mode)),
         approval: () => call("agent.approval"),
+        approvalBefore: () => call("agent.approvalBefore"),
         setApproval: (mode) => call("agent.setApproval", String(mode)),
         interrupt: () => call("agent.interrupt"),
         send: (text, options) => call("agent.send", String(text), options ?? null),

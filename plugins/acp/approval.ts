@@ -7,6 +7,9 @@ export type Decision = "allow" | "reject" | "ask";
 /** The kinds a call may have and still go through in "auto". */
 const AUTO_KINDS = ["read", "edit", "search", "think"];
 
+/** The kinds a call may have and still go through in "plan". */
+const PLAN_KINDS = ["read", "search", "think"];
+
 /** A path with its "." and ".." segments resolved, absolute paths kept absolute. */
 const normalize = (path: string): string => {
   const absolute = path.startsWith("/");
@@ -31,11 +34,12 @@ const inside = (path: string, folder: string): boolean => {
 
 /**
  * What mode `mode` does with a call of `kind` naming `paths` in `folder`: "allow", "reject" or
- * "ask". Any mode other than "auto" and "full" asks, as "plan" rejects.
+ * "ask". Any mode other than "auto", "plan" and "full" asks; "plan" lets a read, search or think
+ * through and rejects other kinds.
  */
 export const approve = (mode: string, kind: string, paths: string[], folder: string): Decision => {
   if (mode === "full") return "allow";
-  if (mode === "plan") return "reject";
+  if (mode === "plan") return PLAN_KINDS.includes(kind) ? "allow" : "reject";
   if (mode !== "auto") return "ask";
   if (!AUTO_KINDS.includes(kind)) return "ask";
   for (const path of paths) if (!inside(path, folder)) return "ask";

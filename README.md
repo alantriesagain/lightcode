@@ -65,7 +65,8 @@ back to edit), Alt+Enter adds a line, Alt+←/→ (or Alt+b, Alt+f) move by a wo
 forward, Ctrl+K, Ctrl+U and Ctrl+W kill (Ctrl+Y yanks the last kill back), Ctrl+/ undoes, Esc
 interrupts,
 Shift+Tab toggles plan mode, `@` completes a path (Tab takes it; `@image.png` attaches the image),
-`/resume`, `/new`, `/compact [instructions]`, `/model <name>`, `/effort <level>`, `/plan`,
+`/resume`, `/new`, `/compact [instructions]`, `/model <name>`, `/effort <level>`, `/plan`
+(plan is not kept for the next run: a restart starts on the mode it was entered from),
 `/btw <question>` (a side question, answered in the chat and kept out of the conversation),
 `/queue [text]` (a draft saved for later, in the tools column's Queue tab: the text after it, else
 the composer's),

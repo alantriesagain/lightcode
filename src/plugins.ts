@@ -62,7 +62,12 @@ export class Plugins {
     const kept = k.settings.state("keymap");
     if (typeof kept === "string" && kept.length > 0) this.host.keys.keymap.value = kept;
     const mode = k.settings.state("approval");
-    if (typeof mode === "string") this.host.approval.set(mode);
+    if (typeof mode === "string") {
+      if (mode === "plan") {
+        const before = k.settings.state("approvalBeforePlan");
+        this.host.approval.set(typeof before === "string" && before !== "plan" ? before : "ask");
+      } else this.host.approval.set(mode);
+    }
     this.prepare();
     for (const p of extra) k.use(p);
     k.start();
