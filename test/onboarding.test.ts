@@ -59,7 +59,7 @@ const main = async (): Promise<void> => {
   eq("a mode too", w.host.conversation.setMode("plan").length === 0 ? "the core alone allows it" : "refused", "the core alone allows it");
 
   const text = welcomeText(w.host.kernel);
-  ok("the welcome names the columns' keys, the composer's, the commands, the trust", text.startsWith("Welcome to lightcode.") && text.includes("F1") && text.includes("/help") && text.includes("/trust") && text.includes("clears the message, and quits when it is empty"));
+  ok("the welcome names the columns' keys, the composer's, the commands, the trust", text.startsWith("Welcome to lightcode.") && text.includes("F1") && text.includes("/help") && text.includes("/trust") && text.includes("clears the message; with it empty, the first press asks again and the second within 2 s quits"));
   welcome(w.host.kernel);
   ok("in the chat", chatOf(w).includes("Welcome to lightcode."));
   w.host.kernel.commands.run("/welcome");

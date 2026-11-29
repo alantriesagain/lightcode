@@ -141,7 +141,29 @@ const main = async (): Promise<void> => {
   eq("the clear undoes", input.value(), "a message half written");
   setValue(input, "");
   key(w, "char", "c", true);
-  eq("Ctrl+C with the message empty quits", String(quits), "1");
+  eq("Ctrl+C with the message empty asks again", w.host.screen.message.peek() + " " + String(quits), "Ctrl+C again to quit 0");
+  key(w, "f1", "", false);
+  key(w, "char", "c", true);
+  eq("another key before the second press starts over", w.host.screen.message.peek() + " " + String(quits), "Ctrl+C again to quit 0");
+  key(w, "char", "c", true);
+  eq("a second press within 2 s quits", String(quits), "1");
+
+  key(w, "f1", "", false);
+  w.host.conversation.model.running = true;
+  key(w, "char", "c", true);
+  eq("a running turn's first Ctrl+C interrupts, not quits", w.host.screen.message.peek() + " " + String(quits), "interrupted; Ctrl+C again to quit 1");
+  w.host.conversation.model.running = false;
+
+  copied.length = 0;
+  process.env["LIGHTCODE_IN_HOME"] = "1";
+  key(w, "f1", "", false);
+  key(w, "char", "c", true);
+  eq("inside home the first Ctrl+C asks before closing home", w.host.screen.message.peek(), "Ctrl+C again to close home (the sessions keep running)");
+  const quitsBefore = quits;
+  key(w, "char", "c", true);
+  eq("the second writes home's quit and leaves the session running", copied.join("|") + " " + String(quits === quitsBefore), "\x1b]7737;quit\x07 true");
+  delete process.env["LIGHTCODE_IN_HOME"];
+
   setValue(input, "alpha beta gamma");
   input.col = 16;
   key(w, "left", "", true);

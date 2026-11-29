@@ -2,7 +2,8 @@
 // column and the tools column beside the chat, while plugins registered tabs for them:
 // tab-column.ts), and the status band under them. Keys go to the kernel's bindings in the scopes in
 // effect (a tab column's shown tab, the active column, anywhere), and the active column's input has
-// the terminal's focus. The shell's own keys: Ctrl+C (interrupt the agent, then quit), F12 (the
+// the terminal's focus. The shell's own keys: Ctrl+C (clear, interrupt the agent, then quit on a
+// second press), F12 (the
 // screen's text to the log), F1 (chat), F2 (files), F3 (code), F6 (tools), F10 (the menu bar) and
 // Ctrl+←/→ between the columns, PgUp/PgDn (half a page), Esc (interrupt the agent), Tab through a
 // tab column's tabs; /help, written from
@@ -17,7 +18,7 @@ import keymapController from "../controllers/keymap.ts";
 import screenController from "../controllers/screen.ts";
 import sessionController from "../controllers/session.ts";
 import pluginsController from "../controllers/plugins.ts";
-import { quit } from "../host/actions.ts";
+import { inHome, quit } from "../host/actions.ts";
 import type { Conversation } from "../conversation/conversation.ts";
 import { BandPart, Column } from "../screen/contributions.ts";
 import { columnOrderOf } from "../screen/screen.ts";
@@ -219,6 +220,8 @@ export class Shell extends View {
   handleKey(e: KeyEvent): boolean {
     trail.reset();
     const d = trail.enter("key", keyName(e));
+    // Any key but Ctrl+C cancels its pending "again to quit".
+    if (!(e.ctrl && e.key === "char" && e.text === "c")) this.lastCtrlC = 0;
     if (this.menuBar.key(e)) {
       trail.leave(d);
       return true;
@@ -453,16 +456,26 @@ export class Shell extends View {
       const c = this.screen.column(this.screen.active.peek());
       return c !== null && c.input !== null && !c.input.isEmpty();
     };
-    app.add("app.quit", ["ctrl+char:c"], "", (_key: KeyEvent) => {
+    app.add("app.quit", ["ctrl+char:c"], "", (key: KeyEvent) => {
       if (composing()) return false;
-      const now = Date.now();
-      if (this.conversation.running && now - this.lastCtrlC > 2000) {
-        this.lastCtrlC = now;
-        this.conversation.interrupt();
-        this.screen.tell("interrupted; Ctrl+C again to quit");
+      const ctrlC = key.ctrl && key.key === "char" && key.text === "c";
+      // The menu's Quit (and any other key bound here) quits at once.
+      if (!ctrlC) {
+        quit();
         return true;
       }
-      quit();
+      const now = Date.now();
+      if (now - this.lastCtrlC <= 2000) {
+        quit();
+        return true;
+      }
+      this.lastCtrlC = now;
+      if (this.conversation.running) {
+        this.conversation.interrupt();
+        this.screen.tell(inHome() ? "interrupted; Ctrl+C again to close home (the sessions keep running)" : "interrupted; Ctrl+C again to quit");
+      } else {
+        this.screen.tell(inHome() ? "Ctrl+C again to close home (the sessions keep running)" : "Ctrl+C again to quit");
+      }
       return true;
     });
     app.add("app.dump", ["f12"], "", (_key: KeyEvent) => {
@@ -562,7 +575,7 @@ export class Shell extends View {
     const k = this.kernel;
     const commands = k.commands.all().map((c) => c.name + (c.usage.length > 0 ? " " + c.usage : "") + " (" + c.help + ")");
     const label = (id: string): string => k.keys.label(id);
-    const columns = label("app.focus.chat") + " chat, " + label("app.focus.side") + " files, " + label("app.focus.code") + " code, " + label("app.focus.tools") + " tools, or " + joinLabels([label("app.column.previous"), label("app.column.next")]) + " between columns, " + joinLabels([label("app.page.up"), label("app.page.down")]) + " (half a page), the wheel or a scrollbar scroll, " + label("app.quit") + " clears the message, and quits when it is empty (twice while " + this.conversation.agent.name() + " works)";
+    const columns = label("app.focus.chat") + " chat, " + label("app.focus.side") + " files, " + label("app.focus.code") + " code, " + label("app.focus.tools") + " tools, or " + joinLabels([label("app.column.previous"), label("app.column.next")]) + " between columns, " + joinLabels([label("app.page.up"), label("app.page.down")]) + " (half a page), the wheel or a scrollbar scroll, " + label("app.quit") + " clears the message; with it empty, the first press asks again and the second within 2 s quits (while " + this.conversation.agent.name() + " works, the first interrupts)";
     // Each scope's hints, the composer's apart.
     const scopes: string[] = [];
     for (const a of k.actions.all()) if (a.scope !== "input" && !scopes.includes(a.scope)) scopes.push(a.scope);

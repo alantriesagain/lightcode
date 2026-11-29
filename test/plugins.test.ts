@@ -188,13 +188,15 @@ const main = async (): Promise<void> => {
   const kept = w.host.screen.active.peek() + " " + w.host.screen.shownIn("side");
   w.host.screen.focus("code");
   ok("after /reload the code column is back, its keys too, the focus and tab where they were", kept === "side git" && w.host.screen.columns.map((c) => c.id).join(",") === "chat,tools,side,code" && w.host.roles.code.path() === "a.ts" && lines.some((l) => l.includes(" a.ts M")) && press(w, "char", "w") && w.code.pane.wrap.peek());
-  // A tab's own keys are plain ones: Ctrl+C there still quits.
+  // A tab's own keys are plain ones: Ctrl+C there still asks first, then quits.
   let quits = 0;
   w.host.onQuit = () => quits++;
   w.host.screen.showPanel("files");
   w.shell.handleKey(new KeyEvent("char", "c", true, false, false));
   const switchInfo = w.host.screen.findPanel("files")?.info() ?? [];
-  ok("Ctrl+C in the Files tab quits, the switch untouched", quits === 1 && switchInfo.length === 3 && !switchInfo[2].bold);
+  ok("Ctrl+C in the Files tab asks before quitting", quits === 0 && w.host.screen.message.peek() === "Ctrl+C again to quit");
+  w.shell.handleKey(new KeyEvent("char", "c", true, false, false));
+  ok("a second press quits, the switch untouched", quits === 1 && switchInfo.length === 3 && !switchInfo[2].bold);
   end(w);
 
   const bare = await openLightcode({ folder: repo, start: false });

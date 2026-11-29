@@ -6,13 +6,24 @@ import { resolve } from "node:path";
 import { expandHome } from "@lightstart/lib/paths.ts";
 import hostController from "../controllers/host.ts";
 
+/** The private sequence a session in `--home` writes to close home (src/home/screen.ts reads it). */
+const HOME_QUIT = "\x1b]7737;quit\x07";
+
 let pendingOpen = "";
 let pendingOpenAt = 0;
 let opening = false;
 
-/** Kill the conversation, then quit (the app's onQuit, set once mounted). */
+/** Whether this lightcode is the session home shows (the hub sets it on every child). */
+export const inHome = (): boolean => process.env["LIGHTCODE_IN_HOME"] === "1";
+
+/** Kill the conversation, then quit (the app's onQuit, set once mounted). Inside home, close home and leave the session running. */
 export function quit(): void {
   const host = hostController.current;
+  if (inHome()) {
+    const write = host.screen.clipboard.onWrite;
+    if (write !== null) write(HOME_QUIT);
+    return;
+  }
   host.conversation.kill();
   const fn = host.onQuit;
   if (fn !== null) fn();

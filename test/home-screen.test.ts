@@ -110,6 +110,13 @@ const main = async (): Promise<void> => {
   pane.feed("\x1b]7737;show;b\x07");
   eq("the shown session's private OSC switches sessions", model.shown.value, "b");
   eq("the private OSC never reaches the terminal", output.text, "");
+  let closes = 0;
+  screen.onQuit = () => {
+    closes++;
+  };
+  pane.feed("\x1b]7737;quit\x07");
+  eqn("the shown session's private OSC closes home", closes, 1);
+  eq("and still never reaches the terminal", output.text, "");
   shown.unmount();
 
   const actions = new FakeActions();

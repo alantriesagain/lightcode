@@ -102,7 +102,7 @@ export const welcomeText = (kernel: Kernel): string => {
   return (
     "Welcome to lightcode. The chat with " + agent + " is on the left; the tools column shows its calls, the files column this folder and its sessions, the code column the file it edits with the changes. " +
     label("app.focus.chat") + " " + label("app.focus.tools") + " " + label("app.focus.side") + " " + label("app.focus.code") + " go to a column, " + label("app.column.previous") + "/" + label("app.column.next") + " move between them. " +
-    "Type a message and Enter sends it; Shift+Enter adds a line; @ completes a file's path, and an image's path attaches it. " + label("app.interrupt") + " interrupts a turn; " + label("app.quit") + " clears the message, and quits when it is empty. " +
+    "Type a message and Enter sends it; Shift+Enter adds a line; @ completes a file's path, and an image's path attaches it. " + label("app.interrupt") + " interrupts a turn; " + label("app.quit") + " clears the message; with it empty, the first press asks again and the second within 2 s quits. " +
     "/help lists every key and command, /model and /effort choose, /plan toggles plan mode, /keymap changes the keys. " +
     "A folder is used once you trust it (/trust), and its .lightcode/ is its harness, plugins and a prompt of its own: /harness shows it, /harness init starts one. /welcome shows this again."
   );

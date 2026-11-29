@@ -38,6 +38,7 @@ export const main = async (_argv: readonly string[]): Promise<number> => {
       resolve();
     };
   });
+  screen.onQuit = quit;
   mount(screen, root);
   const input = new HomeInput(model, pane, quit);
   renderer.inputFilter = (chunk: Uint8Array): Uint8Array | null => input.filter(chunk);

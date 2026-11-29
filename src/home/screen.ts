@@ -1,6 +1,7 @@
 // The home screen's view: the shown session's VtScreen filling the window. The pane is a PaneSink fed
 // by the model; the input filter holds the two session keys and Ctrl+], and moves mouse reports into
-// the session's grid. A private OSC (7737;show;<key>) from the shown session switches what home shows.
+// the session's grid. A private OSC from the shown session switches what home shows (7737;show;<key>)
+// or closes it (7737;quit).
 import { ATTR_INVERSE, COLOR_DEFAULT, TemplateResult, View, VtScreen, colorName, html, signal } from "@lightstart/light/native/tui";
 import { Utf8Decoder } from "@lightstart/light/native/tui/input.ts";
 import { trail } from "@lightstart/lib/log.ts";
@@ -165,6 +166,8 @@ export class HomeScreen extends View {
   readonly pane: VtPane;
   readonly cols = signal(80);
   readonly rows = signal(24);
+  /** Called when the shown session asks home to close (7737;quit). */
+  onQuit: (() => void) | null = null;
   private readonly paneView: PaneView;
 
   constructor(model: HomeModel, pane: VtPane, cols: number, rows: number) {
@@ -186,9 +189,14 @@ export class HomeScreen extends View {
     void this.model.resize(Math.max(1, cols), Math.max(1, rows));
   }
 
-  /** The shown session's own sequence: `7737;show;<key>` shows that session. */
+  /** The shown session's own sequences: `7737;show;<key>` shows that session, `7737;quit` closes home. */
   private privateOsc(code: number, data: string): void {
     if (code !== HOME_OSC) return;
+    if (data === "quit") {
+      const fn = this.onQuit;
+      if (fn !== null) fn();
+      return;
+    }
     const semi = data.indexOf(";");
     if (semi < 0 || data.slice(0, semi) !== "show") return;
     const key = data.slice(semi + 1);
