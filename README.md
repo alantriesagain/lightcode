@@ -12,7 +12,7 @@ lightcode is a Claude Code frontend for wide terminals (chat, tools, files and c
 one folder, a native core and JavaScript plugins in an embedded QuickJS). Claude is reached through the user's installed Claude Code
 CLI as a sidecar over `stream-json`, or any agent speaking ACP.
 
-The compiler is the scriptc release pinned in `package.json` (0.4.12), installed at the workspace
+The compiler is the scriptc release pinned in `package.json` (0.4.17), installed at the workspace
 root and run under node by `tools/scriptc-node` (npm's native `scriptc` binary segfaults on the app's
 entry, vercel-labs/scriptc#3595); `light` compiles with it, and `SCRIPTC` names another:
 

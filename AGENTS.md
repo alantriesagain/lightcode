@@ -10,7 +10,7 @@ root and consumed as `@lightstart/light`), and light's packages for native apps 
 light's `packages/README.md`) are members too. What lightcode needs from the framework (a widget, a
 host capability, a fix in the renderer) goes into light, and what any native app could use goes into
 light's packages; the rest is here. The compiler is the scriptc release pinned in `package.json`
-(0.4.12), installed at the root; `SCRIPTC` names another.
+(0.4.17), installed at the root; `SCRIPTC` names another.
 
 | Path | What it is |
 |---|---|
@@ -172,7 +172,7 @@ part").
 ## The compiler (scriptc static mode)
 
 `light` compiles with `$SCRIPTC` when it is set, else the scriptc release pinned in
-`package.json` (0.4.12), installed at the workspace root. The root's `scriptc` is
+`package.json` (0.4.17), installed at the workspace root. The root's `scriptc` is
 `tools/scriptc-node`: the release's `@scriptc/compiler` run under node, since npm's native
 `scriptc` binary segfaults on lightcode's entry (vercel-labs/scriptc#3595); switch back to
 the npm `scriptc` package once a release fixes that. To move to another release before then,

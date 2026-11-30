@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scriptc's command line, run under node: upstream's packages/cli/src/main.ts at v0.4.12 over the
+// scriptc's command line, run under node: upstream's packages/cli/src/main.ts at v0.4.17 over the
 // published @scriptc/compiler, unchanged but for where the version and the WASI runner come from.
 // npm's scriptc package runs a natively compiled copy of this compiler, which segfaults on
 // src/main.ts; this one compiles it. Replace this folder with the npm `scriptc`
