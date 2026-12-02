@@ -171,12 +171,8 @@ export const profileText = (folders: string[], writable: string[], hidden: strin
     if (path.length === 0) continue;
     lines.push("  (subpath " + JSON.stringify(realPath(path)) + ")");
   }
-  lines.push('  (literal "/dev/null")');
-  lines.push('  (literal "/dev/tty")');
-  lines.push('  (literal "/dev/fd")');
-  lines.push('  (literal "/dev/stdout")');
-  lines.push('  (literal "/dev/stderr")');
-  lines.push('  (regex #"^/dev/(pty|ttys)[^/]*$")');
+  // The lock covers file writes, not devices: a device node (a serial port, /dev/null) stays writable.
+  lines.push('  (subpath "/dev")');
   // Claude Code rewrites ~/.claude.json through a temp file beside it, renamed over it.
   lines.push("  (regex #\"^" + regexEscape(realPath(homedir())) + "/\\.claude\\.json\"))");
   return lines.join("\n") + "\n";
@@ -224,7 +220,10 @@ export class Scope {
     const writable = this.writable();
     const hidden = hiddenPaths();
     if (how === "sandbox-exec") return [SANDBOX_EXEC, "-p", profileText(folders, writable, hidden)].concat(argv);
-    const args = [bwrapPath(), "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
+    // The lock covers file writes, not devices: the host's /dev is bound as it is, so USB, serial,
+    // KVM and the GPU keep working under the user's own permissions. The default writable paths are
+    // not under /dev and /dev/shm is not bound apart, so this mount composes with the ones after it.
+    const args = [bwrapPath(), "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc"];
     const kept: string[] = [];
     for (const path of folders.concat(writable)) if (path.length > 0) kept.push(realPath(path));
     for (const arg of homeArgs(kept)) args.push(arg);

@@ -225,7 +225,10 @@ user-wide prompt, appended to the agent's before a trusted folder's. The first r
 earlier `~/.ctui` over, and a config.json from before plugins has its keys moved under `"plugins"`
 once. An agent's writes are kept inside the session's folders. On Linux it runs under bubblewrap
 (`/usr/bin/bwrap`): the root read-only, the session's folders and a fixed set writable (the agents'
-own state and caches, `/tmp`, git's own config), the real home readable and the network open. On macOS
+own state and caches, `/tmp`, git's own config), the real home readable and the network open. Devices
+pass through (USB, serial, KVM, GPU) under the user's own permissions. Bubblewrap always sets
+no-new-privileges, so sudo and setuid tools (pmbootstrap, losetup) do not work under the lock: run them
+in a terminal or set `"scope": "off"`. On macOS
 it is `sandbox-exec` with a profile that denies writes outside the same paths. config.json's
 `"scope": "off"` turns the lock off; `{"mode": "on", "writable": ["~/builds"], "answers": "user",
 "rules": []}` adds writable paths (a leading `~` is the home folder) and keeps who answers an access

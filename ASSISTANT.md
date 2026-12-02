@@ -96,7 +96,10 @@ the same session at the turn's end.
 `src/services/scope.ts` keeps an agent's writes inside them. On Linux the agent runs under a
 bubblewrap profile: the root read-only, the session's folders and the writable paths bound writable,
 the home folder writable for new files at its top only (Claude Code rewrites `~/.claude.json`
-through a temp file beside it), with every entry already there mounted read-only again. On macOS it
+through a temp file beside it), with every entry already there mounted read-only again. Devices pass
+through under the user's own permissions: the host's `/dev` is bound as it is, so USB, serial, KVM and
+the GPU work. Bubblewrap always sets no-new-privileges, so sudo and setuid tools (pmbootstrap,
+losetup) do not work under the lock; run them in a terminal or set `"scope": "off"`. On macOS it
 is a `sandbox-exec` profile: writes outside the folders and writable paths are denied, and at the
 top of home only Claude Code's own `~/.claude.json` names are allowed, not any new file. Both locks
 hide the store's hub and peers folders (an empty tmpfs over each under bubblewrap, a read denial in

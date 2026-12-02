@@ -58,7 +58,7 @@ const main = async (): Promise<void> => {
   const profile = profileText([profileFolder], [profileWritable]);
   ok("the profile denies writes", profile.includes("(deny file-write*)"));
   ok("the folders and writable paths are writable", profile.includes('(subpath ' + JSON.stringify(realProfileFolder) + ')') && profile.includes('(subpath ' + JSON.stringify(profileWritable) + ')'));
-  ok("the devices a process needs", profile.includes('/dev/null') && profile.includes('/dev/tty') && profile.includes("/dev/(pty|ttys)"));
+  ok("writes under /dev are allowed for devices", profile.includes('(subpath "/dev")'));
   const hiddenProfile = profileText(["/work/project"], ["/tmp"], ["/home/u/.lightcode/hub", "/home/u/.lightcode/peers"]);
   ok("the hub and peers folders are denied reads", hiddenProfile.includes('(deny file-read* (subpath "/home/u/.lightcode/hub"))') && hiddenProfile.includes('(deny file-read* (subpath "/home/u/.lightcode/peers"))'));
 
@@ -75,6 +75,7 @@ const main = async (): Promise<void> => {
     const raw = argv.slice(argv.indexOf("--") + 1).join(" ");
     ok("the command runs under bwrap", argv[0].endsWith("bwrap"));
     ok("the root is read-only and its links real", argv.join(" ").includes("--ro-bind / /") && argv.includes(realInFolder));
+    ok("the host's /dev is bound, not a minimal one", argv.join(" ").includes("--dev-bind /dev /dev") && !argv.includes("--dev"));
     ok("the network stays open", !argv.includes("--unshare-net"));
     ok("the command follows --", raw === "sh -c true");
     ok("the folder is bound to itself", argv.filter((a) => a === realInFolder).length >= 2);
@@ -82,6 +83,11 @@ const main = async (): Promise<void> => {
     ok("it dies with its parent", argv.indexOf("--die-with-parent") > 0 && argv.indexOf("--die-with-parent") < argv.indexOf("--"));
 
     const run = (command: string[]): number | null => spawnSync(command[0], command.slice(1), { encoding: "utf8", timeout: 30000 }).status;
+    // The host's devices are seen inside the lock: USB when this machine has it.
+    const hostUsb = existsSync("/dev/bus/usb");
+    const usbArgv = scope.wrap(["sh", "-c", "if ls /dev/bus/usb >/dev/null 2>&1; then echo yes; else echo no; fi"], [inFolder], inFolder);
+    const usbRun = spawnSync(usbArgv[0], usbArgv.slice(1), { encoding: "utf8", timeout: 30000 });
+    eq("the host's /dev passes through (USB when present)", usbRun.stdout.trim(), hostUsb ? "yes" : "no");
     const insideFile = join(inFolder, "inside.txt");
     const insideRun = run(scope.wrap(["sh", "-c", "printf ok > " + insideFile], [inFolder], inFolder));
     eq("a write inside the folder is allowed", String(insideRun) + " " + (existsSync(insideFile) ? readFileSync(insideFile, "utf8") : "missing"), "0 ok");
