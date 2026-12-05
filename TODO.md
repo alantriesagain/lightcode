@@ -48,13 +48,13 @@ Open issues found along the way, each with what is known.
   `skills` plugin's default carries a `*` (its value is not plain `true`): seen passing and failing
   across two otherwise identical node-only runs with no change to that plugin in between. Not
   investigated; likely a timing read of the folder's `skills/` directory in `defaults()`.
-- Natively on macOS, `harness.test.ts`, `harness-extensions.test.ts`, `reload.test.ts` and
-  `screen.test.ts` fail (the four failures of the full run there): scriptc's runtime watches a
-  folder there with kqueue, which misses a write to a file already inside it, so an edited plugin
-  or open file is never seen (node passes, using FSEvents). The fix is upstream:
-  vercel-labs/scriptc#4304, pull request #4305. Once a release carries it, move lightcode's pinned
-  scriptc (`tools/scriptc-node`, AGENTS.md "The compiler") to that release and run the four tests
-  natively on the Mac.
+- `test/router.test.ts` does not build natively with scriptc 0.5.0: in its smaller import graph
+  (`src/runtime/router.ts`) light's `packages/light/native/tui/view.ts:123` `return new Prop<T>(sig)`
+  is refused with SC2001 ("values of type 'Prop<T>' cannot be compiled yet", instantiating `prop`
+  with `<unknown>`), while 0.4.16 and 0.4.17 build it and it passes; the whole app still compiles.
+  Not reported upstream yet: a standalone program reproducing it was not found (a reduced one is
+  refused by 0.4.16, 0.4.17 and 0.5.0 alike). The next step is a standalone reproduction, then an
+  issue.
 - The generated skill-run model (`src/models/skills.ts`) is kept only because the session
   controller's row signal names its `SkillsRow` type. A skill run is a `skill` event in the records
   now (`src/services/records.ts`), so nothing reads or writes `.lightcode/skills.jsonl` through the
