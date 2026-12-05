@@ -4,7 +4,7 @@
 import { join } from "node:path";
 import { openJsonl } from "@lightstart/light/model/jsonl";
 import type { Store } from "@lightstart/light/model/types.ts";
-import { fileIO } from "@lightstart/app/tui/file.ts";
+import { fileIO } from "@lightstart/app/file-io.ts";
 import { sessions } from "../../src/models/sessions.ts";
 import { skills } from "../../src/models/skills.ts";
 
