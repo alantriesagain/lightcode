@@ -47,7 +47,7 @@ Every line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`:
 | `request.open` | `id`, `kind` (`permission`, `question`, `plan`, ...), `name`, `summary` |
 | `request.answer` | `id`, `kind`, `waitedMs`, `by` (`user`, `assistant`, `agent`), `outcome` (`answered`, `cancelled`) |
 | `files` | `paths`: the files the turn changed, folder-relative |
-| `commit` | `sha`, `subject`, `added`, `removed`, `files` (a commit HEAD gained while the session ran) |
+| `commit` | `sha`, `subject`, `added`, `removed`, `files` (how many files it changed; a commit HEAD gained while the session ran) |
 | `todos` | `items`: the agent's todo list as it last wrote it, `[{text, status}]` |
 | `subagent.start`, `subagent.end` | `id`, `agentType`, `description`, `background`; `status`, `summary` |
 | `limit` | `resetsAt` (epoch seconds), `text` |

@@ -2,11 +2,12 @@
 // conversation applies and hands the session's meta and timeline to a JournalSink, agent-neutral.
 // Events that happen before the agent names its session are held and written once it does; a
 // resumed session's history is read through the same path and produces nothing.
+import { spawnSync } from "node:child_process";
 import { recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import type { Conversation } from "./conversation.ts";
 import type { ChatModel, Item } from "./model.ts";
-import { EDIT } from "./model.ts";
+import { AGENT, EDIT, READ, RUN, SEARCH, TOOL } from "./model.ts";
 import { StatusInfo } from "./status-info.ts";
 import {
   AtEvent,
@@ -28,6 +29,7 @@ import {
 import {
   ACCESS_ANSWER,
   ACCESS_REQUEST,
+  COMMIT,
   FAILED,
   FILES,
   FOLDER_ADD,
@@ -96,6 +98,8 @@ class TurnTotals {
   cacheWrite = 0;
   thinking = 0;
   costUsd = 0;
+  linesAdded = 0;
+  linesRemoved = 0;
 
   take(info: StatusInfo): void {
     this.totalInput = info.totalInput;
@@ -104,6 +108,8 @@ class TurnTotals {
     this.cacheWrite = info.cacheWrite;
     this.thinking = info.thinking;
     this.costUsd = info.costUsd;
+    this.linesAdded = info.linesAdded;
+    this.linesRemoved = info.linesRemoved;
   }
 }
 
@@ -157,6 +163,89 @@ const relativeTo = (folder: string, path: string): string => {
 
 const delta = (now: number, then: number): number => (now > then ? now - then : 0);
 
+/** What git in `folder` says, and whether it succeeded. `-C` is the working directory a native run's spawnSync takes. */
+class GitRun {
+  readonly ok: boolean;
+  readonly text: string;
+
+  constructor(ok: boolean, text: string) {
+    this.ok = ok;
+    this.text = text;
+  }
+}
+
+const gitIn = (folder: string, args: string[]): GitRun => {
+  const run = spawnSync("git", ["-C", folder, ...args]);
+  const out = run.stdout;
+  const text = out === null || out === undefined ? "" : out.toString("utf8");
+  return new GitRun(run.status === 0, text);
+};
+
+/** HEAD's commit in `folder`, "" when it is not a repository or has none. */
+const headOf = (folder: string): string => {
+  const run = gitIn(folder, ["rev-parse", "HEAD"]);
+  return run.ok ? run.text.trim() : "";
+};
+
+/** One commit git log listed, as it was read. */
+class GitCommit {
+  sha = "";
+  subject = "";
+  added = 0;
+  removed = 0;
+  files = 0;
+}
+
+/** The commits between `old` and `new` (the newest 50), as `log --format=%H%x09%s --numstat` wrote them. */
+const commitsBetween = (folder: string, old: string, now: string): GitCommit[] => {
+  const run = gitIn(folder, ["log", "-n", "50", "--format=%H%x09%s", "--numstat", old + ".." + now]);
+  const out: GitCommit[] = [];
+  if (!run.ok) return out;
+  let current: GitCommit | null = null;
+  for (const line of run.text.split("\n")) {
+    if (line.length === 0) continue;
+    const tab = line.indexOf("\t");
+    let header = false;
+    if (tab === 40) {
+      header = true;
+      for (let i = 0; i < 40; i++) {
+        const c = line.charAt(i);
+        if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+          header = false;
+          break;
+        }
+      }
+    }
+    if (header) {
+      current = new GitCommit();
+      current.sha = line.slice(0, tab);
+      current.subject = line.slice(tab + 1);
+      out.push(current);
+      continue;
+    }
+    if (current === null) continue;
+    const parts = line.split("\t");
+    if (parts.length < 3) continue;
+    const add = Number(parts[0]);
+    const del = Number(parts[1]);
+    if (!Number.isNaN(add) && add > 0) current.added += add;
+    if (!Number.isNaN(del) && del > 0) current.removed += del;
+    current.files++;
+  }
+  return out;
+};
+
+/** The category a turn's tool call counts under: the six the journal keeps, anything else other. */
+const toolKey = (category: string): string => {
+  if (category === READ) return "read";
+  if (category === EDIT) return "edit";
+  if (category === RUN) return "run";
+  if (category === SEARCH) return "search";
+  if (category === AGENT) return "agent";
+  return "other";
+};
+
+
 export class Journal {
   readonly sink: JournalSink;
   readonly meta = new SessionRecordMeta();
@@ -172,6 +261,11 @@ export class Journal {
   private senders: Sender[] = [];
   private files: string[] = [];
   private calls: string[] = [];
+  /** Each call's category, from the block that opened it (its adapter's facts); the turn's tools are counted from these. */
+  private callCategories = new Map<string, string>();
+  /** HEAD when the session's first turn started, and whether that was read; commits it gained are written per turn end. */
+  private head = "";
+  private headKnown = false;
   private requests = new Map<string, OpenRequest>();
   private todosText = "";
   private tasksEnded = new Map<string, boolean>();
@@ -242,6 +336,9 @@ export class Journal {
     this.senders = [];
     this.files = [];
     this.calls = [];
+    this.callCategories.clear();
+    this.head = "";
+    this.headKnown = false;
     this.requests.clear();
     this.todosText = "";
     this.tasksEnded.clear();
@@ -419,7 +516,10 @@ export class Journal {
     if (event instanceof BlockEvent) {
       if (event.kind === "tool") {
         const id = event.id.length > 0 ? event.id : event.key;
-        if (id.length > 0 && !this.calls.includes(id)) this.calls.push(id);
+        if (id.length > 0 && !this.calls.includes(id)) {
+          this.calls.push(id);
+          this.callCategories.set(id, event.facts.category !== null ? event.facts.category : "");
+        }
       }
       this.facts(event.facts, model.now);
       return;
@@ -515,8 +615,14 @@ export class Journal {
     this.totals.take(info);
     this.files = [];
     this.calls = [];
+    this.callCategories.clear();
     this.limit = null;
     this.interrupted = false;
+    // The first look at HEAD is the session's baseline: the commits it gains after it are the session's.
+    if (!this.headKnown) {
+      this.head = headOf(this.meta.folder);
+      this.headKnown = true;
+    }
     const digest = new TurnDigest();
     digest.prompt = event.text;
     this.currentTurn = digest;
@@ -557,6 +663,31 @@ export class Journal {
     // The turn's own cost: the agent's word for it, else the status cost's change over the turn
     // (an ACP agent's usage updates); an end event's costUsd is the process's running total.
     const cost = event.turnCostUsd >= 0 ? event.turnCostUsd : delta(info.costUsd, base.costUsd);
+    // The lines the turn's edits changed: the status's change over the turn, or, for an agent that
+    // never reports them (ACP, the harness), the +/- lines of the turn's edit calls' patches.
+    let added = delta(info.linesAdded, base.linesAdded);
+    let removed = delta(info.linesRemoved, base.linesRemoved);
+    if (added === 0 && removed === 0) {
+      const patch = this.patchLines();
+      added = patch[0];
+      removed = patch[1];
+    }
+    let read = 0;
+    let edit = 0;
+    let run = 0;
+    let search = 0;
+    let agent = 0;
+    let other = 0;
+    for (const id of this.calls) {
+      const key = toolKey(this.callCategories.get(id) ?? "");
+      if (key === "read") read++;
+      else if (key === "edit") edit++;
+      else if (key === "run") run++;
+      else if (key === "search") search++;
+      else if (key === "agent") agent++;
+      else other++;
+    }
+    const tools: unknown = { read: read, edit: edit, run: run, search: search, agent: agent, other: other };
     const reason = event.reason;
     const interrupted = this.interrupted || reason === "aborted_streaming" || reason === "aborted_tools" || reason === "cancelled";
     const outcome = this.limit !== null ? "limit" : interrupted ? "interrupted" : event.error ? "error" : "ok";
@@ -585,6 +716,11 @@ export class Journal {
       outcome: outcome,
       reason: why,
       calls: this.calls.length,
+      tools: tools,
+      added: added,
+      removed: removed,
+      context: info.contextUsed,
+      contextSize: info.contextSize,
     });
     this.meta.turns++;
     this.meta.costUsd += cost;
@@ -603,6 +739,7 @@ export class Journal {
     const paths: unknown[] = [];
     for (const path of this.files) paths.push(path);
     this.emit(FILES, pending.at, { paths: paths });
+    this.writeCommits(pending.at);
     const digest = this.currentTurn;
     if (digest !== null) {
       digest.reply = event.text;
@@ -618,6 +755,42 @@ export class Journal {
     this.writeMeta();
     if (digest !== null) this.askTurnSummary(digest);
     this.scheduleIdleSummary();
+  }
+
+  /** The +/- lines of the last turn's edit calls' patches, for an agent that does not report line counts. */
+  private patchLines(): number[] {
+    const model = this.model;
+    if (model === null || model.turns.length === 0) return [0, 0];
+    let added = 0;
+    let removed = 0;
+    const walk = (items: Item[]): void => {
+      for (const item of items) {
+        const result = item.result;
+        if (item.kind === TOOL && item.category === EDIT && result !== null && result.hasPatch) {
+          for (const hunk of result.patch)
+            for (const line of hunk.lines) {
+              if (line.startsWith("+")) added++;
+              else if (line.startsWith("-")) removed++;
+            }
+        }
+        walk(item.children);
+      }
+    };
+    walk(model.turns[model.turns.length - 1].body.children);
+    return [added, removed];
+  }
+
+  /** The commits HEAD gained since the last look (the first is the session's baseline): one event each. */
+  private writeCommits(at: number): void {
+    const folder = this.meta.folder;
+    const head = headOf(folder);
+    if (head.length === 0) return;
+    const from = this.head;
+    this.head = head;
+    if (from.length === 0 || from === head) return;
+    for (const commit of commitsBetween(folder, from, head)) {
+      this.emit(COMMIT, at, { sha: commit.sha, subject: commit.subject, added: commit.added, removed: commit.removed, files: commit.files });
+    }
   }
 
   /** Ask for a turn summary when the setting includes them. */

@@ -5,6 +5,7 @@
 // the session id arrives, and a resumed session whose history writes nothing. The meta's state,
 // totals and last outcome follow each step.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Reply } from "../src/conversation/requests.ts";
@@ -50,6 +51,11 @@ const recordOf = (v: unknown): Record<string, unknown> | null => (typeof v === "
 
 const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "lightcode-journal-"));
+  // A repository with one baseline commit: the session's first turn starts from its HEAD.
+  writeFileSync(join(folder, "base.txt"), "base\n");
+  spawnSync("git", ["init", "-q", "-b", "main", folder], { encoding: "utf8" });
+  spawnSync("git", ["-C", folder, "add", "."], { encoding: "utf8" });
+  spawnSync("git", ["-C", folder, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"], { encoding: "utf8" });
   const projects = join(folder, ".projects");
   const app = await openLightcode({ folder, plugins: { claude: { projects } } });
   const c = app.host.conversation;
@@ -84,6 +90,21 @@ const main = async (): Promise<void> => {
     terminal_reason: reason,
     result: text,
   });
+  const resultWithWindow = (costUsd: number, window: number): unknown => ({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    duration_ms: 10,
+    total_cost_usd: costUsd,
+    terminal_reason: "completed",
+    result: "done",
+    modelUsage: { "claude-test": { contextWindow: window } },
+  });
+  const commit = (name: string, subject: string): void => {
+    writeFileSync(join(folder, name), "line\nline\n");
+    spawnSync("git", ["-C", folder, "add", name], { encoding: "utf8" });
+    spawnSync("git", ["-C", folder, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", subject], { encoding: "utf8" });
+  };
 
   // A turn that ends ok, with its own cost and tokens.
   {
@@ -114,6 +135,79 @@ const main = async (): Promise<void> => {
     feed(resultRecord(false, 50, 0.75, "completed", "success", "done"));
     eq("a second turn's own cost, from the process's running total", String(num(fieldsOf(second + 1)?.costUsd)), "0.25");
     eq("meta sums the turns' own costs", String(num(sink.lastMeta()?.turns)) + " " + String(num(sink.lastMeta()?.costUsd)), "2 0.75");
+  }
+
+  // A turn's calls by category, the lines its edits changed and the context at its end.
+  {
+    c.reset();
+    feed(init("session-tools"));
+    const from = sink.events.length;
+    c.send("do three things", []);
+    feed(userRecord("do three things"));
+    feed({
+      type: "assistant",
+      message: {
+        id: "m-tools",
+        model: "claude-test",
+        content: [
+          { type: "tool_use", id: "r1", name: "Read", input: { file_path: folder + "/base.txt" } },
+          { type: "tool_use", id: "e1", name: "Edit", input: { file_path: folder + "/base.txt", old_string: "old", new_string: "new" } },
+          { type: "tool_use", id: "b1", name: "Bash", input: { command: "ls" } },
+        ],
+      },
+    });
+    feed({
+      type: "user",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "e1", content: "ok" }] },
+      tool_use_result: { structuredPatch: [{ oldStart: 1, newStart: 1, lines: [" context", "-old", "+new", "+new2"] }] },
+    });
+    feed(assistantRecord("m-usage", "ok", 100, 10, 20, 5, 2));
+    feed(resultWithWindow(0.1, 200000));
+    eq("the turn writes its start, end, files and no commit", kindsSince(from), "turn.start,turn.end,files");
+    const end = fieldsOf(from + 1);
+    const tools = recordOf(end?.tools);
+    eq("its calls by category", [num(tools?.read), num(tools?.edit), num(tools?.run), num(tools?.search), num(tools?.agent), num(tools?.other)].join(","), "1,1,1,0,0,0");
+    eq("its calls counted", String(num(end?.calls)), "3");
+    eq("the lines its edit added and removed", [num(end?.added), num(end?.removed)].join(","), "2,1");
+    eq("the context and its size at its end", [num(end?.context), num(end?.contextSize)].join(","), "125,200000");
+  }
+
+  // A commit made during a turn is written once; one that did not move HEAD writes none.
+  {
+    c.reset();
+    feed(init("session-commit"));
+    const from = sink.events.length;
+    c.send("commit it", []);
+    feed(userRecord("commit it"));
+    commit("turn.txt", "turn commit");
+    feed(resultWithWindow(0.1, 200000));
+    eq("a commit HEAD gained is written after the turn", kindsSince(from), "turn.start,turn.end,files,commit");
+    const made = fieldsOf(from + 3);
+    eq("the commit's subject, lines and files", [str(made?.subject), num(made?.added), num(made?.removed), num(made?.files)].join(" / "), "turn commit / 2 / 0 / 1");
+    ok("it names the commit by its sha", str(made?.sha).length === 40);
+    const settled = sink.events.length;
+    c.send("nothing new", []);
+    feed(userRecord("nothing new"));
+    feed(resultWithWindow(0.1, 200000));
+    ok("a turn that did not move HEAD writes no commit", !kindsSince(settled).includes("commit"));
+  }
+
+  // A folder that is no repository writes no commit.
+  {
+    const bare = mkdtempSync(join(tmpdir(), "lightcode-journal-norepo-"));
+    const app2 = await openLightcode({ folder: bare, plugins: { claude: { projects: join(bare, ".projects") } } });
+    const c2 = app2.host.conversation;
+    const sink2 = new FakeSink();
+    new Journal(sink2, c2, "claude", "project-2", [bare]);
+    c2.send("go", []);
+    c2.receive(JSON.stringify({ type: "system", subtype: "init", session_id: "norepo", cwd: bare, model: "claude-test", permissionMode: "default", tools: [], slash_commands: [] }));
+    c2.receive(JSON.stringify(userRecord("go")));
+    c2.receive(JSON.stringify(resultRecord(false, 5, 0, "completed", "success", "done")));
+    const kinds: string[] = [];
+    for (const e of sink2.events) kinds.push(e.kind);
+    eq("a folder that is no repository writes no commit", kinds.join(","), "turn.start,turn.end,files");
+    closeLightcode(app2);
+    rmSync(bare, { recursive: true, force: true });
   }
 
   // A turn that ends in error.

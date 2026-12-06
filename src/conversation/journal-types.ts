@@ -19,7 +19,7 @@
 //   request.answer  id, kind, waitedMs, by ("user" | "assistant" | "agent" for one the agent
 //                   withdrew or answered itself), outcome ("answered" | "cancelled")
 //   files           paths (folder-relative, the files the turn changed)
-//   commit          sha, subject, added, removed, files (one event per commit HEAD gained
+//   commit          sha, subject, added, removed, files (a count) (one event per commit HEAD gained
 //                   while the session ran, read from git once the turn ends)
 //   todos           items ([{text, status}]: the agent's todo list as it last wrote it)
 //   subagent.start  id (the call), agentType, description, background (boolean)
