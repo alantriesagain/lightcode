@@ -13,6 +13,7 @@ import { trail } from "@lightstart/lib/log.ts";
 import { newToken } from "../peers/identity.ts";
 import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
+import { BUILD_ID } from "../build.ts";
 import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
@@ -24,6 +25,8 @@ export class HubOptions {
   recordsRoot = "";
   /** The command a dispatched lightcode is started as (the binary itself, or a test's script). */
   childCommand: string[] = [process.execPath];
+  /** The build this hub reports (the running build unless a test gives another). */
+  build = BUILD_ID;
 }
 
 /** The state file the hub writes and a lightcode reads. */
@@ -72,6 +75,7 @@ export class Hub {
   readonly children: HubChildren;
   readonly token = newToken();
   readonly startedMs = Date.now();
+  readonly build: string;
   port = 0;
   private readonly lightcodes = new Map<number, LiveLightcode>();
   private server: Server | null = null;
@@ -81,10 +85,11 @@ export class Hub {
   /** Hears that the hub stopped (stop was asked, or its state file went away). */
   onStop: (() => void) | null = null;
 
-  constructor(paths: HubPaths, recordsRoot: string, childCommand: string[]) {
+  constructor(paths: HubPaths, recordsRoot: string, childCommand: string[], build = "") {
     this.paths = paths;
+    this.build = build;
     this.tasks = new TaskBook(recordsRoot);
-    this.children = new HubChildren(childCommand, (key: string) => this.pidOfKey(key));
+    this.children = new HubChildren(childCommand, (key: string) => this.pidOfKey(key), build);
     this.children.onLog = (line: string) => this.note(line);
   }
 
@@ -103,7 +108,7 @@ export class Hub {
     this.server = server;
     this.port = port;
     mkdirSync(this.paths.dir, { recursive: true, mode: 0o700 });
-    writeAtomic(this.paths.state, JSON.stringify(new HubState(process.pid, port, this.token, this.startedMs).toJson(), null, 2) + "\n");
+    writeAtomic(this.paths.state, JSON.stringify(new HubState(process.pid, port, this.token, this.startedMs, this.build).toJson(), null, 2) + "\n");
     chmodSync(this.paths.state, 0o600);
     this.stateWritten = true;
     this.children.start();
@@ -143,7 +148,7 @@ export class Hub {
   private stateJson(): unknown {
     const lightcodes: unknown[] = [];
     for (const l of this.live()) lightcodes.push(l.toJson());
-    const v: unknown = { pid: process.pid, startedMs: this.startedMs, lightcodes };
+    const v: unknown = { pid: process.pid, startedMs: this.startedMs, build: this.build, lightcodes };
     return v;
   }
 
@@ -342,7 +347,7 @@ export const startHub = async (storeRoot: string, options: HubOptions): Promise<
   const running = readHubState(paths);
   if (running !== null && (await hubAnswers(running))) return "another hub is running (pid " + String(running.pid) + ", port " + String(running.port) + ")";
   const recordsRoot = options.recordsRoot.length > 0 ? options.recordsRoot : join(storeRoot, "records");
-  const hub = new Hub(paths, recordsRoot, options.childCommand);
+  const hub = new Hub(paths, recordsRoot, options.childCommand, options.build);
   const why = await hub.start();
   return why.length > 0 ? why : hub;
 };

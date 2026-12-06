@@ -11,6 +11,7 @@ import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { DispatchRequest } from "../src/hub/protocol.ts";
+import { BUILD_ID } from "../src/build.ts";
 
 const standIn = (globalThis as unknown as { ptyNodeStandIn?: boolean }).ptyNodeStandIn === true;
 
@@ -67,6 +68,7 @@ const main = async (): Promise<void> => {
   const listed = await client.children();
   eq("children() lists it", String(listed.length), "1");
   ok("in its folder, not exited", listed.length > 0 && listed[0].folder === folder && !listed[0].exited);
+  eq("a child records the hub's build", listed.length > 0 ? listed[0].build : "none", BUILD_ID);
   eqn("with the pid dispatch answered", listed.length > 0 ? listed[0].pid : 0, pid);
 
   let transcript = "";

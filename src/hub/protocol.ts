@@ -60,16 +60,19 @@ export class HubState {
   readonly port: number;
   readonly token: string;
   readonly startedMs: number;
+  /** The build that wrote it (`BUILD_ID`); "" for a hub from a build before this field. */
+  readonly build: string;
 
-  constructor(pid: number, port: number, token: string, startedMs: number) {
+  constructor(pid: number, port: number, token: string, startedMs: number, build = "") {
     this.pid = pid;
     this.port = port;
     this.token = token;
     this.startedMs = startedMs;
+    this.build = build;
   }
 
   toJson(): unknown {
-    const v: unknown = { pid: this.pid, port: this.port, token: this.token, startedMs: this.startedMs };
+    const v: unknown = { pid: this.pid, port: this.port, token: this.token, startedMs: this.startedMs, build: this.build };
     return v;
   }
 
@@ -80,7 +83,7 @@ export class HubState {
     const port = num(r["port"], 0);
     const token = str(r["token"]);
     if (pid <= 0 || port <= 0 || token.length === 0) return null;
-    return new HubState(pid, port, token, num(r["startedMs"], 0));
+    return new HubState(pid, port, token, num(r["startedMs"], 0), str(r["build"]));
   }
 }
 
@@ -297,9 +300,11 @@ export class HubChild {
   exitCode = -1;
   /** Clients attached to it now. */
   attached = 0;
+  /** The hub's build when it started this child ("" from a hub before this field). */
+  build = "";
 
   toJson(): unknown {
-    const v: unknown = { pid: this.pid, folder: this.folder, startedMs: this.startedMs, exited: this.exited, exitCode: this.exitCode, attached: this.attached };
+    const v: unknown = { pid: this.pid, folder: this.folder, startedMs: this.startedMs, exited: this.exited, exitCode: this.exitCode, attached: this.attached, build: this.build };
     return v;
   }
 
@@ -313,6 +318,7 @@ export class HubChild {
     c.exited = r["exited"] === true;
     c.exitCode = num(r["exitCode"], -1);
     c.attached = num(r["attached"], 0);
+    c.build = str(r["build"]);
     return c.pid > 0 ? c : null;
   }
 }

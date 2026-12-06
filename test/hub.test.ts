@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { LiveLightcode, AccessAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
+import { HubState, LiveLightcode, AccessAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
+import { BUILD_ID } from "../src/build.ts";
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -96,6 +97,10 @@ const main = async (): Promise<void> => {
   const statePath = join(store, "hub", "hub.json");
   ok("the state file is there", existsSync(statePath));
   eq("written for this user alone", (statSync(statePath).mode & 0o777).toString(8), "600");
+  const onDisk = HubState.parse(readFileSync(statePath, "utf8"));
+  eq("the state file names this build", onDisk !== null ? onDisk.build : "none", BUILD_ID);
+  const old = HubState.parse(JSON.stringify({ pid: 1, port: 1, token: "t", startedMs: 1 }));
+  eq("a state file from before the build field reads as no build", old !== null ? old.build : "none", "");
 
   const second = await startHub(store, options);
   ok("a second start finds the first and refuses", typeof second === "string" && second.includes("another hub"));
@@ -108,6 +113,7 @@ const main = async (): Promise<void> => {
   const b = await FakeControl.start("token-b", { delivered: false, queued: true, why: "" });
   const client = new HubClient(store);
   ok("the client probes the hub", await client.probe());
+  eq("/api/state reports the build", (await client.state()).build, BUILD_ID);
 
   const la = lightcode(process.pid, a.port, "token-a", "one");
   const lb = lightcode(process.ppid, b.port, "token-b", "two");

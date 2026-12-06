@@ -10,6 +10,7 @@ import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
+import { processAlive } from "../peers/daemon.ts";
 import { AccessAnswer, DispatchAnswer, DispatchRequest, HubChild, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
 
@@ -31,6 +32,8 @@ export class HubAnswer {
 export class HubStatus {
   pid = 0;
   startedMs = 0;
+  /** The build the hub reports ("" from a hub before this field). */
+  build = "";
   lightcodes: LiveLightcode[] = [];
 
   static of(value: unknown): HubStatus {
@@ -39,6 +42,7 @@ export class HubStatus {
     if (r === null) return s;
     s.pid = num(r["pid"], 0);
     s.startedMs = num(r["startedMs"], 0);
+    s.build = str(r["build"]);
     for (const v of listOf(r["lightcodes"])) {
       const l = LiveLightcode.of(v);
       if (l !== null) s.lightcodes.push(l);
@@ -379,5 +383,20 @@ export class HubClient {
   async stop(): Promise<boolean> {
     const a = await this.call("POST", "/api/stop", {});
     return a.ok;
+  }
+
+  /** Stop the hub and wait (bounded) for it to go: its state file removed or its pid gone. */
+  async stopAndWait(ms: number): Promise<boolean> {
+    if (!(await this.stop())) return false;
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      const s = readHubState(this.paths);
+      if (s === null || !processAlive(s.pid)) {
+        this.current = s;
+        return true;
+      }
+      await wait(50);
+    }
+    return false;
   }
 }

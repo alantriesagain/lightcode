@@ -9,8 +9,9 @@ import { basename } from "node:path";
 import { signal } from "@lightstart/light/signals";
 import { trail } from "@lightstart/lib/log.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { HubClient, AttachHandle } from "../hub/client.ts";
+import { HubClient, AttachHandle, HubStatus } from "../hub/client.ts";
 import { DispatchRequest, HubChild, LiveLightcode } from "../hub/protocol.ts";
+import { BUILD_ID } from "../build.ts";
 import { Records } from "../services/records.ts";
 import { LimitsStore } from "../services/limits.ts";
 import { prepareAssistant } from "../services/assistant.ts";
@@ -85,6 +86,9 @@ const ASSISTANT_NAME = "Assistant";
 /** The pseudo-session key home shows as the analytics dashboard. */
 export const ANALYTICS = "analytics";
 
+/** What home says when it restarted a hub from another build. */
+const RESTARTED_MESSAGE = "The hub was from an older lightcode and was restarted; earlier sessions can be resumed from the assistant or /resume.";
+
 /** The project's name, from its id or the folders the records know, else the folder's basename. */
 class ProjectName {
   id = "";
@@ -123,6 +127,8 @@ export class HomeModel {
   private timer: ReturnType<typeof setInterval> | null = null;
   private refreshing = false;
   private startingAssistant = false;
+  /** What to say about a restarted hub, kept while no new hub answers yet. */
+  private restartNote = "";
 
   constructor(options: HomeOptions) {
     this.hub = new HubClient(options.storeRoot);
@@ -182,18 +188,29 @@ export class HomeModel {
     this.refreshing = true;
     try {
       if (!(await this.hub.ensure(this.executable, this.extra))) {
-        this.message.value = "no hub is running";
+        this.message.value = this.restartNote.length > 0 ? this.restartNote : "no hub is running";
         this.groups.value = [];
         return;
       }
       let status = await this.hub.state();
       let children = await this.hub.children();
       if (this.hub.current === null) {
-        this.message.value = "no hub is running";
+        this.message.value = this.restartNote.length > 0 ? this.restartNote : "no hub is running";
         this.groups.value = [];
         return;
       }
-      const assistant = await this.ensureAssistant(status.lightcodes, children);
+      const older = await this.olderHub(status);
+      if (older === "restart") {
+        if (!(await this.hub.ensure(this.executable, this.extra))) {
+          this.groups.value = [];
+          return;
+        }
+        status = await this.hub.state();
+        children = await this.hub.children();
+        this.message.value = this.restartNote;
+      }
+      let assistant = new AssistStart(false);
+      if (older !== "restart" && older !== "busy") assistant = await this.ensureAssistant(status.lightcodes, children);
       if (assistant.dispatched) {
         status = await this.hub.state();
         children = await this.hub.children();
@@ -206,6 +223,34 @@ export class HomeModel {
     } finally {
       this.refreshing = false;
     }
+  }
+
+  /**
+   * The hub's relation to this build: "same"; "busy" when it is another build and a session is
+   * working or waiting (leave it and say why); "restart" when it is another build and idle (stop
+   * and wait, so the caller starts a fresh one, and say so).
+   */
+  private async olderHub(status: HubStatus): Promise<string> {
+    const build = status.build;
+    if (build === BUILD_ID) return "same";
+    for (const l of status.lightcodes) {
+      if (l.state === "working" || l.state === "waiting") {
+        const shown = build.length > 0 ? build : "an unknown build";
+        this.message.value = "The hub runs an older lightcode (" + shown + "). Restart it with lightcode --hub-stop once the sessions finish.";
+        return "busy";
+      }
+    }
+    await this.hub.stopAndWait(3000);
+    this.restartNote = RESTARTED_MESSAGE;
+    this.message.value = RESTARTED_MESSAGE;
+    return "restart";
+  }
+
+  /** The session home opens on: the Analytics dashboard, else the first showable row. */
+  firstToShow(): string {
+    for (const g of this.groups.peek()) if (g.key === ANALYTICS) return ANALYTICS;
+    const list = this.showable();
+    return list.length > 0 ? list[0].key : "";
   }
 
   /** The live assistant, dispatching one when there is none and the last has exited. */

@@ -10,8 +10,9 @@ import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { DispatchRequest, LiveLightcode } from "../src/hub/protocol.ts";
-import { HomeGroup, HomeModel, HomeOptions, HomeRow } from "../src/home/model.ts";
+import { ANALYTICS, HomeGroup, HomeModel, HomeOptions, HomeRow } from "../src/home/model.ts";
 import type { PaneSink } from "../src/home/model.ts";
+import { BUILD_ID } from "../src/build.ts";
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -123,6 +124,7 @@ const module = async (): Promise<void> => {
   ok("it holds the assistant", first !== null && first.rows.length > 0 && first.rows[0].assistant);
   const assistantPid = model.assistantPid;
   ok("the model dispatched the assistant", assistantPid > 0);
+  eq("home opens on the analytics dashboard", model.firstToShow(), ANALYTICS);
 
   let said = "";
   const watch = client.attach(String(assistantPid), 100, 40, (text: string) => {
@@ -221,6 +223,82 @@ const module = async (): Promise<void> => {
   ok("no hub says so", lonelyModel.message.value.includes("no hub"));
   lonelyModel.stop();
   rmSync(lonely, { recursive: true, force: true });
+
+  const oldBuild = "0000000 built 2000-01-01T00:00Z";
+  const startOld = async (): Promise<{ store: string; records: string; root: string; hub: HubClient }> => {
+    const root = mkdtempSync(join(tmpdir(), "lightcode-home-old-"));
+    const store = join(root, "store");
+    const records = join(root, "records");
+    mkdirSync(store);
+    mkdirSync(records);
+    const oldOptions = new HubOptions();
+    oldOptions.recordsRoot = records;
+    oldOptions.childCommand = ["sh", script];
+    oldOptions.build = oldBuild;
+    const started = await startHub(store, oldOptions);
+    if (typeof started === "string") throw new Error(started);
+    return { store, records, root, hub: new HubClient(store) };
+  };
+
+  const idle = await startOld();
+  const idleOptions = new HomeOptions();
+  idleOptions.storeRoot = idle.store;
+  idleOptions.recordsRoot = idle.records;
+  idleOptions.sink = new FakeSink();
+  const idleModel = new HomeModel(idleOptions);
+  await idleModel.start();
+  ok("an idle hub from another build is restarted", idleModel.message.value.includes("restarted"));
+  ok("the restarted hub's sessions can be resumed", idleModel.message.value.includes("/resume"));
+  ok("the old idle hub is gone", !(await idle.hub.probe()));
+  idleModel.stop();
+  rmSync(idle.root, { recursive: true, force: true });
+
+  const busy = await startOld();
+  const working = new LiveLightcode();
+  working.pid = process.pid;
+  working.port = 1;
+  working.token = "working-token";
+  working.folder = busy.root;
+  working.agent = "claude";
+  working.session = "working";
+  working.state = "working";
+  working.title = "Working";
+  ok("a working session registers with the old hub", await busy.hub.register(working));
+  const busyOptions = new HomeOptions();
+  busyOptions.storeRoot = busy.store;
+  busyOptions.recordsRoot = busy.records;
+  busyOptions.sink = new FakeSink();
+  const busyModel = new HomeModel(busyOptions);
+  await busyModel.start();
+  ok("a busy hub from another build is left", busyModel.message.value.includes("older lightcode"));
+  ok("the message names its build", busyModel.message.value.includes(oldBuild));
+  ok("it is not stopped", await busy.hub.probe());
+  busyModel.stop();
+  ok("the busy hub stops after", await busy.hub.stopAndWait(3000));
+  rmSync(busy.root, { recursive: true, force: true });
+
+  const sameRoot = mkdtempSync(join(tmpdir(), "lightcode-home-same-"));
+  const sameStore = join(sameRoot, "store");
+  const sameRecords = join(sameRoot, "records");
+  mkdirSync(sameStore);
+  mkdirSync(sameRecords);
+  const sameOptions = new HubOptions();
+  sameOptions.recordsRoot = sameRecords;
+  sameOptions.childCommand = ["sh", script];
+  const sameHub = await startHub(sameStore, sameOptions);
+  if (typeof sameHub === "string") throw new Error(sameHub);
+  const sameClient = new HubClient(sameStore);
+  eq("the running hub has this build", (await sameClient.state()).build, BUILD_ID);
+  const sameModelOptions = new HomeOptions();
+  sameModelOptions.storeRoot = sameStore;
+  sameModelOptions.recordsRoot = sameRecords;
+  sameModelOptions.sink = new FakeSink();
+  const sameModel = new HomeModel(sameModelOptions);
+  await sameModel.start();
+  ok("a hub of this build is never stopped", await sameClient.probe());
+  sameModel.stop();
+  ok("the same-build hub stops after", await sameClient.stopAndWait(3000));
+  rmSync(sameRoot, { recursive: true, force: true });
 
   done();
 };

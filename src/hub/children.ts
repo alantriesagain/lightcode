@@ -73,6 +73,7 @@ class Child {
   readonly pid: number;
   readonly folder: string;
   readonly startedMs: number;
+  readonly build: string;
   readonly pty: Pty;
   cols: number;
   rows: number;
@@ -83,13 +84,14 @@ class Child {
   tail = "";
   readonly clients: Attached[] = [];
 
-  constructor(pid: number, folder: string, startedMs: number, pty: Pty, cols: number, rows: number) {
+  constructor(pid: number, folder: string, startedMs: number, pty: Pty, cols: number, rows: number, build: string) {
     this.pid = pid;
     this.folder = folder;
     this.startedMs = startedMs;
     this.pty = pty;
     this.cols = cols;
     this.rows = rows;
+    this.build = build;
   }
 
   record(): HubChild {
@@ -100,6 +102,7 @@ class Child {
     c.exited = this.exited;
     c.exitCode = this.exitCode;
     c.attached = this.clients.length;
+    c.build = this.build;
     return c;
   }
 }
@@ -110,14 +113,17 @@ export class HubChildren {
   private readonly command: string[];
   /** The pid a session key registered with the hub names, 0 when there is none. */
   private readonly pidOfKey: (key: string) => number;
+  /** The hub's build that every child it starts records. */
+  private readonly build: string;
   private readonly children = new Map<number, Child>();
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Hears a line for the log. */
   onLog: ((line: string) => void) | null = null;
 
-  constructor(command: string[], pidOfKey: (key: string) => number) {
+  constructor(command: string[], pidOfKey: (key: string) => number, build = "") {
     this.command = command;
     this.pidOfKey = pidOfKey;
+    this.build = build;
   }
 
   private note(line: string): void {
@@ -204,7 +210,7 @@ export class HubChildren {
       answer.why = "the child did not report its pid";
       return answer;
     }
-    const child = new Child(pid, folder, Date.now(), pty, cols, rows);
+    const child = new Child(pid, folder, Date.now(), pty, cols, rows, this.build);
     this.children.set(pid, child);
     this.note("child " + String(pid) + " started in " + folder);
     answer.ok = true;

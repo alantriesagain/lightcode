@@ -11,11 +11,6 @@ export const matches = (argv: readonly string[]): boolean => argv.includes("--ho
 
 const paneSize = (cols: number, rows: number): number[] => [Math.max(1, cols), Math.max(1, rows)];
 
-const firstShowable = (model: HomeModel): string => {
-  for (const g of model.groups.peek()) for (const r of g.rows) if (r.started) return r.key;
-  return "";
-};
-
 export const main = async (_argv: readonly string[]): Promise<number> => {
   const term = new Terminal();
   term.readSize();
@@ -50,7 +45,7 @@ export const main = async (_argv: readonly string[]): Promise<number> => {
   renderer.start();
   term.title("lightcode home");
   await model.start();
-  const first = firstShowable(model);
+  const first = model.firstToShow();
   if (first.length > 0) await model.show(first);
   await done;
   model.stop();
