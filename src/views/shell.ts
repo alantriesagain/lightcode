@@ -18,6 +18,7 @@ import keymapController from "../controllers/keymap.ts";
 import screenController from "../controllers/screen.ts";
 import sessionController from "../controllers/session.ts";
 import pluginsController from "../controllers/plugins.ts";
+import run from "../controllers/run.ts";
 import { inHome, quit } from "../host/actions.ts";
 import type { Conversation } from "../conversation/conversation.ts";
 import { BandPart, Column } from "../screen/contributions.ts";
@@ -602,6 +603,9 @@ export class Shell extends View {
     const dragged = this.columnDrag;
     const columns = this.screen.columns;
     const widths = this.laidOut(cols);
+    // In the assistant, the files and code columns are gone and their strips mean nothing here: a
+    // band part whose own column is missing stays out.
+    const band = this.screen.band.filter((b) => !run.current.assistant || b.under.length === 0 || this.screen.column(b.under) !== null);
     // The band in parts as wide as the columns above them: each strip under the column it names,
     // or across the columns it spans from `under` through `to`.
     const last = columns.length > 0 ? columns[columns.length - 1].id : "";
@@ -617,7 +621,7 @@ export class Shell extends View {
     const groupEnd = (from: number): number => {
       let end = from;
       for (let i = from; i <= end && i < columns.length; i++) {
-        for (const b of this.screen.band) if (under(b) === columns[i].id) end = Math.max(end, reach(b));
+        for (const b of band) if (under(b) === columns[i].id) end = Math.max(end, reach(b));
       }
       return end;
     };
@@ -658,7 +662,7 @@ export class Shell extends View {
       })}</div>
       <div direction="row" bg=${palette.bandBg}>${groups.map((g) => {
         const ids = columns.slice(g.from, g.to + 1).map((c) => c.id);
-        const parts = this.screen.band.filter((b) => ids.includes(under(b)));
+        const parts = band.filter((b) => ids.includes(under(b)));
         let w = 0;
         let flex = false;
         for (let i = g.from; i <= g.to; i++) {

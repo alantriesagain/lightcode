@@ -98,6 +98,9 @@ class Ev {
   tag = "";
   text = "";
   subject = "";
+  summary = "";
+  name = "";
+  category = "";
 }
 
 /** Parse event lines into `Ev`s, skipping a line that does not parse. */
@@ -128,6 +131,9 @@ const eventsOf = (lines: string[]): Ev[] => {
     e.tag = str(r["tag"]);
     e.text = str(r["text"]);
     e.subject = str(r["subject"]);
+    e.summary = str(r["summary"]);
+    e.name = str(r["name"]);
+    e.category = str(r["category"]);
     out.push(e);
   }
   return out;
@@ -243,6 +249,18 @@ export class SessionRow {
   transcript = "";
   /** The last few notes its agent wrote, newest last. */
   notes: string[] = [];
+}
+
+/** A request still waiting for the user, across sessions, as `openRequests` answers it. */
+export class WaitingRequest {
+  /** The session's key, `<agent>-<id>`. */
+  session = "";
+  project = "";
+  projectName = "";
+  kind = "";
+  summary = "";
+  /** How long it has waited (ms). */
+  waitedMs = 0;
 }
 
 /** A project's day as `projects` answers it. */
@@ -749,6 +767,34 @@ export class Analytics {
       return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
     });
     return rows;
+  }
+
+  /** The open requests across every session, longest waiting first. */
+  openRequests(now: number = Date.now()): WaitingRequest[] {
+    const names = this.projectNames();
+    const out: WaitingRequest[] = [];
+    for (const m of this.records.sessions()) {
+      const key = m.agent + "-" + m.id;
+      const events = this.eventsOfMeta(m);
+      const answered = new Set<string>();
+      for (const e of events) if (e.kind === REQUEST_ANSWER && e.id.length > 0) answered.add(e.id);
+      for (const e of events) {
+        if (e.kind !== REQUEST_OPEN || e.id.length === 0 || answered.has(e.id)) continue;
+        const row = new WaitingRequest();
+        row.session = key;
+        row.project = m.project;
+        row.projectName = names.get(m.project) ?? m.project;
+        row.kind = e.category.length > 0 ? e.category : e.name.length > 0 ? e.name : "request";
+        row.summary = e.summary;
+        row.waitedMs = now - e.at;
+        out.push(row);
+      }
+    }
+    out.sort((a: WaitingRequest, b: WaitingRequest): number => {
+      if (a.waitedMs !== b.waitedMs) return b.waitedMs - a.waitedMs;
+      return a.session < b.session ? -1 : a.session > b.session ? 1 : 0;
+    });
+    return out;
   }
 
   /** A project's tasks, grouped later by the view: `filter` is "all", "open" (todo, doing, blocked) or "done". */

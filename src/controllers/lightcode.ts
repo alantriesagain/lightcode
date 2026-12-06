@@ -19,6 +19,7 @@ import { Selftest } from "../selftest.ts";
 import { Store } from "../services/store.ts";
 import { LimitsStore } from "../services/limits.ts";
 import { OverviewWidget } from "../views/overview-widget.ts";
+import { ActiveWidget } from "../views/active-widget.ts";
 import type { Config } from "../services/store.ts";
 import { ControlServer, HubRegistrar } from "../hub/control.ts";
 import { Controller } from "@lightstart/light/controller/class.ts";
@@ -123,6 +124,8 @@ export class LightcodeController extends Controller {
     const limits = store !== null ? store.limitsStore.limits() : new LimitsStore(limitsRoot).limits();
     const overview = new OverviewWidget(run.current.recordsRoot, limits, run.current.hubRoot);
     overview.mount("overview", "Overview", 2, (_cols: number): number => 0);
+    const active = new ActiveWidget(run.current.recordsRoot, limits, run.current.hubRoot);
+    active.mount("active", "Active", 3, (_cols: number): number => 36);
   }
 
   /** This lightcode's control endpoint, and its registration with the hub `run.current` names (none for a test that does not ask). */
