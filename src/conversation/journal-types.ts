@@ -13,7 +13,8 @@
 //                   ok), calls (tool calls the turn made), tools (those calls by category:
 //                   {read, edit, run, search, agent, other}), added, removed (lines the turn's
 //                   edits added and removed), context, contextSize (tokens in the context window
-//                   at the turn's end, and its size; 0 when the agent does not say)
+//                   at the turn's end, and its size; 0 when the agent does not say), model, agent
+//                   (what ran the turn), failedCalls (its tool calls whose result was an error)
 //   request.open    id, kind (the request's category: "permission" | "question" | "plan" | ...),
 //                   name, summary
 //   request.answer  id, kind, waitedMs, by ("user" | "assistant" | "agent" for one the agent
@@ -37,6 +38,18 @@
 //   access.request  id, path, mode, reason
 //   access.answer   id, granted (boolean), by
 //   state           state (the meta's state as it changed; see SessionRecordMeta.state)
+//   process         phase ("start" | "stop"), why (for a stop: "quit" | "crash" | "restart" |
+//                   "reset" | "exit <code>"; for a start: "new" | "resume" | "restart"), pid
+//   compact         context, contextSize (the window's fill when the compaction ran), auto
+//                   (boolean: the agent compacted on its own)
+//   subagent.run    id (the call), agent, model, description, ms, costUsd, tokensIn, tokensOut,
+//                   cacheRead, cacheWrite, outcome ("done" | "failed" | "stopped"): a subagent that
+//                   ran in a process of its own (lightcode's Task), its cost counted here and in
+//                   the session's subagent totals, not in its turns' own
+//
+// The account's rate limits have a timeline of their own, records/limits/<agent>.jsonl, appended
+// whenever the agent reports them: {v, at, fiveHour, fiveHourResets, week, weekResets} (percent
+// used, epoch seconds).
 
 /** The version an event line and a meta carry (`v`). */
 export const JOURNAL_VERSION = 1;
@@ -101,6 +114,9 @@ export class SessionRecordMeta {
   pid = 0;
   /** Where the agent keeps the transcript ("" when it does not say). */
   transcript = "";
+  /** What its subagent runs in processes of their own cost (subagent.run events), beside the turns' own costUsd. */
+  subagentCostUsd = 0;
+  subagentTokens = 0;
   /** The latest session summary (the last `summary` event of scope "session"; "" before one). */
   summary = "";
   // The fields below are the session store's (what a resume and the Sessions tab read back:
@@ -144,6 +160,8 @@ export class SessionRecordMeta {
       pid: this.pid,
       transcript: this.transcript,
       summary: this.summary,
+      subagentCostUsd: this.subagentCostUsd,
+      subagentTokens: this.subagentTokens,
       titleBy: this.titleBy,
       effort: this.effort,
       contextWindow: this.contextWindow,

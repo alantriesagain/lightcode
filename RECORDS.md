@@ -12,6 +12,7 @@ running lightcode; a line being written may be incomplete, so skip a line that d
 | `projects/<project>/project.json` | `{id, name, rootCommit, folders, createdMs}`. A project is a repository (its id `git-<oldest root commit>`, shared by its clones and worktrees) or a folder with no repository (`path-<hash>`). `folders` are the real paths it was seen at. |
 | `projects/<project>/tasks.jsonl` | The project's tasks, one line per revision; the last line of an id is the task now. Written by the hub alone. |
 | `projects/<project>/history.jsonl` | The prompts sent in the project's sessions, for the composer's history. |
+| `limits/<agent>.jsonl` | The account's rate limits over time, a line each time the agent reports them: `{v, at, fiveHour, fiveHourResets, week, weekResets}` (percent used, epoch seconds). |
 | `sessions/<agent>-<id>/meta.json` | The session now (below), rewritten whole as it changes. |
 | `sessions/<agent>-<id>/events.jsonl` | The session's timeline, one event per line, appended. |
 
@@ -31,6 +32,7 @@ character outside `A-Za-z0-9._-` replaced by `_`.
 | `summary` | The latest summary of the session, from a cheap model, written when it goes idle. |
 | `startedMs`, `updatedMs` | Epoch milliseconds. |
 | `turns`, `costUsd`, `tokensIn`, `tokensOut`, `cacheRead`, `cacheWrite`, `thinking` | Running totals over the session's turns. |
+| `subagentCostUsd`, `subagentTokens` | What its subagents in processes of their own (lightcode's Task) cost, beside the turns' own totals. |
 | `outcome`, `reason` | How the last turn ended (`ok`, `error`, `interrupted`, `limit`) and the agent's words for one that did not end ok. |
 | `model`, `effort`, `contextWindow` | What it ran on. |
 | `baseCommit`, `file` | The commit HEAD was on when it started; the file shown last. |
@@ -43,7 +45,7 @@ Every line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`:
 | Kind | Fields |
 |---|---|
 | `turn.start` | `from` (`user`, `assistant`, `queue`, `task`, or another session's key), `text` (the prompt's first 500 characters) |
-| `turn.end` | `ms`, `costUsd`, `tokensIn`, `tokensOut`, `cacheRead`, `cacheWrite`, `thinking` (the turn's own), `outcome`, `reason`, `calls`, `tools` (calls by category: `read`, `edit`, `run`, `search`, `agent`, `other`), `added`, `removed` (lines its edits changed), `context`, `contextSize` (tokens in the context window at its end, and its size) |
+| `turn.end` | `ms`, `costUsd`, `tokensIn`, `tokensOut`, `cacheRead`, `cacheWrite`, `thinking` (the turn's own), `outcome`, `reason`, `calls`, `tools` (calls by category: `read`, `edit`, `run`, `search`, `agent`, `other`), `added`, `removed` (lines its edits changed), `context`, `contextSize` (tokens in the context window at its end, and its size), `model`, `agent` (what ran it), `failedCalls` (its calls whose result was an error) |
 | `request.open` | `id`, `kind` (`permission`, `question`, `plan`, ...), `name`, `summary` |
 | `request.answer` | `id`, `kind`, `waitedMs`, `by` (`user`, `assistant`, `agent`), `outcome` (`answered`, `cancelled`) |
 | `files` | `paths`: the files the turn changed, folder-relative |
@@ -56,6 +58,9 @@ Every line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`:
 | `skill` | `id`, `skill`, `typed`, `state`, `startedMs`, `endedMs`, `calls` (the last line of an id counts) |
 | `message.in` | `from`, `text`: a message the assistant or another session sent this one |
 | `folder.add`, `access.request`, `access.answer` | A folder the session gained; access asked for and given. |
+| `process` | `phase` (`start`, `stop`), `why` (a stop's `quit`, `crash`, `restart`, `reset` or `exit <code>`; a start's `new`, `resume` or `restart`), `pid` |
+| `compact` | `context`, `contextSize` (the window's fill when it ran), `auto` (the agent compacted on its own) |
+| `subagent.run` | `id`, `agent`, `model`, `description`, `ms`, `costUsd`, `tokensIn`, `tokensOut`, `cacheRead`, `cacheWrite`, `outcome`: a subagent in a process of its own (lightcode's Task); its cost is in the meta's `subagentCostUsd`, not in the turns' own |
 
 Notes are what the agent or the user chose to keep (decisions and why, findings, outcomes,
 blockers, things to remember). Summaries are a cheap model's. Together with `turn.start` prompts,
