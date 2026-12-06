@@ -79,6 +79,18 @@ export class AtEvent extends ConversationEvent {
   ms = 0;
 }
 
+/** The agent's process: it runs, or it ended. */
+export class ProcessEvent extends ConversationEvent {
+  state = "";
+}
+
+/** The agent compacted its context window: what it held before, and whether the agent did it on its own. */
+export class CompactEvent extends ConversationEvent {
+  context = 0;
+  contextSize = 0;
+  auto = false;
+}
+
 /** The session the agent talks in, its model, folder, mode, effort and slash commands. */
 export class SessionEvent extends ConversationEvent {
   model = "";
@@ -471,6 +483,20 @@ export const decodeEvent = (v: unknown): ConversationEvent | null => {
     const e = new AtEvent();
     fill(e, r, type);
     e.ms = num(r.ms, 0);
+    return e;
+  }
+  if (type === "process") {
+    const e = new ProcessEvent();
+    fill(e, r, type);
+    e.state = str(r.state);
+    return e;
+  }
+  if (type === "compact") {
+    const e = new CompactEvent();
+    fill(e, r, type);
+    e.context = num(r.context, 0);
+    e.contextSize = num(r.contextSize, 0);
+    e.auto = r.auto === true;
     return e;
   }
   if (type === "session") {

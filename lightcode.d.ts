@@ -257,6 +257,9 @@ declare namespace lightcode {
     reason: string;
     model: string;
     transcript: string;
+    /** What its Task subagents in processes of their own cost, beside the turns' own. */
+    subagentCostUsd: number;
+    subagentTokens: number;
   }
 
   /** One event of a session's timeline: its time, its kind (journal-types.ts lists them) and its fields. */
@@ -494,6 +497,8 @@ declare namespace lightcode {
   type ConversationEvent =
     | { type: "at"; ms: number }
     | { type: "process"; state: "running" | "ended" }
+    /** The agent compacted its context: what it held, the window's size (when the agent says) and whether it did it on its own. */
+    | { type: "compact"; context?: number; contextSize?: number; auto?: boolean }
     | { type: "sessions" }
     | { type: "choices"; anyModel?: boolean; models?: { value: string; name?: string }[]; efforts?: { value: string; name?: string }[]; modes?: { value: string; name?: string }[] }
     | { type: "session"; id?: string; model?: string; cwd?: string; mode?: string; effort?: string; commands?: string[]; earlier?: boolean }
@@ -848,6 +853,13 @@ declare namespace lightcode {
        * Answers false when the conversation has no journal, true when the note was kept.
        */
       note(tag: "decision" | "finding" | "outcome" | "blocker" | "remember" | "user", text: string, by?: "agent" | "user"): boolean;
+      /**
+       * Record a Task subagent run (one in a process of its own) when it ends: its call id, agent,
+       * model and description, its time and cost, its tokens, and how it ended ("done", "failed" or
+       * "stopped"). Its cost and tokens join the session meta's subagent totals, apart from its turns'.
+       * Answers false when the conversation has no journal.
+       */
+      subagentRun(run: { id: string; agent: string; model?: string; description?: string; ms?: number; costUsd?: number; tokensIn?: number; tokensOut?: number; cacheRead?: number; cacheWrite?: number; outcome?: string }): boolean;
       /** Every session the records keep, newest first, filtered by project id, a folder among its folders, state, agent, or updated since (epoch ms). */
       sessions(filter?: { project?: string; folder?: string; state?: string; agent?: string; since?: number }): RecordSession[];
       /** One session by its key (`<agent>-<id>`), with its timeline's latest `limit` events (100 when left out) at or after `since`; null for an unknown key. */

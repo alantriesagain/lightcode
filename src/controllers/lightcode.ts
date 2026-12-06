@@ -383,6 +383,10 @@ export class LightcodeController extends Controller {
     });
     this.where = where;
     logger.crashContext = () => "\n" + trail.text() + "\nat the error: " + where() + "\nscreen at the error\n" + renderer.screenText() + "\nend screen";
+    logger.onCrash = () => {
+      const journal = host.conversation.journal;
+      if (journal !== null) journal.crashStop();
+    };
     logger.leaveScreen = () => renderer.stop();
     host.screen.onScreen = (columns: string[]) => w.screenText(renderer.back, columns);
     let quitting = false;

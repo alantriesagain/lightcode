@@ -367,6 +367,10 @@ const prompt = (id, sessionId, params) => {
     update(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_task", title: "task", kind: "think", status: "pending", rawInput: input });
     update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_task", status: "completed", title: "find the tests", content: [{ type: "content", content: text("test/a.test.ts") }], rawOutput: { output: "test/a.test.ts" } });
     end("end_turn");
+  } else if (first === "taskusage") {
+    update(sessionId, { sessionUpdate: "usage_update", cost: { currency: "USD", amount: 0.02 }, inputTokens: 12, outputTokens: 3, cacheRead: 4, cacheWrite: 1 });
+    update(sessionId, { sessionUpdate: "agent_message_chunk", content: text("Used.") });
+    end("end_turn");
   } else if (first === "taskcall") {
     const input = { description: "announced run", prompt: "hello", subagent_type: "explore" };
     update(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_lightcode_task", title: "lightcode_Task", kind: "other", status: "in_progress", rawInput: input });

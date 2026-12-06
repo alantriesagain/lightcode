@@ -72,6 +72,9 @@ export const ACCESS_REQUEST = "access.request";
 export const ACCESS_ANSWER = "access.answer";
 export const STATE = "state";
 export const SKILL = "skill";
+export const PROCESS = "process";
+export const COMPACT = "compact";
+export const SUBAGENT_RUN = "subagent.run";
 
 /** A session's states: a turn runs; a request waits for the user; nothing runs; the last turn failed; a rate limit holds it; its process ended. */
 export const WORKING = "working";

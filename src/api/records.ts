@@ -10,6 +10,7 @@ import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { num, recordOf } from "@lightstart/lib/json.ts";
 import { TASK_STATES } from "../conversation/journal-types.ts";
+import { SubagentRunReport } from "../conversation/journal.ts";
 import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
 import type { Records } from "../services/records.ts";
 import { CostRow, ProjectInfo, SessionFilter, TaskFilter, TaskCount, costBy, listProjects, listSessions, listTasks, outcomes } from "../services/records-query.ts";
@@ -121,6 +122,26 @@ export const answerRecords = (rt: JsRuntime, name: string, a: unknown[]): HostAn
       const text = str(a[1]).trim().slice(0, NOTE_MAX);
       if (text.length === 0) return answer(false);
       journal.note(tag, text, str(a[2]) === "user" ? "user" : "agent");
+      return answer(true);
+    }
+    case "records.subagentRun": {
+      const journal = rt.host.conversation.journal;
+      if (journal === null) return answer(false);
+      const r = recordOf(a[0]);
+      if (r === null) return answer(false);
+      const run = new SubagentRunReport();
+      run.id = str(r["id"]);
+      run.agent = str(r["agent"]);
+      run.model = str(r["model"]);
+      run.description = str(r["description"]);
+      run.ms = Math.max(0, num(r["ms"], 0));
+      run.costUsd = Math.max(0, num(r["costUsd"], 0));
+      run.tokensIn = Math.max(0, num(r["tokensIn"], 0));
+      run.tokensOut = Math.max(0, num(r["tokensOut"], 0));
+      run.cacheRead = Math.max(0, num(r["cacheRead"], 0));
+      run.cacheWrite = Math.max(0, num(r["cacheWrite"], 0));
+      run.outcome = str(r["outcome"]);
+      journal.subagentRun(run);
       return answer(true);
     }
     case "records.sessions": {
@@ -252,6 +273,7 @@ export const answerRecords = (rt: JsRuntime, name: string, a: unknown[]): HostAn
 
 /** The `records` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_RECORDS = new PreludePart("records", `        note: (tag, text, by) => call("records.note", String(tag), String(text), String(by ?? "agent")),
+        subagentRun: (run) => call("records.subagentRun", run),
         sessions: (filter) => call("records.sessions", filter === undefined ? null : filter),
         session: (key, since, limit) => call("records.session", String(key), Number(since ?? 0), Number(limit ?? 100)),
         cost: (by, since) => call("records.cost", String(by), Number(since ?? 0)),

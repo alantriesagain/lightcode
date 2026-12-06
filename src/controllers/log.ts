@@ -23,6 +23,8 @@ export class LogController extends Controller {
   leaveScreen: (() => void) | null = null;
   /** What to stop when the process exits (the agent's CLI, the plugins' processes). */
   onExit: (() => void) | null = null;
+  /** A crash before the process dies: the conversation writes its process stop now. */
+  onCrash: (() => void) | null = null;
   private opened = false;
   private storeChecked = false;
 
@@ -77,6 +79,13 @@ export class LogController extends Controller {
         } catch (e) {
           log("the context could not be read: " + errorMessage(e, "error"));
         }
+      const crash = this.onCrash;
+      if (crash !== null)
+        try {
+          crash();
+        } catch {
+          // The log below still says the log's path.
+        }
       const leave = this.leaveScreen;
       if (leave !== null) leave();
       const p = logPath();
@@ -86,9 +95,15 @@ export class LogController extends Controller {
     // The terminal closed: an exit, so its listeners stop the agent's CLI (the default would skip them).
     process.on("SIGHUP", () => {
       log("signal SIGHUP: the terminal went away");
+      const crash = this.onCrash;
+      if (crash !== null) crash();
       process.exit(129);
     });
-    process.on("SIGTERM", () => log("signal SIGTERM"));
+    process.on("SIGTERM", () => {
+      log("signal SIGTERM");
+      const crash = this.onCrash;
+      if (crash !== null) crash();
+    });
     // However the program ends (Ctrl+C, a signal, a crash), the CLI and its turn end with it.
     process.on("exit", () => {
       const stop = this.onExit;

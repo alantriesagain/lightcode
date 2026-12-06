@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Reply } from "../src/conversation/requests.ts";
 import { Journal } from "../src/conversation/journal.ts";
+import { applyEvents } from "../src/conversation/events.ts";
 import { FAILED, IDLE, JournalSink, LIMITED, SessionRecordMeta, WAITING, WORKING } from "../src/conversation/journal-types.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { projectDir, str } from "./support/claude-records.ts";
@@ -66,10 +67,29 @@ const main = async (): Promise<void> => {
   const feed = (value: unknown): void => c.receive(JSON.stringify(value));
   const kindsSince = (from: number): string => {
     const out: string[] = [];
-    for (let i = from; i < sink.events.length; i++) out.push(sink.events[i].kind);
+    for (let i = from; i < sink.events.length; i++) if (sink.events[i].kind !== "process") out.push(sink.events[i].kind);
     return out.join(",");
   };
-  const fieldsOf = (index: number): Record<string, unknown> | null => recordOf(sink.events[index].fields);
+  /** The nth event at or after `from` other than the process's own starts and stops. */
+  const ev = (from: number, n: number): Record<string, unknown> | null => {
+    const out: Captured[] = [];
+    for (let i = from; i < sink.events.length; i++) if (sink.events[i].kind !== "process") out.push(sink.events[i]);
+    return out[n] !== undefined ? recordOf(out[n].fields) : null;
+  };
+  const processFields = (from: number, phase: string, why: string): Record<string, unknown> | null => {
+    for (let i = sink.events.length - 1; i >= from; i--) {
+      if (sink.events[i].kind !== "process") continue;
+      const f = recordOf(sink.events[i].fields);
+      if (f !== null && str(f["phase"]) === phase && str(f["why"]) === why) return f;
+    }
+    return null;
+  };
+  const lastProcess = (from: number): Record<string, unknown> | null => {
+    for (let i = sink.events.length - 1; i >= from; i--) {
+      if (sink.events[i].kind === "process") return recordOf(sink.events[i].fields);
+    }
+    return null;
+  };
   const init = (id: string): unknown => ({ type: "system", subtype: "init", session_id: id, cwd: folder, model: "claude-test", permissionMode: "default", tools: [], slash_commands: [] });
   const userRecord = (text: string): unknown => ({ type: "user", isReplay: true, message: { role: "user", content: [{ type: "text", text: text }] } });
   const assistantRecord = (id: string, text: string, input: number, output: number, read: number, write: number, thinking: number): unknown => ({
@@ -115,9 +135,9 @@ const main = async (): Promise<void> => {
     feed(assistantRecord("m1", "hi", 10, 5, 2, 3, 1));
     feed(resultRecord(false, 123, 0.5, "completed", "success", "done"));
     eq("a turn that ends ok: its start, end and files", kindsSince(from), "turn.start,turn.end,files");
-    const start = fieldsOf(from);
+    const start = ev(from, 0);
     eq("turn.start names the user and the prompt", str(start?.from) + " / " + str(start?.text), "user / hello");
-    const end = fieldsOf(from + 1);
+    const end = ev(from, 1);
     eq("turn.end keeps the turn's cost and duration", String(num(end?.ms)) + " " + String(num(end?.costUsd)), "123 0.5");
     eq("turn.end keeps the turn's own tokens", [num(end?.tokensIn), num(end?.tokensOut), num(end?.cacheRead), num(end?.cacheWrite), num(end?.thinking)].join(","), "10,5,2,3,1");
     eq("turn.end says ok, with no reason", str(end?.outcome) + " / " + str(end?.reason), "ok / ");
@@ -133,7 +153,7 @@ const main = async (): Promise<void> => {
     c.send("again", []);
     feed(userRecord("again"));
     feed(resultRecord(false, 50, 0.75, "completed", "success", "done"));
-    eq("a second turn's own cost, from the process's running total", String(num(fieldsOf(second + 1)?.costUsd)), "0.25");
+    eq("a second turn's own cost, from the process's running total", String(num(ev(second, 1)?.costUsd)), "0.25");
     eq("meta sums the turns' own costs", String(num(sink.lastMeta()?.turns)) + " " + String(num(sink.lastMeta()?.costUsd)), "2 0.75");
   }
 
@@ -164,12 +184,71 @@ const main = async (): Promise<void> => {
     feed(assistantRecord("m-usage", "ok", 100, 10, 20, 5, 2));
     feed(resultWithWindow(0.1, 200000));
     eq("the turn writes its start, end, files and no commit", kindsSince(from), "turn.start,turn.end,files");
-    const end = fieldsOf(from + 1);
+    const end = ev(from, 1);
     const tools = recordOf(end?.tools);
     eq("its calls by category", [num(tools?.read), num(tools?.edit), num(tools?.run), num(tools?.search), num(tools?.agent), num(tools?.other)].join(","), "1,1,1,0,0,0");
     eq("its calls counted", String(num(end?.calls)), "3");
     eq("the lines its edit added and removed", [num(end?.added), num(end?.removed)].join(","), "2,1");
     eq("the context and its size at its end", [num(end?.context), num(end?.contextSize)].join(","), "125,200000");
+  }
+
+  // A turn's model and agent, and its failed calls.
+  {
+    c.reset();
+    feed(init("session-model"));
+    const from = sink.events.length;
+    c.send("check it", []);
+    feed(userRecord("check it"));
+    feed({ type: "assistant", message: { id: "m-fail", model: "claude-test", content: [{ type: "tool_use", id: "f1", name: "Read", input: { file_path: folder + "/base.txt" } }] } });
+    feed({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "f1", is_error: true, content: "no such file" }] } });
+    feed(resultRecord(false, 9, 0.01, "completed", "success", "done"));
+    const end = ev(from, 1);
+    eq("turn.end names the model and agent that ran it", str(end?.model) + " / " + str(end?.agent), "claude-test / claude");
+    eq("turn.end counts the calls whose result was an error", String(num(end?.failedCalls)), "1");
+  }
+
+  // A compaction: the window's fill before it, and whether the agent did it on its own.
+  {
+    c.reset();
+    feed(init("session-compact"));
+    const from = sink.events.length;
+    c.send("go on", []);
+    feed(userRecord("go on"));
+    feed({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto", pre_tokens: 120000, post_tokens: 3000 } });
+    feed(resultRecord(false, 9, 0.01, "completed", "success", "done"));
+    eq("a compaction is its own event", kindsSince(from), "turn.start,compact,turn.end,files");
+    const compact = ev(from, 1);
+    eq("compact keeps the fill before it and that it was automatic", String(num(compact?.context)) + " " + String(compact?.auto), "120000 true");
+  }
+
+  // The agent's process: starts and stops, and why, through a reset and a restart.
+  {
+    c.reset();
+    feed(init("session-process"));
+    const journal = c.journal;
+    ok("the conversation has the journal", journal !== null);
+    if (journal === null) return;
+    const from = sink.events.length;
+    applyEvents(c.model, c.info, [{ type: "process", state: "running" }], journal);
+    const first = lastProcess(from);
+    eq("a process starts as a new one", str(first?.phase) + " / " + str(first?.why), "start / new");
+    eq("the start names the process it runs in", String(num(first?.pid) > 0), "true");
+    journal.startSession();
+    const reset = lastProcess(from);
+    eq("a reset stops the process", str(reset?.phase) + " / " + str(reset?.why), "stop / reset");
+    feed(init("session-process"));
+    applyEvents(c.model, c.info, [{ type: "process", state: "running" }], journal);
+    eq("and the next process starts new", str(lastProcess(from)?.why), "new");
+    const other = mkdtempSync(join(tmpdir(), "lightcode-journal-other-"));
+    journal.addFolder(other);
+    applyEvents(c.model, c.info, [{ type: "process", state: "ended" }], journal);
+    ok("a folder change stops it to restart", processFields(from, "stop", "restart") !== null);
+    applyEvents(c.model, c.info, [{ type: "process", state: "running" }], journal);
+    eq("and it starts again as a restart", str(lastProcess(from)?.why), "restart");
+    journal.crashStop();
+    const crashed = lastProcess(from);
+    eq("the crash path writes a stop before the process dies", str(crashed?.phase) + " / " + str(crashed?.why), "stop / crash");
+    rmSync(other, { recursive: true, force: true });
   }
 
   // A commit made during a turn is written once; one that did not move HEAD writes none.
@@ -182,7 +261,7 @@ const main = async (): Promise<void> => {
     commit("turn.txt", "turn commit");
     feed(resultWithWindow(0.1, 200000));
     eq("a commit HEAD gained is written after the turn", kindsSince(from), "turn.start,turn.end,files,commit");
-    const made = fieldsOf(from + 3);
+    const made = ev(from, 3);
     eq("the commit's subject, lines and files", [str(made?.subject), num(made?.added), num(made?.removed), num(made?.files)].join(" / "), "turn commit / 2 / 0 / 1");
     ok("it names the commit by its sha", str(made?.sha).length === 40);
     const settled = sink.events.length;
@@ -204,7 +283,7 @@ const main = async (): Promise<void> => {
     c2.receive(JSON.stringify(userRecord("go")));
     c2.receive(JSON.stringify(resultRecord(false, 5, 0, "completed", "success", "done")));
     const kinds: string[] = [];
-    for (const e of sink2.events) kinds.push(e.kind);
+    for (const e of sink2.events) if (e.kind !== "process") kinds.push(e.kind);
     eq("a folder that is no repository writes no commit", kinds.join(","), "turn.start,turn.end,files");
     closeLightcode(app2);
     rmSync(bare, { recursive: true, force: true });
@@ -219,7 +298,7 @@ const main = async (): Promise<void> => {
     feed(userRecord("fail"));
     feed(resultRecord(true, 10, 0.1, "error", "error_during_execution", "boom"));
     eq("a turn that ends in error still writes its end and files", kindsSince(from), "turn.start,turn.end,files");
-    const end = fieldsOf(from + 1);
+    const end = ev(from, 1);
     eq("the end says error with the agent's reason", str(end?.outcome) + " / " + str(end?.reason), "error / error");
     eq("meta after the error is failed", str(sink.lastMeta()?.state), FAILED);
   }
@@ -233,18 +312,18 @@ const main = async (): Promise<void> => {
     feed(userRecord("go"));
     feed({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", tool_use_id: "t1", input: { questions: [{ question: "Which color?", header: "Question", options: [{ label: "Red" }] }] } } });
     eq("a request opens and the session waits", kindsSince(from) + " " + str(sink.lastMeta()?.state), "turn.start,request.open " + WAITING);
-    const open = fieldsOf(from + 1);
+    const open = ev(from, 1);
     eq("request.open keeps its id, kind, name and summary", [str(open?.id), str(open?.kind), str(open?.name), str(open?.summary)].join(" / "), "r1 / question / AskUserQuestion / Which color?");
     const item = c.model.openRequests()[0];
     c.respond(item, new Reply("answered"));
     eq("the user's answer follows the open", kindsSince(from), "turn.start,request.open,request.answer");
-    const answered = fieldsOf(from + 2);
+    const answered = ev(from, 2);
     eq("request.answer: by the user, answered, after no wait", [str(answered?.id), str(answered?.by), str(answered?.outcome)].join(" / ") + " " + String(num(answered?.waitedMs) >= 0), "r1 / user / answered true");
     eq("with nothing waiting the session works again", str(sink.lastMeta()?.state), WORKING);
     feed({ type: "control_request", request_id: "r2", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", tool_use_id: "t2", input: { questions: [{ question: "Which size?", header: "Question", options: [{ label: "Big" }] }] } } });
     feed({ type: "control_cancel_request", request_id: "r2" });
     eq("an agent's cancellation answers it too", kindsSince(from), "turn.start,request.open,request.answer,request.open,request.answer");
-    const cancelled = fieldsOf(from + 4);
+    const cancelled = ev(from, 4);
     eq("request.answer: by the agent, cancelled", [str(cancelled?.id), str(cancelled?.by), str(cancelled?.outcome)].join(" / "), "r2 / agent / cancelled");
     feed(resultRecord(false, 5, 0, "completed", "success", "done"));
     eq("the turn then ends", String(kindsSince(from).endsWith("turn.end,files")), "true");
@@ -264,16 +343,16 @@ const main = async (): Promise<void> => {
     feed({ type: "system", subtype: "task_notification", tool_use_id: "sub-1", task_id: "sub-1", status: "done", summary: "found it" });
     feed(resultRecord(false, 7, 0.2, "completed", "success", "done"));
     eq("todos, subagent and the turn's end", kindsSince(from), "turn.start,todos,todos,subagent.start,subagent.end,turn.end,files");
-    const second = fieldsOf(from + 2);
+    const second = ev(from, 2);
     const items = second !== null ? (second["items"] as unknown[]) : [];
     const one = recordOf(items[0]);
     const two = recordOf(items[1]);
     eq("the second todo list has both entries", [items.length, str(one?.text), str(one?.status), str(two?.text), str(two?.status)].join(" / "), "2 / first / done / second / todo");
-    const started = fieldsOf(from + 3);
+    const started = ev(from, 3);
     eq("subagent.start names the call and its kind", [str(started?.id), str(started?.agentType), str(started?.description), String(started?.background)].join(" / "), "sub-1 / Explore / look around / false");
-    const ended = fieldsOf(from + 4);
+    const ended = ev(from, 4);
     eq("subagent.end keeps its status and summary", [str(ended?.id), str(ended?.status), str(ended?.summary)].join(" / "), "sub-1 / done / found it");
-    eq("the turn counted its two tool calls", String(num(fieldsOf(from + 5)?.calls)), "2");
+    eq("the turn counted its two tool calls", String(num(ev(from, 5)?.calls)), "2");
   }
 
   // A rate limit: recorded before the end, and the session stays limited.
@@ -285,9 +364,9 @@ const main = async (): Promise<void> => {
     feed(userRecord("go"));
     feed(resultRecord(true, 20, 0, "limit", "success", "You've hit your session limit"));
     eq("a limit is recorded with the turn", kindsSince(from), "turn.start,limit,turn.end,files");
-    const limit = fieldsOf(from + 1);
+    const limit = ev(from, 1);
     eq("limit keeps the text and an unknown reset", String(str(limit?.text).startsWith("You've hit your session limit")) + " " + String(num(limit?.resetsAt)), "true 0");
-    eq("the turn's end says limit", str(fieldsOf(from + 2)?.outcome), "limit");
+    eq("the turn's end says limit", str(ev(from, 2)?.outcome), "limit");
     eq("meta stays limited", str(sink.lastMeta()?.state), LIMITED);
   }
 
@@ -300,7 +379,7 @@ const main = async (): Promise<void> => {
     eq("nothing is written before the session id", String(sink.events.length - from), "0");
     feed(init("session-6"));
     eq("the held turn is written once the id arrives", kindsSince(from), "turn.start");
-    const held = fieldsOf(from);
+    const held = ev(from, 0);
     eq("the held event has a positive time and its own fields", str(held?.from) + " " + str(held?.text) + " " + String(sink.events[from].at > 0), "user early true");
     eq("the held event names the session", sink.events[from].session, "session-6");
     eq("and its meta", str(sink.lastMeta()?.id), "session-6");
@@ -325,7 +404,9 @@ const main = async (): Promise<void> => {
     writeFileSync(join(dir, sid + ".jsonl"), JSON.stringify(oldUser) + "\n" + JSON.stringify(oldReply) + "\n");
     const from = sink.events.length;
     c.resume(sid, "old title");
-    eq("a resumed session's history writes no events", String(sink.events.length - from), "0");
+    let recorded = 0;
+    for (let i = from; i < sink.events.length; i++) if (sink.events[i].kind !== "process") recorded++;
+    eq("a resumed session's history writes no events", String(recorded), "0");
     eq("its meta is the resumed session, with no turns yet", str(sink.lastMeta()?.id) + " " + String(num(sink.lastMeta()?.turns)), sid + " 0");
     eq("and no tokens from the history", String(num(sink.lastMeta()?.tokensIn)), "0");
   }

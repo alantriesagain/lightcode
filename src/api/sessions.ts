@@ -144,7 +144,11 @@ export const answerSessions = (rt: JsRuntime, name: string, a: unknown[]): HostA
       l.sevenDay.resetsAt = Math.max(0, num(a[3]));
       l.updatedMs = Date.now();
       const agent = h.conversation.agent.id();
-      store.saveLimits(l, agent.length > 0 ? agent : "claude");
+      const id = agent.length > 0 ? agent : "claude";
+      store.saveLimits(l, id);
+      // The account's limits over time: one line per changed reading, in the records root (or this run's memory).
+      const kept = h.session.records;
+      if (kept !== null) kept.records.appendLimits(id, l);
       return answer(true);
     }
     case "titles.configure":

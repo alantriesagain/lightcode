@@ -366,6 +366,7 @@ export class Reader {
       const pre = meta !== null ? num(meta.pre_tokens) + num(meta.preTokens) : 0;
       const post = meta !== null ? num(meta.post_tokens) + num(meta.postTokens) : 0;
       const auto = meta !== null && meta.trigger === "auto";
+      this.emit({ type: "compact", context: pre, auto: auto });
       this.emit({ type: "notice", text: "Conversation compacted" + (auto ? " automatically" : "") + (pre > 0 ? " · " + kilo(pre) + " → " + kilo(post) + " tokens" : ""), tone: "info", parent: this.parentOf("") });
       this.compacted = true;
     } else if (sub === "local_command") {

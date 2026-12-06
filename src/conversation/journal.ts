@@ -14,13 +14,16 @@ import {
   BlockEvent,
   CallFacts,
   CancelRequestEvent,
+  CompactEvent,
   ConversationEvent,
   EditedEvent,
   EndEvent,
   FactsEvent,
   InfoEvent,
   LimitEvent,
+  ProcessEvent,
   RequestEvent,
+  ResultEvent,
   SessionEvent,
   TaskEvent,
   TaskUpdateEvent,
@@ -30,6 +33,7 @@ import {
   ACCESS_ANSWER,
   ACCESS_REQUEST,
   COMMIT,
+  COMPACT,
   FAILED,
   FILES,
   FOLDER_ADD,
@@ -39,11 +43,13 @@ import {
   LIMITED,
   MESSAGE_IN,
   NOTE,
+  PROCESS,
   REQUEST_ANSWER,
   REQUEST_OPEN,
   SessionRecordMeta,
   STOPPED,
   SUBAGENT_END,
+  SUBAGENT_RUN,
   SUBAGENT_START,
   SUMMARY,
   TODOS,
@@ -246,6 +252,21 @@ const toolKey = (category: string): string => {
 };
 
 
+/** A Task subagent run as `subagent.run` records it (journal-types.ts): one process of its own. */
+export class SubagentRunReport {
+  id = "";
+  agent = "";
+  model = "";
+  description = "";
+  ms = 0;
+  costUsd = 0;
+  tokensIn = 0;
+  tokensOut = 0;
+  cacheRead = 0;
+  cacheWrite = 0;
+  outcome = "";
+}
+
 export class Journal {
   readonly sink: JournalSink;
   readonly meta = new SessionRecordMeta();
@@ -269,6 +290,12 @@ export class Journal {
   private requests = new Map<string, OpenRequest>();
   private todosText = "";
   private tasksEnded = new Map<string, boolean>();
+  /** The tool calls whose result was an error this turn, once each. */
+  private failed = new Set<string>();
+  /** Whether the agent's process runs, and why it last stopped, for the `process` events. */
+  private processRunning = false;
+  private lastStopWhy = "";
+  private pendingStopWhy = "";
   private limit: LimitInfo | null = null;
   private interrupted = false;
   /** The state without a request waiting on top of it. */
@@ -317,6 +344,7 @@ export class Journal {
 
   /** A new session (a reset or a resume): what the old one held is dropped, its totals start over. */
   startSession(): void {
+    this.processStop("reset");
     this.meta.id = "";
     this.meta.turns = 0;
     this.meta.costUsd = 0;
@@ -342,6 +370,8 @@ export class Journal {
     this.requests.clear();
     this.todosText = "";
     this.tasksEnded.clear();
+    this.failed.clear();
+    this.pendingStopWhy = "";
     this.limit = null;
     this.interrupted = false;
     this.base = IDLE;
@@ -368,6 +398,8 @@ export class Journal {
     if (this.meta.folders.includes(path)) return;
     this.meta.folders.push(path);
     this.emit(FOLDER_ADD, Date.now(), { path: path, mode: "write" });
+    // The agent restarts at the turn's end to take the new folder: its stop says why.
+    this.pendingStopWhy = "restart";
     this.writeMeta();
   }
 
@@ -463,8 +495,52 @@ export class Journal {
     this.interrupted = true;
   }
 
+  /** The agent's process is running: `process` start with why "new", "resume" or "restart" as the session stands. */
+  processStart(): void {
+    if (this.processRunning) return;
+    this.processRunning = true;
+    const why = this.lastStopWhy === "restart" ? "restart" : this.meta.id.length === 0 && this.conversation.resumeId.length > 0 ? "resume" : "new";
+    this.lastStopWhy = "";
+    this.emit(PROCESS, Date.now(), { phase: "start", why: why, pid: process.pid });
+  }
+
+  /** The agent's process stopped, for `why` (quit, crash, restart, reset, exit <code>). */
+  processStop(why: string): void {
+    if (!this.processRunning) return;
+    this.processRunning = false;
+    this.lastStopWhy = why;
+    this.pendingStopWhy = "";
+    this.emit(PROCESS, Date.now(), { phase: "stop", why: why, pid: process.pid });
+  }
+
+  /** The process crashed: a stop "crash" written before it dies, when its journal is known yet. */
+  crashStop(): void {
+    this.processStop("crash");
+  }
+
+  /** A Task subagent run ended: its event, and its cost and tokens in the meta's subagent totals. */
+  subagentRun(run: SubagentRunReport): void {
+    this.emit(SUBAGENT_RUN, Date.now(), {
+      id: run.id,
+      agent: run.agent,
+      model: run.model,
+      description: run.description,
+      ms: run.ms,
+      costUsd: run.costUsd,
+      tokensIn: run.tokensIn,
+      tokensOut: run.tokensOut,
+      cacheRead: run.cacheRead,
+      cacheWrite: run.cacheWrite,
+      outcome: run.outcome,
+    });
+    this.meta.subagentCostUsd += run.costUsd;
+    this.meta.subagentTokens += run.tokensIn + run.tokensOut;
+    this.writeMeta();
+  }
+
   /** The conversation stopped: the process ends. */
   stopped(): void {
+    this.processStop("quit");
     this.clearIdleSummary();
     this.base = STOPPED;
     this.syncState();
@@ -490,6 +566,15 @@ export class Journal {
       if (fields !== null && fields.sessionId !== null && fields.sessionId.length > 0) this.nameSession(fields.sessionId);
       return;
     }
+    if (event instanceof ProcessEvent) {
+      if (event.state === "running") this.processStart();
+      else this.processStop(this.pendingStopWhy.length > 0 ? this.pendingStopWhy : "exit 0");
+      return;
+    }
+    if (event instanceof CompactEvent) {
+      this.emit(COMPACT, model.now, { context: event.context, contextSize: event.contextSize > 0 ? event.contextSize : info.contextSize, auto: event.auto });
+      return;
+    }
     if (event instanceof LimitEvent) {
       this.rateLimit(event, model.now);
       return;
@@ -511,6 +596,10 @@ export class Journal {
     }
     if (event instanceof CancelRequestEvent) {
       this.cancelRequest(event, model.now);
+      return;
+    }
+    if (event instanceof ResultEvent) {
+      if (event.error && event.id.length > 0 && this.calls.includes(event.id)) this.failed.add(event.id);
       return;
     }
     if (event instanceof BlockEvent) {
@@ -616,6 +705,8 @@ export class Journal {
     this.files = [];
     this.calls = [];
     this.callCategories.clear();
+    this.failed.clear();
+    this.pendingStopWhy = "";
     this.limit = null;
     this.interrupted = false;
     // The first look at HEAD is the session's baseline: the commits it gains after it are the session's.
@@ -721,6 +812,9 @@ export class Journal {
       removed: removed,
       context: info.contextUsed,
       contextSize: info.contextSize,
+      model: model !== null && model.model.length > 0 ? model.model : this.meta.model,
+      agent: this.meta.agent,
+      failedCalls: this.failed.size,
     });
     this.meta.turns++;
     this.meta.costUsd += cost;
@@ -749,6 +843,7 @@ export class Journal {
       while (this.recent.length > DIGESTS_KEPT) this.recent.shift();
     }
     this.files = [];
+    this.failed.clear();
     this.limit = null;
     this.interrupted = false;
     this.syncState();

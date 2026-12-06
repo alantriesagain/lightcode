@@ -172,6 +172,14 @@ class SubagentRun {
   private reported = false;
   /** The last part of its stderr without a newline, until the rest arrives. */
   private stderrTail = "";
+  /** When this prompt started, and its usage, for the subagent.run record at its end. */
+  private startedMs = 0;
+  private costUsd = 0;
+  private tokensIn = 0;
+  private tokensOut = 0;
+  private cacheRead = 0;
+  private cacheWrite = 0;
+  private reportedRun = false;
   private timeoutGen = 0;
   /** The idle timer's generation: a message to the run drops a pending idle stop. */
   private idleGen = 0;
@@ -490,6 +498,7 @@ class SubagentRun {
     }
     this.stopProcess(1000);
     this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "stopped", summary: "stopped" });
+    this.reportRun("stopped");
     attempt(() => this.flush());
     attempt(() => this.persist());
     attempt(() => this.onDone());
@@ -536,6 +545,7 @@ class SubagentRun {
     this.onIdle(false);
     this.reported = true;
     this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "failed", summary: text.split("\n")[0] });
+    this.reportRun("failed");
     attempt(() => this.flush());
     attempt(() => this.persist());
     this.stopProcess(1000);
@@ -585,6 +595,13 @@ class SubagentRun {
   private prompt(text: string): void {
     this.busy = true;
     this.reported = false;
+    this.reportedRun = false;
+    this.startedMs = Date.now();
+    this.costUsd = 0;
+    this.tokensIn = 0;
+    this.tokensOut = 0;
+    this.cacheRead = 0;
+    this.cacheWrite = 0;
     this.refused = "";
     const gen = ++this.timeoutGen;
     this.api.after(this.timeoutMs, () =>
@@ -596,6 +613,13 @@ class SubagentRun {
       if (error.length > 0) {
         this.promptDone(error, true);
         return;
+      }
+      const usage = obj(obj(result)?.usage);
+      if (usage !== null) {
+        if (typeof usage.inputTokens === "number") this.tokensIn = usage.inputTokens;
+        if (typeof usage.outputTokens === "number") this.tokensOut = usage.outputTokens;
+        if (typeof usage.cacheReadTokens === "number") this.cacheRead = usage.cacheReadTokens;
+        if (typeof usage.cacheWriteTokens === "number") this.cacheWrite = usage.cacheWriteTokens;
       }
       const stop = str(obj(result)?.stopReason);
       this.promptDone(this.reply.length > 0 ? this.reply : stop.length > 0 ? "The subagent stopped: " + stop : "The subagent said nothing.", stop === "refusal" || stop === "error");
@@ -612,6 +636,7 @@ class SubagentRun {
     const said = refused.length > 0 ? text + "\n\n[a permission was refused: " + refused + "]" : text;
     const summary = error ? said.split("\n")[0] : refused.length > 0 ? "a permission was refused: " + refused : this.description;
     this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: error ? "failed" : "done", summary });
+    this.reportRun(error ? "failed" : "done");
     attempt(() => this.flush());
     attempt(() => this.persist());
     if (!this.background) {
@@ -709,6 +734,29 @@ class SubagentRun {
     }
   }
 
+  /** Report this run to the conversation's records: its agent, model, time, cost, tokens and outcome. */
+  private reportRun(outcome: string): void {
+    if (this.reportedRun) return;
+    this.reportedRun = true;
+    try {
+      this.api.records.subagentRun({
+        id: this.callId,
+        agent: this.target.agent,
+        model: this.model,
+        description: this.description,
+        ms: this.startedMs > 0 ? Math.max(0, Date.now() - this.startedMs) : 0,
+        costUsd: this.costUsd,
+        tokensIn: this.tokensIn,
+        tokensOut: this.tokensOut,
+        cacheRead: this.cacheRead,
+        cacheWrite: this.cacheWrite,
+        outcome: outcome,
+      });
+    } catch {
+      // The records are best effort: a failed write must not stop the run from settling.
+    }
+  }
+
   private update(u: Msg | null): void {
     if (u === null) return;
     if (crashOnUpdate) throw new Error("injected update failure");
@@ -718,6 +766,14 @@ class SubagentRun {
     else if (what === "tool_call") this.call(u);
     else if (what === "tool_call_update") this.call(u);
     else if (what === "plan") this.plan(u);
+    else if (what === "usage_update") {
+      const cost = obj(u.cost);
+      if (cost !== null && str(cost.currency) === "USD" && typeof cost.amount === "number") this.costUsd = cost.amount;
+      if (typeof u.inputTokens === "number") this.tokensIn = u.inputTokens;
+      if (typeof u.outputTokens === "number") this.tokensOut = u.outputTokens;
+      if (typeof u.cacheRead === "number") this.cacheRead = u.cacheRead;
+      if (typeof u.cacheWrite === "number") this.cacheWrite = u.cacheWrite;
+    }
   }
 
   private chunk(kind: "text" | "thinking", content: unknown): void {
@@ -857,6 +913,7 @@ class SubagentRun {
     this.idleGen++;
     this.onIdle(false);
     this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "stopped", summary: text });
+    this.reportRun(this.busy ? "failed" : "stopped");
     attempt(() => this.flush());
     attempt(() => this.persist());
     attempt(() => this.onDone());

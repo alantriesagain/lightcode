@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { errorMessage, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { readTextOr, realPath, writeAtomic } from "@lightstart/lib/fs.ts";
 import { IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL, TaskRecord } from "../conversation/journal-types.ts";
+import type { Limits } from "../conversation/session-store.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
 
@@ -48,6 +49,8 @@ const metaOf = (value: unknown): SessionRecordMeta | null => {
   m.pid = num(r["pid"], 0);
   m.transcript = str(r["transcript"]);
   m.summary = str(r["summary"]);
+  m.subagentCostUsd = num(r["subagentCostUsd"], 0);
+  m.subagentTokens = num(r["subagentTokens"], 0);
   m.titleBy = str(r["titleBy"]);
   m.effort = str(r["effort"]);
   m.contextWindow = num(r["contextWindow"], 0);
@@ -114,6 +117,8 @@ const copyJournal = (from: SessionRecordMeta, to: SessionRecordMeta): void => {
   to.pid = from.pid;
   to.transcript = from.transcript;
   to.summary = from.summary;
+  to.subagentCostUsd = from.subagentCostUsd;
+  to.subagentTokens = from.subagentTokens;
 };
 
 /** The session store's half of a meta: a resume and the Sessions tab read these back. */
@@ -131,6 +136,8 @@ const hashOf = (text: string): string => createHash("sha256").update(text).diges
 
 /** The event lines a memory store keeps per session; older ones are dropped. */
 const MEMORY_EVENTS = 2000;
+/** The limit lines a memory store keeps per agent. */
+const MEMORY_LIMITS = 200;
 
 /** A skill's run as its session's `skill` event keeps it (journal-types.ts). */
 export class SkillRunRecord {
@@ -188,6 +195,10 @@ export class Records extends JournalSink {
   private readonly memEvents = new Map<string, string[]>();
   /** Each session's skill runs as last read from its events file, reread only when the file's size changed. */
   private readonly skillCache = new Map<string, SkillCache>();
+  /** The latest limit readings of a memory store, per agent, bounded. */
+  private readonly memLimits = new Map<string, string[]>();
+  /** The last limit reading written or read per agent, to append only when it changes. */
+  private readonly lastLimit = new Map<string, string>();
 
   constructor(root: string) {
     super();
@@ -249,6 +260,70 @@ export class Records extends JournalSink {
 
   private note(text: string): void {
     if (this.onNote !== null) this.onNote(text);
+  }
+
+  private limitsPath(agent: string): string {
+    return join(this.root, "limits", namePart(agent) + ".jsonl");
+  }
+
+  /** The changed reading as a limits line, or "" when it repeats the last one written. */
+  private limitLine(agent: string, reading: Limits, at: number): string {
+    const values = [String(reading.fiveHour.usedPercent), String(reading.fiveHour.resetsAt), String(reading.sevenDay.usedPercent), String(reading.sevenDay.resetsAt)];
+    const signature = values.join(",");
+    if (this.lastLimit.get(agent) === signature) return "";
+    this.lastLimit.set(agent, signature);
+    return objectText(
+      ["v", "at", "fiveHour", "fiveHourResets", "week", "weekResets"],
+      [JSON.stringify(JOURNAL_VERSION), JSON.stringify(at), values[0], values[1], values[2], values[3]],
+    );
+  }
+
+  /**
+   * Append the account's rate limits as `agent` just reported them, when they changed since the last
+   * line (a save of the same reading writes nothing). A memory store keeps the latest few.
+   */
+  appendLimits(agent: string, reading: Limits): void {
+    if (!this.lastLimit.has(agent)) {
+      const known = this.limitsSince(agent, 0);
+      if (known.length > 0) {
+        const r = recordOf(parseJson(known[known.length - 1]));
+        if (r !== null) this.lastLimit.set(agent, [num(r["fiveHour"], -1), num(r["fiveHourResets"], 0), num(r["week"], -1), num(r["weekResets"], 0)].join(","));
+      }
+    }
+    const now = reading.updatedMs > 0 ? reading.updatedMs : Date.now();
+    const line = this.limitLine(agent, reading, now);
+    if (line.length === 0) return;
+    if (this.memory) {
+      let kept = this.memLimits.get(agent);
+      if (kept === undefined) {
+        kept = [];
+        this.memLimits.set(agent, kept);
+      }
+      kept.push(line);
+      if (kept.length > MEMORY_LIMITS) kept.splice(0, kept.length - MEMORY_LIMITS);
+      return;
+    }
+    const path = this.limitsPath(agent);
+    try {
+      mkdirSync(join(this.root, "limits"), { recursive: true });
+      appendFileSync(path, line + "\n");
+    } catch (err) {
+      this.note("cannot append " + path + ": " + errorMessage(err, "error"));
+    }
+  }
+
+  /** The limits lines of `agent` at or after `sinceMs`, in order, as raw JSON text. */
+  limitsSince(agent: string, sinceMs: number): string[] {
+    const out: string[] = [];
+    const memory = this.memLimits.get(agent);
+    const text = memory !== undefined ? memory.join("") : this.memory ? "" : readTextOr(this.limitsPath(agent), "");
+    for (const line of text.split("\n")) {
+      if (line.length === 0) continue;
+      const r = recordOf(parseJson(line));
+      if (r === null) continue;
+      if (num(r["at"], 0) >= sinceMs) out.push(line);
+    }
+    return out;
   }
 
   /** Append one event line, `{"v":1,"at":at,"kind":kind, ...fields}` (a field named v, at or kind is left out), making the folder when missing. A memory store keeps a bounded timeline instead. */
