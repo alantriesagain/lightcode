@@ -12,7 +12,9 @@ import { realPath } from "@lightstart/lib/fs.ts";
 import { HubClient, AttachHandle } from "../hub/client.ts";
 import { DispatchRequest, HubChild, LiveLightcode } from "../hub/protocol.ts";
 import { Records } from "../services/records.ts";
+import { LimitsStore } from "../services/limits.ts";
 import { prepareAssistant } from "../services/assistant.ts";
+import { Analytics } from "./analytics.ts";
 
 /** The screen's end of a shown session: the terminal output, and the pane's size. A new session starts with `reset()`. */
 export interface PaneSink {
@@ -80,6 +82,8 @@ export class HomeOptions {
 /** The assistant's group name and key. */
 const ASSISTANT = "assistant";
 const ASSISTANT_NAME = "Assistant";
+/** The pseudo-session key home shows as the analytics dashboard. */
+export const ANALYTICS = "analytics";
 
 /** The project's name, from its id or the folders the records know, else the folder's basename. */
 class ProjectName {
@@ -95,6 +99,7 @@ class ProjectName {
 export class HomeModel {
   readonly hub: HubClient;
   readonly records: Records;
+  readonly analytics: Analytics;
   readonly assistantFolder: string;
   /** The list a view reads: the assistant's group first, then the projects by name. */
   readonly groups = signal<HomeGroup[]>([]);
@@ -105,6 +110,9 @@ export class HomeModel {
   /** The pid of the assistant the model runs, 0 when none is known. */
   assistantPid = 0;
 
+  /** The hub's live lightcodes, the array the analytics reads (updated in place each refresh). */
+  readonly live: LiveLightcode[] = [];
+  private readonly limitsStore: LimitsStore;
   private readonly sink: PaneSink;
   private readonly executable: string;
   private readonly extra: string[];
@@ -120,6 +128,8 @@ export class HomeModel {
     this.hub = new HubClient(options.storeRoot);
     const recordsRoot = options.recordsRoot.length > 0 ? options.recordsRoot : options.storeRoot + "/records";
     this.records = new Records(recordsRoot);
+    this.limitsStore = new LimitsStore(options.storeRoot);
+    this.analytics = new Analytics(this.records, this.limitsStore.limits(), this.live);
     this.assistantPath = options.assistantFolder.length > 0 ? options.assistantFolder : prepareAssistant(options.storeRoot);
     this.assistantFolder = realPath(this.assistantPath);
     this.executable = options.executable;
@@ -188,6 +198,8 @@ export class HomeModel {
         status = await this.hub.state();
         children = await this.hub.children();
       }
+      this.syncLive(status.lightcodes);
+      this.syncLimits();
       const before = this.showable();
       this.groups.value = this.build(status.lightcodes, children);
       this.reconcile(before);
@@ -228,6 +240,22 @@ export class HomeModel {
     }
   }
 
+  /** Point the analytics at the hub's live list, the same array refreshed in place. */
+  private syncLive(live: LiveLightcode[]): void {
+    this.live.length = 0;
+    for (const l of live) this.live.push(l);
+  }
+
+  /** Copy the store's latest rate-limit windows into the analytics' limits. */
+  private syncLimits(): void {
+    const l = this.limitsStore.limits();
+    this.analytics.limits.fiveHour.usedPercent = l.fiveHour.usedPercent;
+    this.analytics.limits.fiveHour.resetsAt = l.fiveHour.resetsAt;
+    this.analytics.limits.sevenDay.usedPercent = l.sevenDay.usedPercent;
+    this.analytics.limits.sevenDay.resetsAt = l.sevenDay.resetsAt;
+    this.analytics.limits.updatedMs = l.updatedMs;
+  }
+
   private build(live: LiveLightcode[], children: HubChild[]): HomeGroup[] {
     const groups: HomeGroup[] = [];
     const assistant = new HomeGroup();
@@ -261,7 +289,21 @@ export class HomeModel {
     }
     this.sortGroups(groups);
     groups.unshift(assistant);
+    groups.splice(1, 0, this.analyticsGroup());
     return groups;
+  }
+
+  /** The pseudo-session group for the dashboard, first after the assistant. */
+  private analyticsGroup(): HomeGroup {
+    const group = new HomeGroup();
+    group.key = ANALYTICS;
+    group.name = "Analytics";
+    const row = new HomeRow();
+    row.key = ANALYTICS;
+    row.title = "Analytics";
+    row.started = true;
+    group.rows.push(row);
+    return group;
   }
 
   private rowOfLive(l: LiveLightcode, child: HubChild | null, assistant: boolean): HomeRow {
@@ -350,6 +392,13 @@ export class HomeModel {
 
   /** Show a session in the pane (its key, or its pid as text). False with a message when it cannot be shown. */
   async show(target: string): Promise<boolean> {
+    if (target === ANALYTICS) {
+      this.message.value = "";
+      this.detach();
+      this.sink.reset();
+      this.shown.value = ANALYTICS;
+      return true;
+    }
     const row = this.rowOf(target);
     if (row === null) {
       this.message.value = "no session " + target;
@@ -377,6 +426,13 @@ export class HomeModel {
   /** Send keys or a paste to the shown session; false when none is shown or it did not take them. */
   async input(text: string): Promise<boolean> {
     const key = this.shown.value;
+    if (key === ANALYTICS) {
+      if (text === "q" || text === "\x1b") {
+        await this.previous();
+        return true;
+      }
+      return true;
+    }
     if (key.length === 0) {
       this.message.value = "no session is shown";
       return false;

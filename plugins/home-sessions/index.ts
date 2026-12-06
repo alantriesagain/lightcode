@@ -10,6 +10,8 @@ const MENU = "Sessions";
 const OSC_SHOW = 7737;
 const NEW_HERE = "home-sessions.new-here";
 const NEW_IN = "home-sessions.new-in";
+const ANALYTICS = "analytics";
+const ANALYTICS_ACTION = "home-sessions.analytics";
 
 /** The last path part of a folder, for a project the records do not name. */
 const folderName = (folder: string): string => {
@@ -119,11 +121,14 @@ lightcode.plugin({
           return ta < tb ? -1 : ta > tb ? 1 : 0;
         });
         const rows: lightcode.MenuRow[] = [];
+        api.keys.action({ id: ANALYTICS_ACTION, run: () => show(ANALYTICS) });
+        rows.push({ label: "Analytics", action: ANALYTICS_ACTION, order: rows.length });
+        if (sorted.length > 0) rows.push({ label: "-", order: rows.length });
         let project = "";
         for (const l of sorted) {
           const name = l.project.length > 0 ? names.get(l.project) ?? l.project : folderName(l.folder);
           if (name !== project) {
-            if (rows.length > 0) rows.push({ label: "-", order: rows.length });
+            if (rows.length > 0 && rows[rows.length - 1].label !== "-") rows.push({ label: "-", order: rows.length });
             project = name;
           }
           const target = targetOf(l);
@@ -133,7 +138,7 @@ lightcode.plugin({
           const title = l.title.length > 0 ? l.title : target;
           rows.push({ label: mark + " " + name + " · " + title, action: id, order: rows.length });
         }
-        if (rows.length > 0) rows.push({ label: "-", order: rows.length });
+        if (rows.length > 0 && rows[rows.length - 1].label !== "-") rows.push({ label: "-", order: rows.length });
         rows.push({ label: "New session here", action: NEW_HERE, order: rows.length });
         rows.push({ label: "New session in…", action: NEW_IN, order: rows.length });
         api.ui.menus(MENU, rows);

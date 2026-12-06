@@ -5,8 +5,9 @@
 import { ATTR_INVERSE, COLOR_DEFAULT, TemplateResult, View, VtScreen, colorName, html, signal } from "@lightstart/light/native/tui";
 import { Utf8Decoder } from "@lightstart/light/native/tui/input.ts";
 import { trail } from "@lightstart/lib/log.ts";
-import { HomeModel } from "./model.ts";
+import { ANALYTICS, HomeModel } from "./model.ts";
 import type { PaneSink } from "./model.ts";
+import { AnalyticsView } from "./analytics-view.ts";
 
 const SYNC_TIMEOUT_MS = 100;
 const HOME_OSC = 7737;
@@ -168,6 +169,7 @@ export class HomeScreen extends View {
   readonly rows = signal(24);
   /** Called when the shown session asks home to close (7737;quit). */
   onQuit: (() => void) | null = null;
+  readonly analyticsView: AnalyticsView;
   private readonly paneView: PaneView;
 
   constructor(model: HomeModel, pane: VtPane, cols: number, rows: number) {
@@ -177,6 +179,8 @@ export class HomeScreen extends View {
     this.cols.value = cols;
     this.rows.value = rows;
     this.paneView = new PaneView(pane);
+    this.analyticsView = new AnalyticsView(model.analytics);
+    this.analyticsView.cols.value = cols;
     pane.onPrivate = (code: number, data: string): void => {
       this.privateOsc(code, data);
     };
@@ -186,7 +190,13 @@ export class HomeScreen extends View {
   resized(cols: number, rows: number): void {
     this.cols.value = cols;
     this.rows.value = rows;
+    this.analyticsView.cols.value = cols;
     void this.model.resize(Math.max(1, cols), Math.max(1, rows));
+  }
+
+  override dispose(): void {
+    this.analyticsView.stop();
+    super.dispose();
   }
 
   /** The shown session's own sequences: `7737;show;<key>` shows that session, `7737;quit` closes home. */
@@ -218,6 +228,10 @@ export class HomeScreen extends View {
 
   override render(): unknown {
     if (this.model.shown.value.length === 0) return this.emptyView();
+    if (this.model.shown.value === ANALYTICS) {
+      this.analyticsView.cols.value = this.cols.value;
+      return html`<div flex=1 direction="column">${this.analyticsView}</div>`;
+    }
     return html`<div flex=1 direction="column">${this.paneView}</div>`;
   }
 }
