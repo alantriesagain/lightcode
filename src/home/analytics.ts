@@ -21,6 +21,7 @@ import type { SessionRecordMeta } from "../conversation/journal-types.ts";
 import type { Limits } from "../conversation/session-store.ts";
 import type { LiveLightcode } from "../hub/protocol.ts";
 import type { Records } from "../services/records.ts";
+import { TaskFilter, listTasks } from "../services/records-query.ts";
 
 /** The most marks `live` keeps, newest last. */
 export const LIVE_MARKS = 200;
@@ -95,6 +96,8 @@ class Ev {
   waitedMs = 0;
   by = "";
   tag = "";
+  text = "";
+  subject = "";
 }
 
 /** Parse event lines into `Ev`s, skipping a line that does not parse. */
@@ -123,6 +126,8 @@ const eventsOf = (lines: string[]): Ev[] => {
     e.waitedMs = num(r["waitedMs"], 0);
     e.by = str(r["by"]);
     e.tag = str(r["tag"]);
+    e.text = str(r["text"]);
+    e.subject = str(r["subject"]);
     out.push(e);
   }
   return out;
@@ -192,6 +197,8 @@ export class LiveMark {
   session = "";
   /** "turn-ok", "turn-failed", "request", "commit" or "note". */
   kind = "";
+  /** What the mark says: a note's text, a commit's subject, the prompt a turn started from. */
+  text = "";
 }
 
 /** Today's totals for the live strip. */
@@ -225,6 +232,17 @@ export class SessionRow {
   contextFill = -1;
   costToday = 0;
   tokensToday = 0;
+  /** Turns that ended today, and the session's turns in all. */
+  turnsToday = 0;
+  turns = 0;
+  /** When its record last changed. */
+  updatedMs = 0;
+  /** Whether a lightcode runs it now. */
+  running = false;
+  summary = "";
+  transcript = "";
+  /** The last few notes its agent wrote, newest last. */
+  notes: string[] = [];
 }
 
 /** A project's day as `projects` answers it. */
@@ -241,6 +259,19 @@ export class ProjectRow {
   tokensToday = 0;
   /** The median turn's duration in seconds. */
   medianSeconds = 0;
+  /** The keys of its running sessions, newest activity first. */
+  running: string[] = [];
+}
+
+/** A task as its tab lists it, with the project's name beside its id. */
+export class TaskRow {
+  id = "";
+  project = "";
+  projectName = "";
+  title = "";
+  state = "";
+  sessions: string[] = [];
+  updatedMs = 0;
 }
 
 /** The comparison `now` has with `before`, as a signed percent. */
@@ -549,15 +580,24 @@ export class Analytics {
     const marks: LiveMark[] = [];
     for (const m of this.records.sessions()) {
       const key = m.agent + "-" + m.id;
+      let prompt = "";
       for (const e of this.eventsOfMeta(m)) {
+        if (e.kind === TURN_START) prompt = e.text;
         if (e.at >= since && e.at <= now) {
           const mark = new LiveMark();
           mark.at = e.at;
           mark.session = key;
-          if (e.kind === TURN_END) mark.kind = e.outcome === "ok" ? "turn-ok" : "turn-failed";
-          else if (e.kind === REQUEST_OPEN) mark.kind = "request";
-          else if (e.kind === COMMIT) mark.kind = "commit";
-          else if (e.kind === NOTE) mark.kind = "note";
+          if (e.kind === TURN_END) {
+            mark.kind = e.outcome === "ok" ? "turn-ok" : "turn-failed";
+            mark.text = prompt;
+          } else if (e.kind === REQUEST_OPEN) mark.kind = "request";
+          else if (e.kind === COMMIT) {
+            mark.kind = "commit";
+            mark.text = e.subject;
+          } else if (e.kind === NOTE) {
+            mark.kind = "note";
+            mark.text = e.text;
+          }
           if (mark.kind.length > 0) marks.push(mark);
         }
         if (e.at >= todayStart && e.at <= now) {
@@ -634,6 +674,112 @@ export class Analytics {
     return rows;
   }
 
+  /** A session record as a row; `live` is the lightcode running it, when one is. */
+  private rowOfMeta(meta: SessionRecordMeta, live: LiveLightcode | null, now: number): SessionRow {
+    const todayStart = startOfDay(now);
+    const names = this.projectNames();
+    const key = meta.agent + "-" + meta.id;
+    const project = live !== null && live.project.length > 0 ? live.project : meta.project;
+    const row = new SessionRow();
+    row.key = key;
+    row.project = project;
+    row.projectName = names.get(project) ?? project;
+    row.title = live !== null && live.title.length > 0 ? live.title : meta.title;
+    row.state = live !== null ? live.state : meta.state;
+    row.running = live !== null;
+    row.updatedMs = meta.updatedMs;
+    row.turns = meta.turns;
+    row.summary = meta.summary;
+    row.transcript = meta.transcript;
+    const events = this.events(meta.agent, meta.id);
+    const answered = new Set<string>();
+    for (const e of events) if (e.kind === REQUEST_ANSWER && e.id.length > 0) answered.add(e.id);
+    let openAt = -1;
+    let turnStart = -1;
+    let lastEnd: Ev | null = null;
+    for (const e of events) {
+      if (e.kind === REQUEST_OPEN && e.id.length > 0 && !answered.has(e.id)) {
+        if (openAt < 0 || e.at < openAt) openAt = e.at;
+      } else if (e.kind === TURN_START) {
+        turnStart = e.at;
+      } else if (e.kind === TURN_END) {
+        turnStart = -1;
+        lastEnd = e;
+        if (e.at >= todayStart && e.at <= now) {
+          row.costToday += e.costUsd;
+          row.tokensToday += e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
+          row.turnsToday += 1;
+        }
+      } else if (e.kind === NOTE && e.text.length > 0) {
+        row.notes.push(e.text);
+        if (row.notes.length > 4) row.notes.shift();
+      }
+    }
+    if (live !== null && live.state === WAITING && openAt >= 0) row.waitingMs = now - openAt;
+    if (live !== null && live.state === WORKING && turnStart >= 0) row.turnAgeMs = now - turnStart;
+    if (lastEnd !== null) {
+      row.context = lastEnd.context;
+      row.contextSize = lastEnd.contextSize;
+      row.contextFill = lastEnd.contextSize > 0 ? lastEnd.context / lastEnd.contextSize : -1;
+    }
+    return row;
+  }
+
+  /** Every session the records and the hub know, across projects: the running ones first, newest activity first. */
+  allSessions(now: number = Date.now()): SessionRow[] {
+    const live = new Map<string, LiveLightcode>();
+    for (const l of this.lightcodes) if (l.agent.length > 0 || l.session.length > 0) live.set(l.key(), l);
+    const seen = new Set<string>();
+    const rows: SessionRow[] = [];
+    for (const m of this.records.sessions()) {
+      const key = m.agent + "-" + m.id;
+      seen.add(key);
+      const l = live.get(key);
+      rows.push(this.rowOfMeta(m, l !== undefined ? l : null, now));
+    }
+    for (const l of this.lightcodes) {
+      const key = l.key();
+      if (seen.has(key) || (l.agent.length === 0 && l.session.length === 0)) continue;
+      const meta = this.records.readMeta(l.agent, l.session);
+      if (meta !== null) rows.push(this.rowOfMeta(meta, l, now));
+    }
+    rows.sort((a: SessionRow, b: SessionRow): number => {
+      if (a.running !== b.running) return a.running ? -1 : 1;
+      if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    });
+    return rows;
+  }
+
+  /** A project's tasks, grouped later by the view: `filter` is "all", "open" (todo, doing, blocked) or "done". */
+  tasks(filter: string): TaskRow[] {
+    const none: TaskRow[] = [];
+    const all = listTasks(this.records, new TaskFilter());
+    const names = this.projectNames();
+    const out: TaskRow[] = [];
+    for (const t of all) {
+      const open = t.state === "todo" || t.state === "doing" || t.state === "blocked";
+      if (filter === "open" && !open) continue;
+      if (filter === "done" && t.state !== "done") continue;
+      const row = new TaskRow();
+      row.id = t.id;
+      row.project = t.project;
+      row.projectName = names.get(t.project) ?? t.project;
+      row.title = t.title;
+      row.state = t.state;
+      for (const s of t.sessions) row.sessions.push(s);
+      row.updatedMs = t.updatedMs;
+      out.push(row);
+    }
+    out.sort((a: TaskRow, b: TaskRow): number => {
+      if (a.projectName !== b.projectName) return a.projectName < b.projectName ? -1 : 1;
+      if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    if (out.length === 0) return none;
+    return out;
+  }
+
   /** Each project's day: cost and share, turns, commits, lines and the median turn, by cost. */
   projects(now: number): ProjectRow[] {
     const todayStart = startOfDay(now);
@@ -671,6 +817,32 @@ export class Analytics {
           row.removed += e.removed;
         }
       }
+    }
+    for (const l of this.lightcodes) {
+      if (l.agent.length === 0 && l.session.length === 0) continue;
+      let row = rows.get(l.project);
+      if (row === undefined) {
+        // A lightcode may name its project by the name the records show it as.
+        for (const candidate of rows.values()) if (candidate.name === l.project) { row = candidate; break; }
+      }
+      if (row === undefined) continue;
+      row.running.push(l.key());
+    }
+    const updatedOf = (key: string): number => {
+      for (const l of this.lightcodes) {
+        if (l.key() !== key) continue;
+        const m = this.records.readMeta(l.agent, l.session);
+        return m !== null ? m.updatedMs : 0;
+      }
+      return 0;
+    };
+    for (const row of rows.values()) {
+      row.running.sort((a: string, b: string): number => {
+        const au = updatedOf(a);
+        const bu = updatedOf(b);
+        if (au !== bu) return bu - au;
+        return a < b ? -1 : a > b ? 1 : 0;
+      });
     }
     let total = 0;
     for (const row of rows.values()) total += row.costUsd;

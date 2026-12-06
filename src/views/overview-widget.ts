@@ -1,8 +1,8 @@
-// The Overview column's widget (ASSISTANT.md): home's analytics dashboard as a column of the
-// assistant's lightcode, beside its chat. It reads the run's records root and the store's limits,
-// refreshes the hub's live list once a second, and draws the dashboard for the column's width. A
-// press on a session row writes home's private OSC when this lightcode runs inside home; elsewhere
-// it does nothing.
+// The Overview column's widget (ASSISTANT.md): home's dashboard and its lists as the tabs of one
+// column of the assistant's lightcode, beside its chat. It reads the run's records root and the
+// store's limits, refreshes the hub's live list once a second, and draws the tab shown for the
+// column's width. Enter on a session row writes home's private OSC when this lightcode runs inside
+// home; elsewhere it does nothing.
 import { AnalyticsView } from "../home/analytics-view.ts";
 import { Analytics } from "../home/analytics.ts";
 import type { Limits } from "../conversation/session-store.ts";
@@ -14,6 +14,7 @@ import screenController from "../controllers/screen.ts";
 import kernelController from "../controllers/kernel.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
+import { OverviewHost } from "./overview-tabs.ts";
 
 /** Home's private sequence to show a session (home-sessions writes the same). */
 const OSC_SHOW = 7737;
@@ -23,6 +24,7 @@ export class OverviewWidget extends AnalyticsView {
   private ready = false;
   private readonly hub: HubClient | null;
   private pulling = false;
+  private host: OverviewHost | null = null;
 
   constructor(recordsRoot: string, limits: Limits, hubRoot: string, now: () => number = (): number => Date.now()) {
     super(new Analytics(new Records(recordsRoot), limits, []), now);
@@ -30,6 +32,7 @@ export class OverviewWidget extends AnalyticsView {
     this.ready = true;
     this.mediumHeat = true;
     this.columnLayout = true;
+    this.onlySummary = true;
     this.onShowSession = (key: string) => this.showSession(key);
     if (this.hub !== null) void this.pull();
   }
@@ -42,6 +45,8 @@ export class OverviewWidget extends AnalyticsView {
     }
     if (this.hub !== null) void this.pull();
     super.refresh();
+    const host = this.host;
+    if (host !== null) host.bump();
   }
 
   /** Read the hub's live list into the analytics' `lightcodes`, once at a time. */
@@ -73,16 +78,28 @@ export class OverviewWidget extends AnalyticsView {
   mount(owner: string, title: string, order: number, colsAt: (cols: number) => number): void {
     const screen = screenController.current;
     const widget = this;
-    const column = new Column("overview", title, order, this, (cols: number): number => {
+    const host = new OverviewHost(this.analytics, this, (key: string) => this.showSession(key));
+    this.host = host;
+    const column = new Column("overview", title, order, host.view, (cols: number): number => {
       widget.cols.value = cols;
       return colsAt(cols);
     }, 0, 0, null, null);
+    column.tabHost = host;
     screen.addColumn(owner, column);
     screen.addMenuEntry(owner, new MenuEntry("Pane", title, "app.focus.overview", 8.5));
-    const bind = new Binder(kernelController.current.actions, owner, "");
+    const bind = new Binder(kernelController.current.actions, owner, "overview");
     bind.add("app.focus.overview", ["f4"], "overview", (_key: KeyEvent) => {
       screen.focus("overview");
       return true;
     });
+    bind.add("overview.tab.next", ["tab"], "next tab", (_key: KeyEvent) => {
+      host.nextTab();
+      return true;
+    });
+    bind.add("overview.up", ["up"], "move", (_key: KeyEvent) => host.step(-1));
+    bind.add("overview.down", ["down"], "move", (_key: KeyEvent) => host.step(1));
+    bind.add("overview.enter", ["enter"], "show the session", (_key: KeyEvent) => host.enter());
+    bind.add("overview.filter", ["char:f"], "filter tasks", (_key: KeyEvent) => host.filter());
+    this.refresh();
   }
 }

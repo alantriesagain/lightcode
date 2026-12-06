@@ -193,7 +193,9 @@ export class AnalyticsView extends View {
   mediumHeat = false;
   /** Whether the view is a column of the assistant (its medium layout stacks the tiles and lists); false for home's whole window. */
   columnLayout = false;
-  private readonly now: () => number;
+  /** Whether the lists and the live strip are left to their own tabs (the assistant's Overview tab); false for home's whole window. */
+  onlySummary = false;
+  readonly now: () => number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private tiles: Tile[] = [];
   private activity: ActivityReport | null = null;
@@ -467,19 +469,34 @@ export class AnalyticsView extends View {
     for (let i = 0; i < 5; i++) tiles.push(this.tile(i, wide));
     const compact: unknown[] = [];
     for (let i = 0; i < 5; i++) compact.push(this.compactTile(i));
-    const live = html`<div direction="column" gap=0>
+    const live = this.onlySummary
+      ? html`<div direction="column" gap=0>${this.liveRow(wide)}</div>`
+      : html`<div direction="column" gap=0>
       ${this.liveRow(wide)}
       <pixel-canvas height=2 .draw=${(c: PixelCanvas) => this.drawLive(c)} .background=${BG}></pixel-canvas>
     </div>`;
+    const lists = this.onlySummary
+      ? html``
+      : html`<div direction="row" flex=1 gap=1>
+          <div flex=1 direction="column">${this.sessionLines(wide)}</div>
+          <div flex=1 direction="column">${this.projectLines(wide)}</div>
+        </div>`;
+    const listsStacked = this.onlySummary
+      ? html``
+      : html`<div direction="column" flex=1 gap=1>
+          <div direction="column">${this.sessionLines(false)}</div>
+          <div direction="column">${this.projectLines(false)}</div>
+        </div>`;
     if (narrow) {
       return html`<div flex=1 direction="column" padding=1 gap=0>
         ${this.header(counts)}
         <div direction="column" gap=0>${compact}</div>
+        ${this.onlySummary ? this.liveRow(false) : html``}
         <div height=7>${this.activityBlock(false)}</div>
-        <div direction="column" flex=1 gap=0>
+        ${this.onlySummary ? html`` : html`<div direction="column" flex=1 gap=0>
           <div direction="column">${this.sessionLines(false)}</div>
           <div direction="column">${this.projectLines(false)}</div>
-        </div>
+        </div>`}
       </div>`;
     }
     if (!wide) {
@@ -504,10 +521,7 @@ export class AnalyticsView extends View {
           <div height=9>${this.activityBlock(false)}</div>
           ${this.mediumHeat ? html`<div height=9>${this.heatBlock()}</div>` : html`<div></div>`}
         </div>
-        <div direction="column" flex=1 gap=1>
-          <div direction="column">${this.sessionLines(false)}</div>
-          <div direction="column">${this.projectLines(false)}</div>
-        </div>
+        ${listsStacked}
       </div>`;
     }
     return html`<div flex=1 direction="column" padding=1 gap=1>
@@ -515,10 +529,7 @@ export class AnalyticsView extends View {
       <div direction="row" height=9 gap=1>${tiles}</div>
       ${live}
       <div direction="row" height=11 gap=1>${this.activityBlock(true)}${this.heatBlock()}</div>
-      <div direction="row" flex=1 gap=1>
-        <div flex=1 direction="column">${this.sessionLines(true)}</div>
-        <div flex=1 direction="column">${this.projectLines(true)}</div>
-      </div>
+      ${lists}
     </div>`;
   }
 }
