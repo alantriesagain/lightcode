@@ -10,13 +10,17 @@
 //   turn.end        ms, costUsd, tokensIn, tokensOut, cacheRead, cacheWrite, thinking (this turn's
 //                   own, not the session's running totals), outcome ("ok" | "error" |
 //                   "interrupted" | "limit"), reason (the agent's words for a turn that did not end
-//                   ok), calls (tool calls the turn made)
+//                   ok), calls (tool calls the turn made), tools (those calls by category:
+//                   {read, edit, run, search, agent, other}), added, removed (lines the turn's
+//                   edits added and removed), context, contextSize (tokens in the context window
+//                   at the turn's end, and its size; 0 when the agent does not say)
 //   request.open    id, kind (the request's category: "permission" | "question" | "plan" | ...),
 //                   name, summary
 //   request.answer  id, kind, waitedMs, by ("user" | "assistant" | "agent" for one the agent
 //                   withdrew or answered itself), outcome ("answered" | "cancelled")
 //   files           paths (folder-relative, the files the turn changed)
-//   commit          sha, subject (one event per commit HEAD gained during the turn)
+//   commit          sha, subject, added, removed, files (one event per commit HEAD gained
+//                   while the session ran, read from git once the turn ends)
 //   todos           items ([{text, status}]: the agent's todo list as it last wrote it)
 //   subagent.start  id (the call), agentType, description, background (boolean)
 //   subagent.end    id, status ("done" | "failed" | "stopped"), summary

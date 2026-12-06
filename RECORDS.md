@@ -43,11 +43,11 @@ Every line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`:
 | Kind | Fields |
 |---|---|
 | `turn.start` | `from` (`user`, `assistant`, `queue`, `task`, or another session's key), `text` (the prompt's first 500 characters) |
-| `turn.end` | `ms`, `costUsd`, `tokensIn`, `tokensOut`, `cacheRead`, `cacheWrite`, `thinking` (the turn's own), `outcome`, `reason`, `calls` |
+| `turn.end` | `ms`, `costUsd`, `tokensIn`, `tokensOut`, `cacheRead`, `cacheWrite`, `thinking` (the turn's own), `outcome`, `reason`, `calls`, `tools` (calls by category: `read`, `edit`, `run`, `search`, `agent`, `other`), `added`, `removed` (lines its edits changed), `context`, `contextSize` (tokens in the context window at its end, and its size) |
 | `request.open` | `id`, `kind` (`permission`, `question`, `plan`, ...), `name`, `summary` |
 | `request.answer` | `id`, `kind`, `waitedMs`, `by` (`user`, `assistant`, `agent`), `outcome` (`answered`, `cancelled`) |
 | `files` | `paths`: the files the turn changed, folder-relative |
-| `commit` | `sha`, `subject` |
+| `commit` | `sha`, `subject`, `added`, `removed`, `files` (a commit HEAD gained while the session ran) |
 | `todos` | `items`: the agent's todo list as it last wrote it, `[{text, status}]` |
 | `subagent.start`, `subagent.end` | `id`, `agentType`, `description`, `background`; `status`, `summary` |
 | `limit` | `resetsAt` (epoch seconds), `text` |
