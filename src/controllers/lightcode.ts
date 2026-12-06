@@ -17,6 +17,8 @@ import { AgentChoice, HarnessFile, Onboarding, folderCarries, runOnboarding } fr
 import { FLUSH_AFTER, FLUSH_RENDER, FLUSH_VIEWS, Renderer, TInput, frames } from "@lightstart/light/native/tui";
 import { Selftest } from "../selftest.ts";
 import { Store } from "../services/store.ts";
+import { LimitsStore } from "../services/limits.ts";
+import { OverviewWidget } from "../views/overview-widget.ts";
 import type { Config } from "../services/store.ts";
 import { ControlServer, HubRegistrar } from "../hub/control.ts";
 import { Controller } from "@lightstart/light/controller/class.ts";
@@ -107,9 +109,24 @@ export class LightcodeController extends Controller {
     }
   }
 
+  /** The Overview column, in the assistant's lightcode alone: home's dashboard where the code column was, the files and tools columns stepped aside for it. */
+  private mountOverview(w: Lightcode): void {
+    if (!run.current.assistant) return;
+    // The dashboard takes the whole right side: the code, files and tools columns step aside.
+    for (const id of ["code", "side", "tools"]) {
+      const column = w.host.screen.column(id);
+      if (column !== null) w.host.screen.removeOwner(column.owner);
+      for (const panel of w.host.screen.panelsIn(id).slice()) w.host.screen.removeOwner(panel.owner);
+    }
+    const store = settings.current.store;
+    const limitsRoot = store !== null ? store.root : run.current.hubRoot;
+    const limits = store !== null ? store.limitsStore.limits() : new LimitsStore(limitsRoot).limits();
+    const overview = new OverviewWidget(run.current.recordsRoot, limits, run.current.hubRoot);
+    overview.mount("overview", "Overview", 2, (_cols: number): number => 0);
+  }
+
   /** This lightcode's control endpoint, and its registration with the hub `run.current` names (none for a test that does not ask). */
-  private async startControl(w: Lightcode): Promise<void> {
-    const control = new ControlServer(w.host.conversation, () => w.host.session.live());
+  private async startControl(w: Lightcode): Promise<void> {    const control = new ControlServer(w.host.conversation, () => w.host.session.live());
     w.host.session.control = control;
     await control.start();
     const hub = new HubRegistrar(() => control.live(), run.current.hubRoot);
@@ -176,6 +193,7 @@ export class LightcodeController extends Controller {
       w.start(current.plugins, current.state, current.extra);
       logger.registerCommands(w.host.kernel);
     }
+    this.mountOverview(w);
     if (current.load) await w.host.session.load(w.host.folder, w.host.hooks);
     if (this.opened.length > 0) w.host.screen.tell(this.opened);
     // A test's start mounts no renderer: --prompt goes once the folder is trusted, as mounted's run does.
@@ -223,6 +241,7 @@ export class LightcodeController extends Controller {
     if (config !== null && config.keymap.length > 0) host.keys.keymap.value = config.keymap;
     w.start(config !== null ? config.plugins : null, store !== null ? store.stateFile() : new NoStateFile(), []);
     logger.registerCommands(host.kernel);
+    this.mountOverview(w);
     // --trust: the folder trusted for this run, nothing asked and nothing kept (scripts, selftests).
     // Its harness goes in use now: start loaded the plugins and config while the folder was untrusted.
     if (app.args.flag("trust")) {

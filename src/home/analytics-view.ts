@@ -2,9 +2,10 @@
 // analytics answers, a live strip, the activity chart beside the busy-hours heatmap, and the
 // sessions and projects lists. It reads an Analytics built once by home and refreshes it every
 // second, so a dashboard left open follows the records and the hub's live list.
-import { View, frames, html, signal } from "@lightstart/light/native/tui";
+import { MouseEvent, View, frames, html, signal } from "@lightstart/light/native/tui";
 import "@lightstart/light/native/tui/dashboard.ts";
 import type { TemplateResult } from "@lightstart/light/native/tui";
+import { palette } from "@lightstart/tui/palette.ts";
 import {
   PixelCanvas,
   areaChart,
@@ -23,10 +24,9 @@ import { Analytics } from "./analytics.ts";
 import type { ActivityReport, HourGrid, LiveReport, ProjectRow, SessionRow, Tile } from "./analytics.ts";
 
 const BG = rgb(11, 13, 16);
-const BG_TEXT = "#0b0d10";
-const MUTED = "#7d8592";
-const LABEL = "#94a3b8";
-const VALUE = "#f1f5f9";
+const MUTED = palette.dim;
+const LABEL = palette.dim;
+const VALUE = palette.paneText;
 const GREEN = "#34d399";
 const RED = "#f87171";
 const VIOLET = "#a78bfa";
@@ -134,6 +134,23 @@ const comparisonColor = (tile: Tile): string => {
   return good ? GREEN : RED;
 };
 
+const SPARK_BLOCKS = ["\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588"];
+
+/** A one-row sparkline of `values`, the last `cells` of them, in block characters. */
+const sparkText = (values: number[], cells: number): string => {
+  if (values.length === 0 || cells <= 0) return "";
+  let top = 0;
+  for (const v of values) if (v > top) top = v;
+  if (top <= 0) top = 1;
+  const start = Math.max(0, values.length - cells);
+  let out = "";
+  for (let i = start; i < values.length; i++) {
+    const at = Math.max(0, Math.min(SPARK_BLOCKS.length - 1, Math.round((values[i] / top) * (SPARK_BLOCKS.length - 1))));
+    out += SPARK_BLOCKS[at];
+  }
+  return out;
+};
+
 const truncate = (text: string, width: number): string => (text.length <= width ? text : text.slice(0, width));
 const padEnd = (text: string, width: number): string => {
   let out = truncate(text, width);
@@ -170,6 +187,12 @@ export class AnalyticsView extends View {
   readonly cols = signal(160);
   /** Bumped on each refresh so the template redraws. */
   readonly revision = signal(0);
+  /** A press on a session row asks for that session (null: the rows do nothing). */
+  onShowSession: ((key: string) => void) | null = null;
+  /** Whether a medium-width column draws the heatmap under the activity chart (false for home's whole-window screen). */
+  mediumHeat = false;
+  /** Whether the view is a column of the assistant (its medium layout stacks the tiles and lists); false for home's whole window. */
+  columnLayout = false;
   private readonly now: () => number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private tiles: Tile[] = [];
@@ -387,7 +410,7 @@ export class AnalyticsView extends View {
         padEnd(contextText(row), 8);
       if (wide) rest += " " + padEnd("$" + row.costToday.toFixed(2), 7) + " " + padEnd(compactText(row.tokensToday), 7);
       lines.push(
-        html`<p wrap="none"><span fg=${stateColor(row.state)} bold>${stateMark(row.state)}</span><span fg=${MUTED}>${rest}</span></p>`,
+        html`<p wrap="none" @mousedown=${(e: MouseEvent) => this.pressSession(e, row.key)}><span fg=${stateColor(row.state)} bold>${stateMark(row.state)}</span><span fg=${MUTED}>${rest}</span></p>`,
       );
     }
     return lines;
@@ -405,30 +428,96 @@ export class AnalyticsView extends View {
     return lines;
   }
 
+  private pressSession(e: MouseEvent, key: string): void {
+    if (e.button !== 0) return;
+    const fn = this.onShowSession;
+    if (fn !== null) fn(key);
+  }
+
+  /** A narrow column's tile: the label, the value and unit in text, the comparison and a one-row sparkline. */
+  private compactTile(index: number): TemplateResult {
+    const tile = this.tiles[index];
+    if (tile === undefined) return html`<div height=1></div>`;
+    const big = bigOf(index, tile);
+    const unit = unitOf(index, big);
+    let detail = comparisonText(tile);
+    let detailColor = comparisonColor(tile);
+    if (index === 1) {
+      detail = "week " + String(Math.round(this.analytics.limits.sevenDay.usedPercent)) + "%";
+      detailColor = MUTED;
+    }
+    return html`<div direction="row" height=1>
+      <p wrap="none" width=15 fg=${LABEL}>${TILE_LABELS[index]}</p>
+      <p wrap="none" fg=${VALUE} bold>${big.text + " " + unit}</p>
+      <p wrap="none" fg=${detailColor}>${"  " + detail}</p>
+      <p wrap="none" fg=${VALUE}>${"  " + sparkText(tile.series, 12)}</p>
+    </div>`;
+  }
+
   render(): unknown {
     this.revision.value;
     const width = this.cols.value;
     const wide = width >= 140;
+    const narrow = width < 90;
     const running = this.sessions.length;
     let waiting = 0;
     for (const row of this.sessions) if (row.state === "waiting") waiting += 1;
     const counts = String(running) + " running \u00b7 " + String(waiting) + " waiting";
     const tiles: unknown[] = [];
     for (let i = 0; i < 5; i++) tiles.push(this.tile(i, wide));
-    const chart = wide
-      ? html`<div direction="row" flex=1 gap=1>${this.activityBlock(wide)}${this.heatBlock()}</div>`
-      : html`<div direction="row" flex=1 gap=1>${this.activityBlock(wide)}</div>`;
-    return html`<div flex=1 direction="column" padding=1 gap=1 bg=${BG_TEXT}>
+    const compact: unknown[] = [];
+    for (let i = 0; i < 5; i++) compact.push(this.compactTile(i));
+    const live = html`<div direction="column" gap=0>
+      ${this.liveRow(wide)}
+      <pixel-canvas height=2 .draw=${(c: PixelCanvas) => this.drawLive(c)} .background=${BG}></pixel-canvas>
+    </div>`;
+    if (narrow) {
+      return html`<div flex=1 direction="column" padding=1 gap=0>
+        ${this.header(counts)}
+        <div direction="column" gap=0>${compact}</div>
+        <div height=7>${this.activityBlock(false)}</div>
+        <div direction="column" flex=1 gap=0>
+          <div direction="column">${this.sessionLines(false)}</div>
+          <div direction="column">${this.projectLines(false)}</div>
+        </div>
+      </div>`;
+    }
+    if (!wide) {
+      if (!this.columnLayout) {
+        return html`<div flex=1 direction="column" padding=1 gap=1>
+          ${this.header(counts)}
+          <div direction="row" height=9 gap=1>${tiles}</div>
+          ${live}
+          <div height=9>${this.activityBlock(false)}</div>
+          <div direction="row" flex=1 gap=1>
+            <div flex=1 direction="column">${this.sessionLines(false)}</div>
+            <div flex=1 direction="column">${this.projectLines(false)}</div>
+          </div>
+        </div>`;
+      }
+      return html`<div flex=1 direction="column" padding=1 gap=1>
+        ${this.header(counts)}
+        <div direction="row" height=9 gap=1>${tiles.slice(0, 3)}</div>
+        <div direction="row" height=9 gap=1>${tiles.slice(3)}</div>
+        ${live}
+        <div direction="column" gap=1>
+          <div height=9>${this.activityBlock(false)}</div>
+          ${this.mediumHeat ? html`<div height=9>${this.heatBlock()}</div>` : html`<div></div>`}
+        </div>
+        <div direction="column" flex=1 gap=1>
+          <div direction="column">${this.sessionLines(false)}</div>
+          <div direction="column">${this.projectLines(false)}</div>
+        </div>
+      </div>`;
+    }
+    return html`<div flex=1 direction="column" padding=1 gap=1>
       ${this.header(counts)}
       <div direction="row" height=9 gap=1>${tiles}</div>
-      <div direction="column" gap=0>
-        ${this.liveRow(wide)}
-        <pixel-canvas height=2 .draw=${(c: PixelCanvas) => this.drawLive(c)} .background=${BG}></pixel-canvas>
-      </div>
-      <div height=${wide ? 11 : 9}>${chart}</div>
+      ${live}
+      <div direction="row" height=11 gap=1>${this.activityBlock(true)}${this.heatBlock()}</div>
       <div direction="row" flex=1 gap=1>
-        <div flex=1 direction="column">${this.sessionLines(wide)}</div>
-        <div flex=1 direction="column">${this.projectLines(wide)}</div>
+        <div flex=1 direction="column">${this.sessionLines(true)}</div>
+        <div flex=1 direction="column">${this.projectLines(true)}</div>
       </div>
     </div>`;
   }
