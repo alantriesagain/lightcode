@@ -63,16 +63,27 @@ const weekdayOf = (at: number): number => {
 /** The local hour of the day, 0 to 23. */
 const hourOf = (at: number): number => new Date(at).getHours();
 
-/** A whole number without trailing noise, for a tile's detail line. */
+/** A number without trailing noise. */
 const numText = (n: number): string => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
+
+/** A compact token count: 1250 -> "1.3k", 1200000 -> "1.2M", 8100000000 -> "8.1B". */
+const compact = (n: number): string => {
+  const abs = Math.abs(n);
+  if (abs >= 1000000000) return numText(n / 1000000000) + "B";
+  if (abs >= 1000000) return numText(n / 1000000) + "M";
+  if (abs >= 1000) return numText(n / 1000) + "k";
+  return numText(n);
+};
 
 /** One event of a session as these answers read it: only the fields they need. */
 class Ev {
   at = 0;
   kind = "";
   costUsd = 0;
+  tokensIn = 0;
   tokensOut = 0;
   cacheRead = 0;
+  cacheWrite = 0;
   outcome = "";
   reason = "";
   ms = 0;
@@ -97,8 +108,10 @@ const eventsOf = (lines: string[]): Ev[] => {
     e.at = num(r["at"], 0);
     e.kind = str(r["kind"]);
     e.costUsd = num(r["costUsd"], 0);
+    e.tokensIn = num(r["tokensIn"], 0);
     e.tokensOut = num(r["tokensOut"], 0);
     e.cacheRead = num(r["cacheRead"], 0);
+    e.cacheWrite = num(r["cacheWrite"], 0);
     e.outcome = str(r["outcome"]);
     e.reason = str(r["reason"]);
     e.ms = num(r["ms"], 0);
@@ -211,6 +224,7 @@ export class SessionRow {
   /** context / contextSize of the last turn.end, -1 when unknown. */
   contextFill = -1;
   costToday = 0;
+  tokensToday = 0;
 }
 
 /** A project's day as `projects` answers it. */
@@ -224,6 +238,7 @@ export class ProjectRow {
   commits = 0;
   added = 0;
   removed = 0;
+  tokensToday = 0;
   /** The median turn's duration in seconds. */
   medianSeconds = 0;
 }
@@ -319,19 +334,26 @@ export class Analytics {
     return names;
   }
 
-  /** The four dashboard tiles: cost, rate limit, waiting on you, failed turns. */
+  /** The five dashboard tiles: cost, rate limit, waiting on you, failed turns, tokens. */
   tiles(now: number): Tile[] {
     const todayStart = startOfDay(now);
     const yesterdayStart = startOfDay(todayStart - 1);
     const yesterdaySame = yesterdayStart + (now - todayStart);
     const currentHour = startOfHour(now);
     const costSeries = zeros(24);
+    const tokenSeries = zeros(24);
     const waitSeries = zeros(24);
     const failSeries = zeros(24);
     const live = this.liveKeys();
 
     let costToday = 0;
     let costBefore = 0;
+    let tokensToday = 0;
+    let tokensBefore = 0;
+    let tokensInToday = 0;
+    let tokensOutToday = 0;
+    let cacheReadToday = 0;
+    let cacheWriteToday = 0;
     let turnsToday = 0;
     let failedToday = 0;
     let turnsBefore = 0;
@@ -349,16 +371,24 @@ export class Analytics {
         if (e.kind === TURN_END) {
           if (e.at >= todayStart && e.at <= now) {
             costToday += e.costUsd;
+            const tokens = e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
+            tokensToday += tokens;
+            tokensInToday += e.tokensIn;
+            tokensOutToday += e.tokensOut;
+            cacheReadToday += e.cacheRead;
+            cacheWriteToday += e.cacheWrite;
             turnsToday += 1;
             const failed = e.outcome !== "" && e.outcome !== "ok";
             if (failed) failedToday += 1;
             const index = seriesIndex(e.at, currentHour);
             if (index >= 0) {
               costSeries[index] += e.costUsd;
+              tokenSeries[index] += tokens;
               if (failed) failSeries[index] += 1;
             }
           } else if (e.at >= yesterdayStart && e.at <= yesterdaySame) {
             costBefore += e.costUsd;
+            tokensBefore += e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
             turnsBefore += 1;
             if (e.outcome !== "" && e.outcome !== "ok") failedBefore += 1;
           }
@@ -416,11 +446,25 @@ export class Analytics {
     failed.comparison = compare(shareToday, shareBefore, false);
     failed.series = failSeries;
 
+    const tokens = new Tile();
+    tokens.value = tokensToday;
+    tokens.unit = "tok";
+    tokens.detail =
+      "in " +
+      compact(tokensInToday) +
+      " \u00b7 out " +
+      compact(tokensOutToday) +
+      " \u00b7 cache " +
+      compact(cacheReadToday + cacheWriteToday);
+    tokens.comparison = compare(tokensToday, tokensBefore, false);
+    tokens.series = tokenSeries;
+
     const out: Tile[] = [];
     out.push(cost);
     out.push(rate);
     out.push(waiting);
     out.push(failed);
+    out.push(tokens);
     return out;
   }
 
@@ -566,7 +610,10 @@ export class Analytics {
         } else if (e.kind === TURN_END) {
           turnStart = -1;
           lastEnd = e;
-          if (e.at >= todayStart && e.at <= now) row.costToday += e.costUsd;
+          if (e.at >= todayStart && e.at <= now) {
+            row.costToday += e.costUsd;
+            row.tokensToday += e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
+          }
         }
       }
       if (l.state === WAITING && openAt >= 0) row.waitingMs = now - openAt;
@@ -611,6 +658,7 @@ export class Analytics {
         if (e.kind === TURN_END) {
           row.turns += 1;
           row.costUsd += e.costUsd;
+          row.tokensToday += e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
           let list = durations.get(m.project);
           if (list === undefined) {
             list = [];

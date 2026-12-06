@@ -66,14 +66,16 @@ const main = async (): Promise<void> => {
     ms: number,
     context: number,
     contextSize: number,
+    tokensIn: number,
+    cacheWrite: number,
   ): void => {
     records.event(agent, id, "turn.end", when, {
       ms,
       costUsd,
-      tokensIn: 0,
+      tokensIn,
       tokensOut,
       cacheRead,
-      cacheWrite: 0,
+      cacheWrite,
       thinking: 0,
       outcome,
       reason,
@@ -102,12 +104,12 @@ const main = async (): Promise<void> => {
   meta("s2", "claude", projA.id, folderA, "waiting", "s2 title");
   meta("s3", "acp", projB.id, folderB, "idle", "s3 title");
 
-  turn("claude", "s1", at(7, 10), 2, 30, 10, "ok", "", 2000, 1000, 8000);
-  turn("claude", "s1", at(7, 14, 30), 3, 100, 50, "ok", "", 6000, 2000, 8000);
-  turn("claude", "s2", at(7, 14), 1, 20, 5, "error", "boom", 4000, 500, 8000);
-  turn("acp", "s3", at(7, 13), 0, 10, 0, "ok", "", 1000, 100, 4000);
-  turn("acp", "s3", at(6, 10), 4, 40, 20, "ok", "", 2000, 100, 4000);
-  turn("acp", "s3", at(6, 11), 0, 0, 0, "error", "no", 3000, 100, 4000);
+  turn("claude", "s1", at(7, 10), 2, 200000, 2000000, "ok", "", 2000, 1000, 8000, 1000000, 100000);
+  turn("claude", "s1", at(7, 14, 30), 3, 300000, 3000000, "ok", "", 6000, 2000, 8000, 1500000, 200000);
+  turn("claude", "s2", at(7, 14), 1, 50000, 200000, "error", "boom", 4000, 500, 8000, 100000, 50000);
+  turn("acp", "s3", at(7, 13), 0, 100000, 700000, "ok", "", 1000, 100, 4000, 500000, 0);
+  turn("acp", "s3", at(6, 10), 4, 100000, 600000, "ok", "", 2000, 100, 4000, 500000, 0);
+  turn("acp", "s3", at(6, 11), 0, 0, 500000, "error", "no", 3000, 100, 4000, 300000, 0);
 
   requestOpen("claude", "s1", at(7, 9), "ra");
   requestAnswer("claude", "s1", at(7, 9, 5), "ra", 300000, "agent");
@@ -153,7 +155,7 @@ const main = async (): Promise<void> => {
   const analytics = new Analytics(records, limits, live);
 
   const tiles: Tile[] = analytics.tiles(now);
-  eqn("four tiles", tiles.length, 4);
+  eqn("five tiles", tiles.length, 5);
   eq("cost unit", tiles[0].unit, "$");
   eqn("cost today", tiles[0].value, 6);
   eqn("cost compares with yesterday", tiles[0].comparison.percent, 50);
@@ -186,14 +188,25 @@ const main = async (): Promise<void> => {
   failExpected[22] = 1;
   eq("failed hourly series", seriesText(tiles[3].series), seriesText(failExpected));
 
+  eqn("tokens today", tiles[4].value, 10000000);
+  eq("tokens unit", tiles[4].unit, "tok");
+  eq("tokens detail", tiles[4].detail, "in 3.1M \u00b7 out 650k \u00b7 cache 6.3M");
+  eqn("tokens compare with yesterday", tiles[4].comparison.percent, 400);
+  ok("tokens up is bad", tiles[4].comparison.upGood === false);
+  const tokenExpected = zeros();
+  tokenExpected[18] = 3300000;
+  tokenExpected[21] = 1300000;
+  tokenExpected[22] = 5400000;
+  eq("tokens hourly series", seriesText(tiles[4].series), seriesText(tokenExpected));
+
   const activity = analytics.activity(now, 61);
   eqn("activity points", activity.points.length, 61);
   eqn("activity first minute", activity.points[0].at, at(7, 14));
-  eqn("activity at 14:00 output", activity.points[0].output, 20);
-  eqn("activity at 14:00 cache", activity.points[0].cacheRead, 5);
-  eqn("activity at 14:30 output", activity.points[30].output, 100);
-  eqn("activity at 14:30 cache", activity.points[30].cacheRead, 50);
-  eqn("activity max", activity.max, 150);
+  eqn("activity at 14:00 output", activity.points[0].output, 50000);
+  eqn("activity at 14:00 cache", activity.points[0].cacheRead, 200000);
+  eqn("activity at 14:30 output", activity.points[30].output, 300000);
+  eqn("activity at 14:30 cache", activity.points[30].cacheRead, 3000000);
+  eqn("activity max", activity.max, 3300000);
   eqn("activity markers", activity.markers.length, 2);
   eq("activity marker one", activity.markers[0].session + "|" + activity.markers[0].kind, "claude-s2|failed");
   eq("activity marker two", activity.markers[1].session + "|" + activity.markers[1].kind, "claude-s2|request");
@@ -232,11 +245,13 @@ const main = async (): Promise<void> => {
   eqn("session not working age", rows[0].turnAgeMs, -1);
   eqn("session context fill", rows[0].contextFill, 0.0625);
   eqn("session cost today", rows[0].costToday, 1);
+  eqn("session tokens today", rows[0].tokensToday, 400000);
   eq("working session second", rows[1].key, "claude-s1");
   eqn("working session not waiting", rows[1].waitingMs, -1);
   eqn("working turn age", rows[1].turnAgeMs, 300000);
   eqn("working context fill", rows[1].contextFill, 0.25);
   eqn("working cost today", rows[1].costToday, 5);
+  eqn("working tokens today", rows[1].tokensToday, 8300000);
 
   const projects: ProjectRow[] = analytics.projects(now);
   eqn("two projects", projects.length, 2);
@@ -248,12 +263,14 @@ const main = async (): Promise<void> => {
   eqn("project commits", projects[0].commits, 1);
   eqn("project added", projects[0].added, 5);
   eqn("project removed", projects[0].removed, 2);
+  eqn("project tokens", projects[0].tokensToday, 8700000);
   eqn("project median seconds", projects[0].medianSeconds, 4);
   eq("project by cost second", projects[1].project, projB.id);
   eqn("second project cost", projects[1].costUsd, 0);
   eqn("second project share", projects[1].share, 0);
   eqn("second project turns", projects[1].turns, 1);
   eqn("second project median seconds", projects[1].medianSeconds, 1);
+  eqn("second project tokens", projects[1].tokensToday, 1300000);
 
   const before = analytics.reads;
   records.event("claude", "s1", "note", now, { tag: "user", text: "late", by: "user" });
