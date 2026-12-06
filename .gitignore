@@ -11,3 +11,4 @@ src/runtime/build-info.ts
 src/harness/bench/results/
 .light/
 src/harness/bench/orchestrate/results/
+.pnpm-store/
