@@ -1,0 +1,642 @@
+// The analytics dashboard's data layer (ASSISTANT.md, The home UI): what a orchestrator of
+// coding-agent sessions needs to see, read from the records store for a given `now`. Spending, the
+// account's rate limits, where sessions wait on the user, what fails and what got done. Every
+// answer is a plain class the view draws; every list is bounded. Each session's parsed events are
+// cached by its events file's size (as records.skillRuns does), so a once-a-second refresh rereads
+// only the files that grew; `reads` counts those content reads for the test.
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import {
+  COMMIT,
+  NOTE,
+  REQUEST_ANSWER,
+  REQUEST_OPEN,
+  TURN_END,
+  TURN_START,
+  WAITING,
+  WORKING,
+} from "../conversation/journal-types.ts";
+import type { SessionRecordMeta } from "../conversation/journal-types.ts";
+import type { Limits } from "../conversation/session-store.ts";
+import type { LiveLightcode } from "../hub/protocol.ts";
+import type { Records } from "../services/records.ts";
+
+/** The most marks `live` keeps, newest last. */
+export const LIVE_MARKS = 200;
+/** The most activity markers `activity` keeps, newest last. */
+export const ACTIVITY_MARKERS = 500;
+
+const HOUR_MS = 3600000;
+const MINUTE_MS = 60000;
+const DAY_MS = 86400000;
+
+/** A part of a session's folder name (records.ts's rule). */
+const namePart = (text: string): string => text.replace(/[^A-Za-z0-9._-]/g, "_");
+
+/** The local calendar day `at` falls in, as its first millisecond. */
+const startOfDay = (at: number): number => {
+  const d = new Date(at);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+
+/** The local hour `at` falls in, as its first millisecond. */
+const startOfHour = (at: number): number => {
+  const d = new Date(at);
+  d.setMinutes(0, 0, 0);
+  return d.getTime();
+};
+
+/** The minute `at` falls in, as its first millisecond. */
+const startOfMinute = (at: number): number => {
+  const d = new Date(at);
+  d.setSeconds(0, 0);
+  return d.getTime();
+};
+
+/** The local weekday, Monday first (0 = Monday). */
+const weekdayOf = (at: number): number => {
+  const d = new Date(at);
+  return (d.getDay() + 6) % 7;
+};
+
+/** The local hour of the day, 0 to 23. */
+const hourOf = (at: number): number => new Date(at).getHours();
+
+/** A whole number without trailing noise, for a tile's detail line. */
+const numText = (n: number): string => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
+
+/** One event of a session as these answers read it: only the fields they need. */
+class Ev {
+  at = 0;
+  kind = "";
+  costUsd = 0;
+  tokensOut = 0;
+  cacheRead = 0;
+  outcome = "";
+  reason = "";
+  ms = 0;
+  added = 0;
+  removed = 0;
+  context = 0;
+  contextSize = 0;
+  id = "";
+  waitedMs = 0;
+  by = "";
+  tag = "";
+}
+
+/** Parse event lines into `Ev`s, skipping a line that does not parse. */
+const eventsOf = (lines: string[]): Ev[] => {
+  const out: Ev[] = [];
+  for (const line of lines) {
+    if (line.length === 0) continue;
+    const r = recordOf(parseJson(line));
+    if (r === null) continue;
+    const e = new Ev();
+    e.at = num(r["at"], 0);
+    e.kind = str(r["kind"]);
+    e.costUsd = num(r["costUsd"], 0);
+    e.tokensOut = num(r["tokensOut"], 0);
+    e.cacheRead = num(r["cacheRead"], 0);
+    e.outcome = str(r["outcome"]);
+    e.reason = str(r["reason"]);
+    e.ms = num(r["ms"], 0);
+    e.added = num(r["added"], 0);
+    e.removed = num(r["removed"], 0);
+    e.context = num(r["context"], 0);
+    e.contextSize = num(r["contextSize"], 0);
+    e.id = str(r["id"]);
+    e.waitedMs = num(r["waitedMs"], 0);
+    e.by = str(r["by"]);
+    e.tag = str(r["tag"]);
+    out.push(e);
+  }
+  return out;
+};
+
+/** A session's parsed events and its file's size when they were read. */
+class EventCache {
+  size = -1;
+  events: Ev[] = [];
+}
+
+/** A tile's comparison with the same span before: a signed percent and whether up is good. */
+export class TileComparison {
+  percent = 0;
+  upGood = false;
+}
+
+/** One tile: its value and unit, a detail line, the comparison, and 24 hourly points. */
+export class Tile {
+  value = 0;
+  unit = "";
+  detail = "";
+  /** When a rate-limit window resets (epoch ms, 0 when not a limit). */
+  resetsAt = 0;
+  comparison = new TileComparison();
+  series: number[] = [];
+}
+
+/** One minute of the activity series: output and cache-read tokens, stacked. */
+export class ActivityMinute {
+  at = 0;
+  output = 0;
+  cacheRead = 0;
+}
+
+/** A point on the activity strip: a failed turn or a request opened. */
+export class ActivityMarker {
+  at = 0;
+  session = "";
+  /** "failed" or "request". */
+  kind = "";
+}
+
+/** What `activity` answers: per-minute series, their stacked max, and the markers. */
+export class ActivityReport {
+  points: ActivityMinute[] = [];
+  max = 0;
+  markers: ActivityMarker[] = [];
+}
+
+/** One weekday-and-hour cell of the by-hour grid (weekday 0 is Monday). */
+export class HourCell {
+  weekday = 0;
+  hour = 0;
+  turns = 0;
+}
+
+/** The 7 x 24 turn grid and its maximum cell. */
+export class HourGrid {
+  cells: HourCell[] = [];
+  max = 0;
+}
+
+/** One mark on the live strip: when, the session's key, and the kind. */
+export class LiveMark {
+  at = 0;
+  session = "";
+  /** "turn-ok", "turn-failed", "request", "commit" or "note". */
+  kind = "";
+}
+
+/** Today's totals for the live strip. */
+export class LiveToday {
+  turns = 0;
+  commits = 0;
+  added = 0;
+  removed = 0;
+}
+
+/** What `live` answers: the marks, newest last, and today's counts. */
+export class LiveReport {
+  marks: LiveMark[] = [];
+  today = new LiveToday();
+}
+
+/** A running session as `sessions` answers it. */
+export class SessionRow {
+  key = "";
+  project = "";
+  projectName = "";
+  title = "";
+  state = "";
+  /** How long it has waited on the user (ms), -1 when it is not waiting. */
+  waitingMs = -1;
+  /** The current turn's age (ms), -1 when no turn runs. */
+  turnAgeMs = -1;
+  context = 0;
+  contextSize = 0;
+  /** context / contextSize of the last turn.end, -1 when unknown. */
+  contextFill = -1;
+  costToday = 0;
+}
+
+/** A project's day as `projects` answers it. */
+export class ProjectRow {
+  project = "";
+  name = "";
+  costUsd = 0;
+  /** Its share of today's total cost, 0 to 1. */
+  share = 0;
+  turns = 0;
+  commits = 0;
+  added = 0;
+  removed = 0;
+  /** The median turn's duration in seconds. */
+  medianSeconds = 0;
+}
+
+/** The comparison `now` has with `before`, as a signed percent. */
+const compare = (now: number, before: number, upGood: boolean): TileComparison => {
+  const c = new TileComparison();
+  c.upGood = upGood;
+  if (before === 0) c.percent = now === 0 ? 0 : 100;
+  else c.percent = ((now - before) / before) * 100;
+  return c;
+};
+
+/** The 24-point series index of `at` for the hours ending with `currentHour`, or -1 when outside. */
+const seriesIndex = (at: number, currentHour: number): number => {
+  const hoursAgo = Math.round((currentHour - startOfHour(at)) / HOUR_MS);
+  if (hoursAgo < 0 || hoursAgo > 23) return -1;
+  return 23 - hoursAgo;
+};
+
+const zeros = (n: number): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(0);
+  return out;
+};
+
+/** The median of `values` (already a number[]), 0 when empty. */
+const median = (values: number[]): number => {
+  if (values.length === 0) return 0;
+  values.sort((a: number, b: number): number => a - b);
+  const mid = Math.floor(values.length / 2);
+  return values.length % 2 === 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+};
+
+export class Analytics {
+  readonly records: Records;
+  readonly limits: Limits;
+  readonly lightcodes: LiveLightcode[];
+  /** How many events files were read whole (not served from the size cache). */
+  reads = 0;
+  private readonly cache = new Map<string, EventCache>();
+
+  constructor(records: Records, limits: Limits, lightcodes: LiveLightcode[]) {
+    this.records = records;
+    this.limits = limits;
+    this.lightcodes = lightcodes;
+  }
+
+  private keyOf(agent: string, id: string): string {
+    return agent + "\u0000" + id;
+  }
+
+  /** A session's events, reread only when its events file's size changed. */
+  private events(agent: string, id: string): Ev[] {
+    if (this.records.memory) return eventsOf(this.records.events(agent, id, 0));
+    const key = this.keyOf(agent, id);
+    const path = join(this.records.root, "sessions", namePart(agent + "-" + id), "events.jsonl");
+    let size = 0;
+    try {
+      size = statSync(path).size;
+    } catch {
+      size = 0;
+    }
+    let hit = this.cache.get(key);
+    if (hit !== undefined && hit.size === size) return hit.events;
+    let events: Ev[] = [];
+    if (size > 0) {
+      this.reads += 1;
+      events = eventsOf(this.records.events(agent, id, 0));
+    }
+    if (hit === undefined) {
+      hit = new EventCache();
+      this.cache.set(key, hit);
+    }
+    hit.size = size;
+    hit.events = events;
+    return events;
+  }
+
+  private eventsOfMeta(m: SessionRecordMeta): Ev[] {
+    return this.events(m.agent, m.id);
+  }
+
+  private liveKeys(): Set<string> {
+    const keys = new Set<string>();
+    for (const l of this.lightcodes) if (l.agent.length > 0 || l.session.length > 0) keys.add(l.key());
+    return keys;
+  }
+
+  private projectNames(): Map<string, string> {
+    const names = new Map<string, string>();
+    for (const p of this.records.projects()) names.set(p.id, p.name);
+    return names;
+  }
+
+  /** The four dashboard tiles: cost, rate limit, waiting on you, failed turns. */
+  tiles(now: number): Tile[] {
+    const todayStart = startOfDay(now);
+    const yesterdayStart = startOfDay(todayStart - 1);
+    const yesterdaySame = yesterdayStart + (now - todayStart);
+    const currentHour = startOfHour(now);
+    const costSeries = zeros(24);
+    const waitSeries = zeros(24);
+    const failSeries = zeros(24);
+    const live = this.liveKeys();
+
+    let costToday = 0;
+    let costBefore = 0;
+    let turnsToday = 0;
+    let failedToday = 0;
+    let turnsBefore = 0;
+    let failedBefore = 0;
+    let minutesToday = 0;
+    let minutesBefore = 0;
+    let openNow = 0;
+
+    for (const m of this.records.sessions()) {
+      const key = m.agent + "-" + m.id;
+      const events = this.eventsOfMeta(m);
+      const answered = new Set<string>();
+      for (const e of events) if (e.kind === REQUEST_ANSWER && e.id.length > 0) answered.add(e.id);
+      for (const e of events) {
+        if (e.kind === TURN_END) {
+          if (e.at >= todayStart && e.at <= now) {
+            costToday += e.costUsd;
+            turnsToday += 1;
+            const failed = e.outcome !== "" && e.outcome !== "ok";
+            if (failed) failedToday += 1;
+            const index = seriesIndex(e.at, currentHour);
+            if (index >= 0) {
+              costSeries[index] += e.costUsd;
+              if (failed) failSeries[index] += 1;
+            }
+          } else if (e.at >= yesterdayStart && e.at <= yesterdaySame) {
+            costBefore += e.costUsd;
+            turnsBefore += 1;
+            if (e.outcome !== "" && e.outcome !== "ok") failedBefore += 1;
+          }
+        } else if (e.kind === REQUEST_ANSWER && e.by === "user") {
+          const minutes = e.waitedMs / MINUTE_MS;
+          if (e.at >= todayStart && e.at <= now) {
+            minutesToday += minutes;
+            const index = seriesIndex(e.at, currentHour);
+            if (index >= 0) waitSeries[index] += minutes;
+          } else if (e.at >= yesterdayStart && e.at <= yesterdaySame) {
+            minutesBefore += minutes;
+          }
+        } else if (e.kind === REQUEST_OPEN && e.id.length > 0 && !answered.has(e.id)) {
+          if (live.has(key)) {
+            openNow += 1;
+            if (e.at >= todayStart && e.at <= now) {
+              const minutes = (now - e.at) / MINUTE_MS;
+              minutesToday += minutes;
+              const index = seriesIndex(e.at, currentHour);
+              if (index >= 0) waitSeries[index] += minutes;
+            }
+          }
+        }
+      }
+    }
+
+    const shareToday = turnsToday === 0 ? 0 : (failedToday / turnsToday) * 100;
+    const shareBefore = turnsBefore === 0 ? 0 : (failedBefore / turnsBefore) * 100;
+
+    const cost = new Tile();
+    cost.value = costToday;
+    cost.unit = "$";
+    cost.comparison = compare(costToday, costBefore, false);
+    cost.series = costSeries;
+
+    const rate = new Tile();
+    rate.value = this.limits.fiveHour.usedPercent;
+    rate.unit = "%";
+    rate.resetsAt = this.limits.fiveHour.resetsAt * 1000;
+    rate.detail = "week " + numText(this.limits.sevenDay.usedPercent) + "%";
+    rate.comparison = compare(0, 0, false);
+    rate.series = costSeries.slice();
+
+    const waiting = new Tile();
+    waiting.value = openNow;
+    waiting.unit = "open";
+    waiting.detail = numText(minutesToday) + "m waited";
+    waiting.comparison = compare(minutesToday, minutesBefore, false);
+    waiting.series = waitSeries;
+
+    const failed = new Tile();
+    failed.value = shareToday;
+    failed.unit = "%";
+    failed.detail = String(failedToday) + " of " + String(turnsToday);
+    failed.comparison = compare(shareToday, shareBefore, false);
+    failed.series = failSeries;
+
+    const out: Tile[] = [];
+    out.push(cost);
+    out.push(rate);
+    out.push(waiting);
+    out.push(failed);
+    return out;
+  }
+
+  /** Per-minute output and cache-read tokens over the last `minutes`, with failure and request markers. */
+  activity(now: number, minutes: number): ActivityReport {
+    const report = new ActivityReport();
+    const count = minutes > 0 ? minutes : 0;
+    const current = startOfMinute(now);
+    const start = current - (count - 1) * MINUTE_MS;
+    for (let i = 0; i < count; i++) {
+      const point = new ActivityMinute();
+      point.at = start + i * MINUTE_MS;
+      report.points.push(point);
+    }
+    const markers: ActivityMarker[] = [];
+    for (const m of this.records.sessions()) {
+      const key = m.agent + "-" + m.id;
+      for (const e of this.eventsOfMeta(m)) {
+        if (e.at < start || e.at > now) continue;
+        if (e.kind === TURN_END) {
+          const index = Math.floor((startOfMinute(e.at) - start) / MINUTE_MS);
+          if (index >= 0 && index < report.points.length) {
+            report.points[index].output += e.tokensOut;
+            report.points[index].cacheRead += e.cacheRead;
+          }
+          if (e.outcome !== "" && e.outcome !== "ok") {
+            const mark = new ActivityMarker();
+            mark.at = e.at;
+            mark.session = key;
+            mark.kind = "failed";
+            markers.push(mark);
+          }
+        } else if (e.kind === REQUEST_OPEN) {
+          const mark = new ActivityMarker();
+          mark.at = e.at;
+          mark.session = key;
+          mark.kind = "request";
+          markers.push(mark);
+        }
+      }
+    }
+    for (const point of report.points) {
+      const total = point.output + point.cacheRead;
+      if (total > report.max) report.max = total;
+    }
+    markers.sort((a: ActivityMarker, b: ActivityMarker): number => {
+      if (a.at !== b.at) return a.at - b.at;
+      if (a.session !== b.session) return a.session < b.session ? -1 : 1;
+      return a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0;
+    });
+    if (markers.length > ACTIVITY_MARKERS) markers.splice(0, markers.length - ACTIVITY_MARKERS);
+    report.markers = markers;
+    return report;
+  }
+
+  /** Turns over the last four weeks as a weekday-by-hour grid, Monday first. */
+  byHour(now: number): HourGrid {
+    const grid = new HourGrid();
+    for (let weekday = 0; weekday < 7; weekday++)
+      for (let hour = 0; hour < 24; hour++) {
+        const cell = new HourCell();
+        cell.weekday = weekday;
+        cell.hour = hour;
+        grid.cells.push(cell);
+      }
+    const since = now - 28 * DAY_MS;
+    for (const m of this.records.sessions())
+      for (const e of this.eventsOfMeta(m)) {
+        if (e.kind !== TURN_END || e.at < since || e.at > now) continue;
+        const index = weekdayOf(e.at) * 24 + hourOf(e.at);
+        grid.cells[index].turns += 1;
+      }
+    for (const cell of grid.cells) if (cell.turns > grid.max) grid.max = cell.turns;
+    return grid;
+  }
+
+  /** Marks from every session in the last `seconds`, newest last, and today's counts. */
+  live(now: number, seconds: number): LiveReport {
+    const report = new LiveReport();
+    const since = now - seconds * 1000;
+    const todayStart = startOfDay(now);
+    const marks: LiveMark[] = [];
+    for (const m of this.records.sessions()) {
+      const key = m.agent + "-" + m.id;
+      for (const e of this.eventsOfMeta(m)) {
+        if (e.at >= since && e.at <= now) {
+          const mark = new LiveMark();
+          mark.at = e.at;
+          mark.session = key;
+          if (e.kind === TURN_END) mark.kind = e.outcome === "ok" ? "turn-ok" : "turn-failed";
+          else if (e.kind === REQUEST_OPEN) mark.kind = "request";
+          else if (e.kind === COMMIT) mark.kind = "commit";
+          else if (e.kind === NOTE) mark.kind = "note";
+          if (mark.kind.length > 0) marks.push(mark);
+        }
+        if (e.at >= todayStart && e.at <= now) {
+          if (e.kind === TURN_END) report.today.turns += 1;
+          else if (e.kind === COMMIT) {
+            report.today.commits += 1;
+            report.today.added += e.added;
+            report.today.removed += e.removed;
+          }
+        }
+      }
+    }
+    marks.sort((a: LiveMark, b: LiveMark): number => {
+      if (a.at !== b.at) return a.at - b.at;
+      if (a.session !== b.session) return a.session < b.session ? -1 : 1;
+      return a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0;
+    });
+    if (marks.length > LIVE_MARKS) marks.splice(0, marks.length - LIVE_MARKS);
+    report.marks = marks;
+    return report;
+  }
+
+  /** The running sessions, waiting ones first; `now` defaults to the clock. */
+  sessions(live: LiveLightcode[], now: number = Date.now()): SessionRow[] {
+    const todayStart = startOfDay(now);
+    const names = this.projectNames();
+    const rows: SessionRow[] = [];
+    for (const l of live) {
+      if (l.agent.length === 0 && l.session.length === 0) continue;
+      const key = l.key();
+      const meta = this.records.readMeta(l.agent, l.session);
+      const project = l.project.length > 0 ? l.project : meta !== null ? meta.project : "";
+      const row = new SessionRow();
+      row.key = key;
+      row.project = project;
+      row.projectName = names.get(project) ?? project;
+      row.title = l.title.length > 0 ? l.title : meta !== null ? meta.title : "";
+      row.state = l.state;
+      const events = this.events(l.agent, l.session);
+      const answered = new Set<string>();
+      for (const e of events) if (e.kind === REQUEST_ANSWER && e.id.length > 0) answered.add(e.id);
+      let openAt = -1;
+      let turnStart = -1;
+      let lastEnd: Ev | null = null;
+      for (const e of events) {
+        if (e.kind === REQUEST_OPEN && e.id.length > 0 && !answered.has(e.id)) {
+          if (openAt < 0 || e.at < openAt) openAt = e.at;
+        } else if (e.kind === TURN_START) {
+          turnStart = e.at;
+        } else if (e.kind === TURN_END) {
+          turnStart = -1;
+          lastEnd = e;
+          if (e.at >= todayStart && e.at <= now) row.costToday += e.costUsd;
+        }
+      }
+      if (l.state === WAITING && openAt >= 0) row.waitingMs = now - openAt;
+      if (l.state === WORKING && turnStart >= 0) row.turnAgeMs = now - turnStart;
+      if (lastEnd !== null) {
+        row.context = lastEnd.context;
+        row.contextSize = lastEnd.contextSize;
+        row.contextFill = lastEnd.contextSize > 0 ? lastEnd.context / lastEnd.contextSize : -1;
+      }
+      rows.push(row);
+    }
+    rows.sort((a: SessionRow, b: SessionRow): number => {
+      const aw = a.state === WAITING ? 0 : 1;
+      const bw = b.state === WAITING ? 0 : 1;
+      if (aw !== bw) return aw - bw;
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    });
+    return rows;
+  }
+
+  /** Each project's day: cost and share, turns, commits, lines and the median turn, by cost. */
+  projects(now: number): ProjectRow[] {
+    const todayStart = startOfDay(now);
+    const rows = new Map<string, ProjectRow>();
+    const durations = new Map<string, number[]>();
+    for (const p of this.records.projects()) {
+      const row = new ProjectRow();
+      row.project = p.id;
+      row.name = p.name;
+      rows.set(p.id, row);
+    }
+    for (const m of this.records.sessions()) {
+      let row = rows.get(m.project);
+      if (row === undefined) {
+        row = new ProjectRow();
+        row.project = m.project;
+        row.name = m.project;
+        rows.set(m.project, row);
+      }
+      for (const e of this.eventsOfMeta(m)) {
+        if (e.at < todayStart || e.at > now) continue;
+        if (e.kind === TURN_END) {
+          row.turns += 1;
+          row.costUsd += e.costUsd;
+          let list = durations.get(m.project);
+          if (list === undefined) {
+            list = [];
+            durations.set(m.project, list);
+          }
+          list.push(e.ms);
+        } else if (e.kind === COMMIT) {
+          row.commits += 1;
+          row.added += e.added;
+          row.removed += e.removed;
+        }
+      }
+    }
+    let total = 0;
+    for (const row of rows.values()) total += row.costUsd;
+    const out: ProjectRow[] = [];
+    for (const row of rows.values()) {
+      row.share = total > 0 ? row.costUsd / total : 0;
+      row.medianSeconds = median(durations.get(row.project) ?? []) / 1000;
+      out.push(row);
+    }
+    out.sort((a: ProjectRow, b: ProjectRow): number => {
+      if (a.costUsd !== b.costUsd) return b.costUsd - a.costUsd;
+      if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+      return a.project < b.project ? -1 : a.project > b.project ? 1 : 0;
+    });
+    return out;
+  }
+}
