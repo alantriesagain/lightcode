@@ -156,22 +156,27 @@ output, the cursor, the alternate screen, OSC titles, clipboard and notification
 terminal.
 
 `lightcode --home` (`src/modes/home.ts`) is its own light app, opening no project and loading no
-plugins itself. It shows one session at a time, filling the window. `src/home/model.ts` keeps a hub
-running and refreshes each second, following the live lightcodes the hub lists and the children it
-started. `src/home/screen.ts` draws the shown session's `VtScreen` as styled runs with its cursor,
-holding a frame while the session's output is synchronized (100 ms at most); with no session to show
-it draws the model's message centered in the empty window. Ctrl+Shift+Left and Ctrl+Shift+Right show
-the previous and next session.
+plugins itself. It shows one session at a time, filling the window, and opens on the assistant; until
+the assistant appears it draws the model's message. `src/home/model.ts` keeps a hub running and
+refreshes each second, following the live lightcodes the hub lists and the children it started.
+`src/home/screen.ts` draws the shown session's `VtScreen` as styled runs with its cursor, holding a
+frame while the session's output is synchronized (100 ms at most); with no session to show it draws
+the model's message centered in the empty window. Ctrl+Shift+Left and Ctrl+Shift+Right show the
+previous and next session. Home shows sessions only; the dashboard is the assistant's Overview
+column.
 
 The hub starts each child with `LIGHTCODE_IN_HOME=1` (`src/hub/children.ts`). The built-in
 `plugins/home-sessions` plugin does nothing without that variable; with it, it replaces its menu
-`Sessions` in the child's menu bar every few seconds (`api.ui.menus`) from `api.hub.live()`: one row
-per session, grouped by project with a `-` separator, a `●` on this lightcode's own session and a `!`
-on one waiting for the user, each row `<project> · <title or key>`. There is no New session row,
-since home has no folder picker; sessions start with the assistant or `lightcode --dir <folder>`.
-Choosing a row writes `ESC ] 7737 ; show ; <key> BEL` through `api.ui.write` to the terminal, and
-home's `VtScreen` hands OSC numbers it does not handle to `onPrivate` (`native/tui/vt.ts`), so home
-shows that session. The sequence never reaches the user's terminal.
+`Sessions` in the child's menu bar every few seconds (`api.ui.menus`) from `api.hub.live()`: an
+Overview row first, then one row per session, grouped by project with a `-` separator, a `●` on this
+lightcode's own session and a `!` on one waiting for the user, each row `<project> · <title or key>`.
+There is no New session row, since home has no folder picker; sessions start with the assistant or
+`lightcode --dir <folder>`. Choosing a row writes `ESC ] 7737 ; show ; <key> BEL` through
+`api.ui.write` to the terminal, and home's `VtScreen` hands OSC numbers it does not handle to
+`onPrivate` (`native/tui/vt.ts`), so home shows that session. Overview writes
+`ESC ] 7737 ; show ; <assistant key> ; overview BEL`; after showing the assistant, home sends its
+Overview column's F4 key to the session's input, and the session focuses the column itself. The
+sequence never reaches the user's terminal.
 
 Every key that is not Ctrl+Shift+Left, Ctrl+Shift+Right or Ctrl+] goes to the shown session raw,
 paste and focus reports included. Ctrl+] closes home and the sessions keep running. Mouse reports

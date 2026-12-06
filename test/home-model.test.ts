@@ -10,7 +10,7 @@ import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { DispatchRequest, LiveLightcode } from "../src/hub/protocol.ts";
-import { ANALYTICS, HomeGroup, HomeModel, HomeOptions, HomeRow } from "../src/home/model.ts";
+import { HomeGroup, HomeModel, HomeOptions, HomeRow } from "../src/home/model.ts";
 import type { PaneSink } from "../src/home/model.ts";
 import { BUILD_ID } from "../src/build.ts";
 
@@ -124,7 +124,8 @@ const module = async (): Promise<void> => {
   ok("it holds the assistant", first !== null && first.rows.length > 0 && first.rows[0].assistant);
   const assistantPid = model.assistantPid;
   ok("the model dispatched the assistant", assistantPid > 0);
-  eq("home opens on the analytics dashboard", model.firstToShow(), ANALYTICS);
+  eq("home opens on the assistant", model.firstToShow(), String(assistantPid));
+  eq("and shows it at once", model.shown.value, String(assistantPid));
 
   let said = "";
   const watch = client.attach(String(assistantPid), 100, 40, (text: string) => {
@@ -180,6 +181,14 @@ const module = async (): Promise<void> => {
     return sink.text.includes("got:hello");
   }, 4000);
   ok("the echo reaches the sink", echoed);
+
+  ok("a session can be shown on a column", await model.show(alphaKey, "overview"));
+  await model.input("\n");
+  const columnKey = await waitFor(async (): Promise<boolean> => {
+    await wait(10);
+    return sink.text.includes("\x1bOS");
+  }, 4000);
+  ok("the shown session gets the Overview column's key", columnKey);
 
   await model.next();
   eq("next shows the next session", model.shown.value, betaKey);

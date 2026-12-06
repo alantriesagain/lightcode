@@ -10,8 +10,7 @@ const MENU = "Sessions";
 const OSC_SHOW = 7737;
 const NEW_HERE = "home-sessions.new-here";
 const NEW_IN = "home-sessions.new-in";
-const ANALYTICS = "analytics";
-const ANALYTICS_ACTION = "home-sessions.analytics";
+const OVERVIEW_ACTION = "home-sessions.overview";
 
 /** The last path part of a folder, for a project the records do not name. */
 const folderName = (folder: string): string => {
@@ -43,9 +42,10 @@ lightcode.plugin({
     if (api.fs.env("LIGHTCODE_IN_HOME") !== "1") return;
     let refreshing = false;
 
-    /** Write home's private sequence: show the session `target`. */
-    const show = (target: string): boolean => {
-      api.ui.write("\x1b]" + String(OSC_SHOW) + ";show;" + target + "\x07");
+    /** Write home's private sequence: show the session `target`, then focus `column` in it. */
+    const show = (target: string, column = ""): boolean => {
+      const suffix = column.length > 0 ? ";" + column : "";
+      api.ui.write("\x1b]" + String(OSC_SHOW) + ";show;" + target + suffix + "\x07");
       return true;
     };
 
@@ -121,8 +121,12 @@ lightcode.plugin({
           return ta < tb ? -1 : ta > tb ? 1 : 0;
         });
         const rows: lightcode.MenuRow[] = [];
-        api.keys.action({ id: ANALYTICS_ACTION, run: () => show(ANALYTICS) });
-        rows.push({ label: "Analytics", action: ANALYTICS_ACTION, order: rows.length });
+        let overview = "";
+        for (const l of sorted) if (l.assistant) overview = targetOf(l);
+        if (overview.length > 0) {
+          api.keys.action({ id: OVERVIEW_ACTION, run: () => show(overview, "overview") });
+          rows.push({ label: "Overview", action: OVERVIEW_ACTION, order: rows.length });
+        }
         if (sorted.length > 0) rows.push({ label: "-", order: rows.length });
         let project = "";
         for (const l of sorted) {

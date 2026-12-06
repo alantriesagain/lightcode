@@ -32,7 +32,7 @@ const waitForMenu = async (w: Lightcode): Promise<boolean> => {
   return sessionsMenu(w).length > 0;
 };
 
-const live = (pid: number, project: string, session: string, state: string, title: string): LiveLightcode => {
+const live = (pid: number, project: string, session: string, state: string, title: string, assistant = false): LiveLightcode => {
   const l = new LiveLightcode();
   l.pid = pid;
   l.port = 1;
@@ -43,6 +43,7 @@ const live = (pid: number, project: string, session: string, state: string, titl
   l.session = session;
   l.state = state;
   l.title = title;
+  l.assistant = assistant;
   return l;
 };
 
@@ -58,6 +59,7 @@ const main = async (): Promise<void> => {
   };
   const alphaProcess = sleeper();
   const betaProcess = sleeper();
+  const assistantProcess = sleeper();
 
   const options = new HubOptions();
   options.recordsRoot = records;
@@ -67,6 +69,7 @@ const main = async (): Promise<void> => {
   const client = new HubClient(store);
   ok("a session in Alpha registers", await client.register(live(alphaProcess.pid, "Alpha", "s1", "waiting", "Waiting one")));
   ok("a session in Beta registers", await client.register(live(betaProcess.pid, "Beta", "s2", "idle", "Idle two")));
+  ok("the assistant registers", await client.register(live(assistantProcess.pid, "Assistant", "a1", "idle", "Assistant", true)));
 
   const folder = mkdtempSync(join(root, "app-"));
   mkdirSync(join(folder, "sub"));
@@ -86,11 +89,19 @@ const main = async (): Promise<void> => {
   ok("another project's session follows a separator", labels.includes("   Beta · Idle two") && labels.includes("-"));
   ok("each row runs an action", entries.filter((e: MenuEntry) => e.label !== "-").every((e: MenuEntry) => w.host.kernel.actions.find(e.action) !== null));
   ok("after the sessions and a separator, New session here and New session in…", labels.slice(-3).join("|") === "-|New session here|New session in…");
+  ok("the Sessions menu starts with Overview", labels[0] === "Overview");
 
   let written = "";
   w.host.screen.clipboard.onWrite = (text: string): void => {
     written += text;
   };
+  const overviewEntry = entries.find((e: MenuEntry) => e.label === "Overview");
+  const overviewAction = overviewEntry !== undefined ? w.host.kernel.actions.find(overviewEntry.action) : null;
+  ok("the Overview row's action is there", overviewAction !== null);
+  if (overviewAction !== null) overviewAction.onRun(new KeyEvent("none", "", false, false, false), 1);
+  eq("Overview shows the assistant and asks for its Overview column", written, "\x1b]7737;show;claude-a1;overview\x07");
+
+  written = "";
   const chosen = entries.find((e: MenuEntry) => e.label.includes("Waiting one"));
   const action = chosen !== undefined ? w.host.kernel.actions.find(chosen.action) : null;
   ok("the waiting row's action is there", action !== null);
@@ -161,6 +172,7 @@ const main = async (): Promise<void> => {
   delete process.env.LIGHTCODE_IN_HOME;
   alphaProcess.kill();
   betaProcess.kill();
+  assistantProcess.kill();
   ok("the hub stops", await client.stop());
   await wait(100);
   rmSync(root, { recursive: true, force: true });

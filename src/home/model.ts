@@ -13,9 +13,7 @@ import { HubClient, AttachHandle, HubStatus } from "../hub/client.ts";
 import { DispatchRequest, HubChild, LiveLightcode } from "../hub/protocol.ts";
 import { BUILD_ID } from "../build.ts";
 import { Records } from "../services/records.ts";
-import { LimitsStore } from "../services/limits.ts";
 import { prepareAssistant } from "../services/assistant.ts";
-import { Analytics } from "./analytics.ts";
 
 /** The screen's end of a shown session: the terminal output, and the pane's size. A new session starts with `reset()`. */
 export interface PaneSink {
@@ -83,8 +81,6 @@ export class HomeOptions {
 /** The assistant's group name and key. */
 const ASSISTANT = "assistant";
 const ASSISTANT_NAME = "Assistant";
-/** The pseudo-session key home shows as the analytics dashboard. */
-export const ANALYTICS = "analytics";
 
 /** What home says when it restarted a hub from another build. */
 const RESTARTED_MESSAGE = "The hub was from an older lightcode and was restarted; earlier sessions can be resumed from the assistant or /resume.";
@@ -103,7 +99,6 @@ class ProjectName {
 export class HomeModel {
   readonly hub: HubClient;
   readonly records: Records;
-  readonly analytics: Analytics;
   readonly assistantFolder: string;
   /** The list a view reads: the assistant's group first, then the projects by name. */
   readonly groups = signal<HomeGroup[]>([]);
@@ -114,9 +109,6 @@ export class HomeModel {
   /** The pid of the assistant the model runs, 0 when none is known. */
   assistantPid = 0;
 
-  /** The hub's live lightcodes, the array the analytics reads (updated in place each refresh). */
-  readonly live: LiveLightcode[] = [];
-  private readonly limitsStore: LimitsStore;
   private readonly sink: PaneSink;
   private readonly executable: string;
   private readonly extra: string[];
@@ -127,6 +119,8 @@ export class HomeModel {
   private timer: ReturnType<typeof setInterval> | null = null;
   private refreshing = false;
   private startingAssistant = false;
+  /** Home has opened on a session already (the assistant, once it was there). */
+  private opened = false;
   /** What to say about a restarted hub, kept while no new hub answers yet. */
   private restartNote = "";
 
@@ -134,8 +128,6 @@ export class HomeModel {
     this.hub = new HubClient(options.storeRoot);
     const recordsRoot = options.recordsRoot.length > 0 ? options.recordsRoot : options.storeRoot + "/records";
     this.records = new Records(recordsRoot);
-    this.limitsStore = new LimitsStore(options.storeRoot);
-    this.analytics = new Analytics(this.records, this.limitsStore.limits(), this.live);
     this.assistantPath = options.assistantFolder.length > 0 ? options.assistantFolder : prepareAssistant(options.storeRoot);
     this.assistantFolder = realPath(this.assistantPath);
     this.executable = options.executable;
@@ -215,11 +207,10 @@ export class HomeModel {
         status = await this.hub.state();
         children = await this.hub.children();
       }
-      this.syncLive(status.lightcodes);
-      this.syncLimits();
       const before = this.showable();
       this.groups.value = this.build(status.lightcodes, children);
       this.reconcile(before);
+      this.openAssistant();
     } finally {
       this.refreshing = false;
     }
@@ -246,11 +237,25 @@ export class HomeModel {
     return "restart";
   }
 
-  /** The session home opens on: the Analytics dashboard, else the first showable row. */
+  /** The session home opens on: the assistant, once the hub started it. */
   firstToShow(): string {
-    for (const g of this.groups.peek()) if (g.key === ANALYTICS) return ANALYTICS;
-    const list = this.showable();
-    return list.length > 0 ? list[0].key : "";
+    const row = this.assistantRow();
+    return row !== null ? row.key : "";
+  }
+
+  /** The assistant's row, when the hub started it and it can be shown. */
+  private assistantRow(): HomeRow | null {
+    for (const g of this.groups.peek()) for (const r of g.rows) if (r.assistant && r.started) return r;
+    return null;
+  }
+
+  /** Open home on the assistant once, when it first appears; before that the model's message stands. */
+  private openAssistant(): void {
+    if (this.opened || this.shown.value.length > 0) return;
+    const row = this.assistantRow();
+    if (row === null) return;
+    this.opened = true;
+    void this.show(row.key);
   }
 
   /** The live assistant, dispatching one when there is none and the last has exited. */
@@ -283,22 +288,6 @@ export class HomeModel {
     } finally {
       this.startingAssistant = false;
     }
-  }
-
-  /** Point the analytics at the hub's live list, the same array refreshed in place. */
-  private syncLive(live: LiveLightcode[]): void {
-    this.live.length = 0;
-    for (const l of live) this.live.push(l);
-  }
-
-  /** Copy the store's latest rate-limit windows into the analytics' limits. */
-  private syncLimits(): void {
-    const l = this.limitsStore.limits();
-    this.analytics.limits.fiveHour.usedPercent = l.fiveHour.usedPercent;
-    this.analytics.limits.fiveHour.resetsAt = l.fiveHour.resetsAt;
-    this.analytics.limits.sevenDay.usedPercent = l.sevenDay.usedPercent;
-    this.analytics.limits.sevenDay.resetsAt = l.sevenDay.resetsAt;
-    this.analytics.limits.updatedMs = l.updatedMs;
   }
 
   private build(live: LiveLightcode[], children: HubChild[]): HomeGroup[] {
@@ -334,21 +323,7 @@ export class HomeModel {
     }
     this.sortGroups(groups);
     groups.unshift(assistant);
-    groups.splice(1, 0, this.analyticsGroup());
     return groups;
-  }
-
-  /** The pseudo-session group for the dashboard, first after the assistant. */
-  private analyticsGroup(): HomeGroup {
-    const group = new HomeGroup();
-    group.key = ANALYTICS;
-    group.name = "Analytics";
-    const row = new HomeRow();
-    row.key = ANALYTICS;
-    row.title = "Analytics";
-    row.started = true;
-    group.rows.push(row);
-    return group;
   }
 
   private rowOfLive(l: LiveLightcode, child: HubChild | null, assistant: boolean): HomeRow {
@@ -435,15 +410,8 @@ export class HomeModel {
     return out;
   }
 
-  /** Show a session in the pane (its key, or its pid as text). False with a message when it cannot be shown. */
-  async show(target: string): Promise<boolean> {
-    if (target === ANALYTICS) {
-      this.message.value = "";
-      this.detach();
-      this.sink.reset();
-      this.shown.value = ANALYTICS;
-      return true;
-    }
+  /** Show a session in the pane (its key, or its pid as text), then optionally a column of it. False with a message when it cannot be shown. */
+  async show(target: string, column = ""): Promise<boolean> {
     const row = this.rowOf(target);
     if (row === null) {
       this.message.value = "no session " + target;
@@ -465,19 +433,16 @@ export class HomeModel {
       (text: string) => this.sink.feed(text),
       () => this.exited(row.key),
     );
+    if (column.length > 0) {
+      const key = columnKey(column);
+      if (key.length > 0) await this.input(key);
+    }
     return true;
   }
 
   /** Send keys or a paste to the shown session; false when none is shown or it did not take them. */
   async input(text: string): Promise<boolean> {
     const key = this.shown.value;
-    if (key === ANALYTICS) {
-      if (text === "q" || text === "\x1b") {
-        await this.previous();
-        return true;
-      }
-      return true;
-    }
     if (key.length === 0) {
       this.message.value = "no session is shown";
       return false;
@@ -562,6 +527,9 @@ class AssistStart {
     this.dispatched = dispatched;
   }
 }
+
+/** The key a column's OSC names, sent to the shown session so it focuses that column itself. */
+const columnKey = (column: string): string => (column === "overview" ? "\x1bOS" : "");
 
 /** The groups without the row `key`, its group too when it is left empty. */
 const withoutRow = (groups: HomeGroup[], key: string): HomeGroup[] => {

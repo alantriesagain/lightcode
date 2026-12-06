@@ -46,7 +46,7 @@ export const main = async (_argv: readonly string[]): Promise<number> => {
   term.title("lightcode home");
   await model.start();
   const first = model.firstToShow();
-  if (first.length > 0) await model.show(first);
+  if (first.length > 0 && model.shown.value.length === 0) await model.show(first);
   await done;
   model.stop();
   renderer.stop();

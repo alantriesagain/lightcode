@@ -1,13 +1,10 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The analytics view and home's pseudo-session: five tiles, the live strip, the activity chart and
-// heatmap, the sessions and projects lists at 160 columns; the heatmap gone at 120; the view's text
-// on the painted screen. Then the Sessions menu's Analytics row writes home's private OSC, and home
-// draws the dashboard for "analytics" and comes back to the previous session on q.
+// The analytics view the Overview column draws: five tiles, the activity chart and heatmap at 160
+// columns, the heatmap gone at 120, and the view's text on the painted screen.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeyEvent, TRoot, mount } from "@lightstart/light/native/tui";
-import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { done, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { SessionRecordMeta } from "../src/conversation/journal-types.ts";
@@ -16,28 +13,6 @@ import { LiveLightcode } from "../src/hub/protocol.ts";
 import { Records } from "../src/services/records.ts";
 import { Analytics } from "../src/home/analytics.ts";
 import { AnalyticsView } from "../src/home/analytics-view.ts";
-import { ANALYTICS, HomeGroup, HomeModel, HomeOptions, HomeRow } from "../src/home/model.ts";
-import { HomeInput, HomeScreen, VtPane } from "../src/home/screen.ts";
-import type { MenuEntry } from "../src/screen/contributions.ts";
-import type { Lightcode } from "../src/compose.ts";
-import { closeLightcode, openLightcode } from "./support/app.ts";
-import { HubClient } from "../src/hub/client.ts";
-import { HubOptions, startHub } from "../src/hub/daemon.ts";
-
-const wait = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(() => resolve(), ms);
-  });
-
-const bytes = (text: string): Uint8Array => Buffer.from(text, "latin1");
-
-class FakeOutput {
-  text = "";
-
-  write(text: string): void {
-    this.text += text;
-  }
-}
 
 const recordsAt = (base: string, now: number): { records: Records; analytics: Analytics } => {
   const root = join(base, "records");
@@ -140,10 +115,6 @@ const recordsAt = (base: string, now: number): { records: Records; analytics: An
   return { records, analytics: new Analytics(records, limits, live) };
 };
 
-const sessionsMenu = (w: Lightcode): MenuEntry[] => w.host.screen.menuEntries.filter((e: MenuEntry) => e.menu === "Sessions");
-
-const isLabel = (value: string, labels: string[]): boolean => labels.indexOf(value) >= 0;
-
 const main = async (): Promise<void> => {
   const base = realPath(mkdtempSync(join(tmpdir(), "lightcode-home-analytics-")));
   const now = new Date(2026, 0, 7, 15, 0, 0, 0).getTime();
@@ -179,80 +150,6 @@ const main = async (): Promise<void> => {
   narrow.unmount();
   wide.unmount();
 
-  // Home shows the dashboard as the pseudo-session "analytics".
-  const homeRoot = join(base, "home");
-  mkdirSync(homeRoot);
-  const options = new HomeOptions();
-  options.storeRoot = homeRoot;
-  options.recordsRoot = join(base, "records");
-  const model = new HomeModel(options);
-  const assistant = new HomeGroup();
-  assistant.key = "assistant";
-  assistant.name = "Assistant";
-  assistant.assistant = true;
-  const a = new HomeRow();
-  a.key = "a";
-  a.title = "Alpha";
-  a.started = true;
-  assistant.rows.push(a);
-  const dash = new HomeGroup();
-  dash.key = ANALYTICS;
-  dash.name = "Analytics";
-  const dashRow = new HomeRow();
-  dashRow.key = ANALYTICS;
-  dashRow.title = "Analytics";
-  dashRow.started = true;
-  dash.rows.push(dashRow);
-  model.groups.value = [assistant, dash];
-  model.shown.value = "a";
-  const output = new FakeOutput();
-  const pane = new VtPane(160, 48, output);
-  const home = new HomeScreen(model, pane, 160, 48);
-  const homeView = new Headless(home, 160, 48);
-  pane.feed("\x1b]7737;show;analytics\x07");
-  await wait(10);
-  eq("home's OSC shows the analytics pseudo-session", model.shown.value, ANALYTICS);
-  ok("home draws the dashboard", homeView.paint().text().includes("lightcode / analytics"));
-  const input = new HomeInput(model, pane, () => {});
-  input.filter(bytes("q"));
-  eq("q leaves analytics for the previous session", model.shown.value, "a");
-  model.stop();
-  home.analyticsView.stop();
-  homeView.unmount();
-
-  // The Sessions menu lists Analytics and its row writes home's private OSC.
-  const store = join(base, "store");
-  mkdirSync(store);
-  const hubOptions = new HubOptions();
-  hubOptions.recordsRoot = join(base, "records");
-  const hub = await startHub(store, hubOptions);
-  if (typeof hub === "string") throw new Error(hub);
-  const client = new HubClient(store);
-  const folder = join(base, "app");
-  mkdirSync(folder);
-  process.env.LIGHTCODE_IN_HOME = "1";
-  const w = await openLightcode({ folder, hubRoot: store, recordsRoot: join(base, "records") });
-  const root = new TRoot();
-  w.shell.resize(160);
-  mount(w.shell, root);
-  const until = Date.now() + 5000;
-  while (Date.now() < until && sessionsMenu(w).length === 0) await wait(20);
-  ok("the Sessions menu appears in home", sessionsMenu(w).length > 0);
-  const labels = sessionsMenu(w).map((e: MenuEntry) => e.label);
-  ok("the Sessions menu lists Analytics", isLabel("Analytics", labels));
-  let written = "";
-  w.host.screen.clipboard.onWrite = (text: string): void => {
-    written += text;
-  };
-  const entry = sessionsMenu(w).find((e: MenuEntry) => e.label === "Analytics");
-  const action = entry !== undefined ? w.host.kernel.actions.find(entry.action) : null;
-  ok("the Analytics row runs an action", action !== null);
-  if (action !== null) action.onRun(new KeyEvent("none", "", false, false, false), 1);
-  eq("the Analytics row writes home's private OSC", written, "\x1b]7737;show;analytics\x07");
-  closeLightcode(w);
-  delete process.env.LIGHTCODE_IN_HOME;
-  ok("the hub stops", await client.stop());
-  await wait(100);
   rmSync(base, { recursive: true, force: true });
   done();
 };
