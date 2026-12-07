@@ -1,10 +1,11 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The orchestrator's layout: the Agents tree left of the chat, the chat between, the board right.
-// The tree lists the orchestrator, each project and its sessions (running first, the recent past
-// after them) with their subagents; Enter hands the app the selection and fills the board's detail,
-// `h` shows the session in home, and the Board's Devices tab reads the peers daemon (or says it is
-// off). The records are fixed, so the rows, their order and their marks are the same under node and
-// natively.
+// The orchestrator's layout: the chat on the left, the Agents tree between, the board right.
+// The tree lists the orchestrator, an Active section of every running session (waiting, stuck,
+// working, idle) with its project prefix and subagents, and a dimmed Recent section of the last
+// day's finished sessions grouped by project; Enter hands the app the selection and fills the
+// board's detail, `h` shows the session in home, and the Board's Devices tab reads the peers daemon
+// (or says it is off). The records are fixed, so the rows, their order and their marks are the same
+// under node and natively.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer, type ServerResponse } from "node:http";
@@ -117,8 +118,8 @@ const main = async (): Promise<void> => {
   const w = await openLightcode({ folder, assistant: true, recordsRoot, hubRoot: storeRoot, plugins: { assistant: { enabled: true } } });
 
   const order = w.host.screen.columnOrder();
-  eq("the assistant's columns, left to right", order.join(","), "agents,chat,overview");
-  eq("the Agents column is 30 cells wide", String(w.shell.widthOf("agents")), "30");
+  eq("the assistant's columns, left to right", order.join(","), "chat,agents,overview");
+  eq("the Agents column is 40 cells wide", String(w.shell.widthOf("agents")), "40");
   eq("the Board column is 70 cells wide", String(w.shell.widthOf("overview")), "70");
   eq("the chat takes the rest", String(w.shell.widthOf("chat")), "0");
   ok("there is no Active column", w.host.screen.column("active") === null);
@@ -131,23 +132,25 @@ const main = async (): Promise<void> => {
     return text;
   };
   const key = (name: string, text: string): boolean => w.shell.handleKey(new KeyEvent(name, text, false, false, false));
-  const until = async (columns: string[], needle: string): Promise<string> => {
-    const stop = Date.now() + 20000;
-    let out = paint(columns, 220, 50);
-    while (Date.now() < stop && !out.includes(needle)) {
-      await wait(200);
-      out = paint(columns, 220, 50);
-    }
-    return out;
-  };
 
   w.host.screen.focus("agents");
-  const tree = await until(["agents"], "s1 title");
+  let tree = paint(["agents"], 220, 50);
+  {
+    const stop = Date.now() + 20000;
+    while (Date.now() < stop && !(tree.includes("! proj-a \u00b7 s2 title") && tree.indexOf("s2 title") < tree.indexOf("Recent"))) {
+      await wait(200);
+      tree = paint(["agents"], 220, 50);
+    }
+  }
   ok("the tree starts with the orchestrator", tree.includes("\u25c6 orchestrator"));
   ok("the tree names the project", tree.includes("proj-a"));
+  ok("the tree has an Active section", tree.includes("Active"));
+  ok("the tree has a Recent section", tree.includes("Recent"));
   ok("the tree lists the running sessions", tree.includes("s1 title") && tree.includes("s2 title"));
-  ok("the waiting session stands out with !", tree.includes("! s2 title"));
-  ok("a past session of the day is listed", tree.includes("s3 title"));
+  ok("each active session carries its project prefix", tree.includes("proj-a \u00b7 s1 title") && tree.includes("proj-a \u00b7 s2 title"));
+  ok("the waiting session stands out with !", tree.includes("! proj-a \u00b7 s2 title"));
+  ok("the waiting session comes first", tree.indexOf("s2 title") < tree.indexOf("s1 title"));
+  ok("a past session of the day is listed under Recent", tree.indexOf("Recent") < tree.indexOf("s3 title"));
   ok("the running sessions come before the past one", tree.indexOf("s1 title") < tree.indexOf("s3 title") && tree.indexOf("s2 title") < tree.indexOf("s3 title"));
   ok("a subagent sits under its session", tree.indexOf("find the file") > tree.indexOf("s1 title"));
 
@@ -161,7 +164,10 @@ const main = async (): Promise<void> => {
   eq("Enter on the orchestrator selects it", selectedKey, "orchestrator");
   key("down", "");
   key("enter", "");
-  eq("Enter on a session selects its key", selectedKey, "claude-s1");
+  eq("Enter on the waiting session selects its key", selectedKey, "claude-s2");
+  key("down", "");
+  key("enter", "");
+  eq("Enter on a working session selects its key", selectedKey, "claude-s1");
   eq("a session's selection has no call", selectedCall, "");
   const detail = paint(["overview"], 220, 50);
   ok("selecting a session fills the board's detail", detail.includes("s1 title summary") && detail.includes("a.ts") && detail.includes("found it") && detail.includes("find the file"));

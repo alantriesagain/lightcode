@@ -1,10 +1,11 @@
-// The Agents column of the assistant (ASSISTANT.md): one tree left of the chat, the orchestrator
-// first, then each project and its sessions (running first, the recent past after them, dimmed),
-// and under each session its latest subagents from the subagent.start, subagent.end and
-// subagent.run events. The arrows move, Enter selects a row and hands the app its key (a
-// session's, a subagent's session and call, or "orchestrator"), and `h` shows the selected
-// session in home. It refreshes from the records and the hub's live list once a second.
-import { Analytics, type SessionRow } from "../home/analytics.ts";
+// The Agents column of the assistant (ASSISTANT.md): the tree right of the chat. The orchestrator
+// sits on top, then an Active section of every running session (waiting, stuck, working, idle), each
+// with its project as a short prefix and its latest subagents under it, then a dimmed Recent section
+// of the last day's finished sessions grouped by project. The arrows move, Enter selects a row and
+// hands the app its key (a session's, a subagent's session and call, or "orchestrator"), and `h`
+// shows the selected session in home. It refreshes from the records and the hub's live list once a
+// second.
+import { Analytics, type BoardRow, type SessionRow } from "../home/analytics.ts";
 import type { Limits } from "../conversation/session-store.ts";
 import { Records } from "../services/records.ts";
 import { HubClient } from "../hub/client.ts";
@@ -22,7 +23,7 @@ import { clipText } from "@lightstart/tui/text.ts";
 const OSC_SHOW = 7737;
 const DAY_MS = 86400000;
 const SUBAGENTS_SHOWN = 4;
-const WIDTH = 30;
+const WIDTH = 40;
 const MUTED = palette.dim;
 const VALUE = palette.paneText;
 const SELECTED = palette.selectedBg;
@@ -153,6 +154,16 @@ export class AgentsWidget {
     };
     const selected = (at: number): boolean => at === this.selected;
 
+    const section = (title: string): void => {
+      const line = new Line();
+      const r = line.add(title, MUTED);
+      r.bold = true;
+      const node = new NodeRow();
+      node.kind = "section";
+      node.key = "s:" + title;
+      add(line, node);
+    };
+
     const top = new Line();
     if (selected(0)) top.bg = SELECTED;
     const topRun = top.add("\u25c6 orchestrator", selected(0) ? VALUE : palette.paneText);
@@ -163,13 +174,57 @@ export class AgentsWidget {
     topNode.selectable = true;
     add(top, topNode);
 
-    const stuck = new Map<string, boolean>();
-    for (const b of this.analytics.board(now)) stuck.set(b.key, b.stuck);
+    const board = this.analytics.board(now);
+    const activeRank = (b: BoardRow): number =>
+      b.state === "waiting" ? 0 : b.stuck ? 1 : b.state === "working" ? 2 : 3;
+    board.sort((a, b2) => activeRank(a) - activeRank(b2));
+    const projectBudget = Math.max(4, Math.min(12, Math.floor((width - 8) / 3)));
+    const addSession = (key: string, state: string, stuck: boolean, running: boolean, projectName: string, title: string, kind: string, dim: boolean): void => {
+      const at = rows.length;
+      const line = new Line();
+      if (selected(at)) line.bg = SELECTED;
+      run(line, " " + (selected(at) ? "\u25b8" : " ") + " ", MUTED, dim);
+      run(line, this.markOf(state, stuck, running) + " ", this.colorOf(state, stuck), dim);
+      const prefix = clipText(projectName.length > 0 ? projectName : "?", projectBudget);
+      run(line, prefix + " \u00b7 ", MUTED, dim);
+      const titleBudget = Math.max(4, width - 8 - prefix.length - 3);
+      run(line, padEnd(clipText(title.length > 0 ? title : key, titleBudget), titleBudget), selected(at) ? VALUE : MUTED, dim);
+      const node = new NodeRow();
+      node.kind = kind;
+      node.key = key;
+      node.session = key;
+      node.selectable = true;
+      add(line, node);
+      const subs = this.analytics.subagentsOf(key);
+      const shown = subs.length > SUBAGENTS_SHOWN ? subs.slice(subs.length - SUBAGENTS_SHOWN) : subs;
+      for (const sub of shown) {
+        const sat = rows.length;
+        const sline = new Line();
+        if (selected(sat)) sline.bg = SELECTED;
+        const sdim = !sub.running;
+        run(sline, "   " + (selected(sat) ? "\u25b8" : " ") + " ", MUTED, sdim);
+        run(sline, (sub.running ? "\u25cf" : "\u2713") + " ", sub.running ? TEAL : GREEN, sdim);
+        run(sline, padEnd(clipText(sub.description.length > 0 ? sub.description : sub.id, Math.max(4, width - 8)), Math.max(4, width - 8)), selected(sat) ? VALUE : MUTED, sdim);
+        const snode = new NodeRow();
+        snode.kind = "subagent";
+        snode.key = "a:" + key + ":" + sub.id;
+        snode.callId = sub.id;
+        snode.session = key;
+        snode.selectable = true;
+        add(sline, snode);
+      }
+    };
+
+    section("Active");
+    for (const b of board) {
+      addSession(b.key, b.state, b.stuck, true, b.projectName, b.title, "session", false);
+    }
+
     const sessions = this.analytics.allSessions(now);
     const projects = new Map<string, SessionRow[]>();
     const names = new Map<string, string>();
     for (const r of sessions) {
-      if (!r.running && r.updatedMs < now - DAY_MS) continue;
+      if (r.running || r.updatedMs < now - DAY_MS) continue;
       let list = projects.get(r.project);
       if (list === undefined) {
         list = [];
@@ -178,49 +233,20 @@ export class AgentsWidget {
       list.push(r);
       names.set(r.project, r.projectName.length > 0 ? r.projectName : r.project);
     }
-    for (const entry of projects) {
-      const project = entry[0];
-      const list = entry[1];
-      const head = new Line();
-      const headRun = head.add("\u25b8 " + (names.get(project) ?? project), MUTED);
-      headRun.bold = true;
-      const headNode = new NodeRow();
-      headNode.kind = "project";
-      headNode.key = "p:" + project;
-      add(head, headNode);
-      for (const r of list) {
-        const at = rows.length;
-        const isStuck = stuck.get(r.key) === true;
-        const line = new Line();
-        if (selected(at)) line.bg = SELECTED;
-        const dim = !r.running;
-        run(line, " " + (selected(at) ? "\u25b8" : " ") + " ", MUTED, dim);
-        run(line, this.markOf(r.state, isStuck, r.running) + " ", this.colorOf(r.state, isStuck), dim);
-        run(line, padEnd(clipText(r.title.length > 0 ? r.title : r.key, Math.max(4, width - 6)), Math.max(4, width - 6)), selected(at) ? VALUE : MUTED, dim);
-        const node = new NodeRow();
-        node.kind = "session";
-        node.key = r.key;
-        node.session = r.key;
-        node.selectable = true;
-        add(line, node);
-        const subs = this.analytics.subagentsOf(r.key);
-        const shown = subs.length > SUBAGENTS_SHOWN ? subs.slice(subs.length - SUBAGENTS_SHOWN) : subs;
-        for (const sub of shown) {
-          const sat = rows.length;
-          const sline = new Line();
-          if (selected(sat)) sline.bg = SELECTED;
-          const sdim = !sub.running;
-          run(sline, "   " + (selected(sat) ? "\u25b8" : " ") + " ", MUTED, sdim);
-          run(sline, (sub.running ? "\u25cf" : "\u2713") + " ", sub.running ? TEAL : GREEN, sdim);
-          run(sline, padEnd(clipText(sub.description.length > 0 ? sub.description : sub.id, Math.max(4, width - 8)), Math.max(4, width - 8)), selected(sat) ? VALUE : MUTED, sdim);
-          const snode = new NodeRow();
-          snode.kind = "subagent";
-          snode.key = "a:" + r.key + ":" + sub.id;
-          snode.callId = sub.id;
-          snode.session = r.key;
-          snode.selectable = true;
-          add(sline, snode);
-        }
+    if (projects.size > 0) {
+      section("Recent");
+      for (const entry of projects) {
+        const project = entry[0];
+        const list = entry[1];
+        const head = new Line();
+        const headRun = head.add("\u25b8 " + (names.get(project) ?? project), MUTED);
+        headRun.bold = true;
+        headRun.dim = true;
+        const headNode = new NodeRow();
+        headNode.kind = "project";
+        headNode.key = "p:" + project;
+        add(head, headNode);
+        for (const r of list) addSession(r.key, r.state, false, false, r.projectName, r.title, "recent", true);
       }
     }
     this.rows = rows;

@@ -200,6 +200,8 @@ const main = async (): Promise<void> => {
   const w = await openLightcode({ folder, assistant: true, recordsRoot, hubRoot: storeRoot, plugins: { assistant: { enabled: true } } });
   const column = w.host.screen.column("overview");
   ok("the assistant has an Overview column", column !== null);
+  eq("the lists sit right of the chat and Agents", w.host.screen.columnOrder().join(","), "chat,agents,overview");
+  eq("the lists column is 70 cells wide", String(w.shell.widthOf("overview")), "70");
   const host = column !== null ? column.tabHost : null;
   ok("its column has seven tabs", host instanceof OverviewHost);
   if (!(host instanceof OverviewHost)) {
@@ -208,6 +210,7 @@ const main = async (): Promise<void> => {
     return;
   }
   eq("the tabs, left to right", host.labels().join("|"), "Inbox|Sessions|Tasks|Done|Stats|Live|Devices");
+  ok("no tab is labelled Peers", !host.labels().includes("Peers"));
 
   const paint = (width: number, height: number): string => {
     const headless = new Headless(w.shell, width, height);
