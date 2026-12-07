@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { HubState, LiveLightcode, AccessAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
+import { HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 
 const wait = (ms: number): Promise<void> =>
@@ -22,6 +22,7 @@ class FakeControl {
   readonly port: number;
   readonly server: ReturnType<typeof createServer>;
   readonly paths: string[] = [];
+  readonly bodies: string[] = [];
 
   constructor(port: number, server: ReturnType<typeof createServer>) {
     this.port = port;
@@ -41,6 +42,7 @@ class FakeControl {
         body += c.toString("utf8");
       });
       req.on("end", () => {
+        if (made !== null) made.bodies.push(body);
         if (req.headers.authorization !== "Bearer " + token) {
           res.writeHead(401, { "content-type": "text/plain" });
           res.end("unauthorized");
@@ -57,6 +59,42 @@ class FakeControl {
       });
     });
     made = new FakeControl(port, server);
+    return made;
+  }
+}
+
+/** A control endpoint that takes the connection and answers only after a while, past the hub's bound. */
+class HangingControl {
+  readonly port: number;
+  private server: ReturnType<typeof createServer> | null = null;
+
+  constructor(port: number) {
+    this.port = port;
+  }
+
+  close(): void {
+    const server = this.server;
+    this.server = null;
+    if (server !== null) server.close();
+  }
+
+  static async start(): Promise<HangingControl> {
+    const server = createServer((_req: IncomingMessage, res: ServerResponse) => {
+      setTimeout(() => {
+        if (!res.writableEnded) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end('{"requests":[]}');
+        }
+      }, 1500);
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve(address !== null && typeof address === "object" ? address.port : 0);
+      });
+    });
+    const made = new HangingControl(port);
+    made.server = server;
     return made;
   }
 }
@@ -176,6 +214,52 @@ const main = async (): Promise<void> => {
   const dead = lightcode(999999, a.port, "token-a", "gone");
   ok("register a pid that is not alive", await client.register(dead));
   ok("the state read drops it", !(await keys(client)).includes("claude-gone"));
+
+  // The inbox: requests gathered from the live sessions, a session that does not answer skipped,
+  // and an answer forwarded with the hub's own token.
+  const requestFake = await FakeControl.start("token-inbox", { requests: [
+    (() => {
+      const r = new OpenRequest();
+      r.id = "req-1";
+      r.session = "ignored";
+      r.category = "permission";
+      r.name = "Bash";
+      r.summary = "ls";
+      r.choices.push("Allow once");
+      r.openedMs = 123;
+      return r.toJson();
+    })(),
+  ] });
+  const hanging = await HangingControl.start();
+  const inbox = lightcode(process.pid, requestFake.port, "token-inbox", "inbox");
+  const slow = lightcode(process.ppid, hanging.port, "token-slow", "slow");
+  ok("register the inbox session", await client.register(inbox));
+  ok("register a session that does not answer", await client.register(slow));
+  const gathered = await client.requests();
+  eq("the hub gathers one open request", String(gathered.length), "1");
+  eq("it tags the request with its session's key", gathered.length > 0 ? gathered[0].session : "", inbox.key());
+  eq("the request's own fields come through", gathered.length > 0 ? gathered[0].id + " " + gathered[0].name : "", "req-1 Bash");
+
+  const noTokenRequests = await fetch("http://127.0.0.1:" + String(hub.port) + "/api/requests");
+  eq("the requests need the hub's token", String(noTokenRequests.status), "401");
+
+  const answerFake = await FakeControl.start("token-answer", { ok: true, why: "answered" });
+  inbox.port = answerFake.port;
+  inbox.token = "token-answer";
+  ok("register the answer target", await client.register(inbox));
+  const answer = new RequestAnswer();
+  answer.target = inbox.key();
+  answer.id = "req-1";
+  answer.choice = "Allow once";
+  answer.hubToken = "not the hub's";
+  const answerTaken = await client.answer(answer);
+  ok("the answer is forwarded and the session's answer returned", answerTaken.ok && answerTaken.why === "answered");
+  eq("it went to the control endpoint", answerFake.paths[answerFake.paths.length - 1], "/control/answer");
+  const sent = JSON.parse(answerFake.bodies[answerFake.bodies.length - 1]) as { hubToken?: unknown };
+  eq("the hub filled in its own token", typeof sent.hubToken === "string" ? sent.hubToken : "", hub.token);
+  requestFake.close();
+  answerFake.close();
+  hanging.close();
 
   const added = new TaskChange();
   added.project = "p1";

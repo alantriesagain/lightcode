@@ -660,6 +660,7 @@ export class ChatModel {
     item.toolUseId = toolUseId;
     item.input = input;
     item.state = "open";
+    item.startedAt = this.now > 0 ? this.now : Date.now();
     if (this.requests.size >= MAX_REQUESTS) for (const old of this.requests.keys()) { this.requests.delete(old); break; }
     this.requests.set(requestId, item);
     this.add(container, item, "");

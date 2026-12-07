@@ -9,7 +9,10 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { HubState, LiveLightcode, SendAnswer, fromHeader } from "../src/hub/protocol.ts";
+import { HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, fromHeader } from "../src/hub/protocol.ts";
+import { Choice, Question, Reply, replyText } from "../src/conversation/requests.ts";
+import { Agent } from "../src/conversation/agent.ts";
+import type { Item } from "../src/conversation/model.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
@@ -98,6 +101,19 @@ class FakeHub {
       this.server = null;
       server.close(() => resolve());
     });
+  }
+}
+
+/** An agent that records the replies the conversation hands it, as the panel's would reach a real one. */
+class RecordingAgent extends Agent {
+  replies: string[] = [];
+
+  override respond(item: Item, reply: Reply): void {
+    this.replies.push(item.requestId + " " + replyText(reply));
+  }
+
+  override id(): string {
+    return "claude";
   }
 }
 
@@ -200,6 +216,126 @@ const main = async (): Promise<void> => {
     rmSync(emptyRoot, { recursive: true, force: true });
     rmSync(storeRoot, { recursive: true, force: true });
     await hub.stop();
+  }
+
+  // The inbox: the requests open in the panel, and the user's answers to them, with the hub's token.
+  {
+    const storeRoot = mkdtempSync(join(tmpdir(), "lightcode-control-inbox-store-"));
+    mkdirSync(join(storeRoot, "hub"), { recursive: true });
+    writeFileSync(join(storeRoot, "hub", "hub.json"), JSON.stringify(new HubState(process.pid, 1, "hub-token", Date.now()).toJson(), null, 2) + "\n");
+
+    const folder = mkdtempSync(join(tmpdir(), "lightcode-control-inbox-"));
+    const w = await openLightcode({ folder, hubRoot: storeRoot });
+    const recorder = new RecordingAgent();
+    w.host.conversation.agent = recorder;
+    const control = w.host.session.control;
+    if (control === null) throw new Error("no control endpoint");
+    const base = "http://127.0.0.1:" + String(control.port);
+    const auth = { authorization: "Bearer " + control.token };
+
+    const permission = w.host.conversation.model.openRequest("req-perm", "Bash", "tool-perm", { command: "ls" });
+    permission.category = "permission";
+    permission.permission = true;
+    permission.summary = "ls";
+    const pq = new Question();
+    pq.question = "Bash ls: allow it?";
+    pq.header = "Permission";
+    pq.options.push(new Choice("Allow once", "this call runs"));
+    pq.options.push(new Choice("Allow for this session", "and the same call again"));
+    pq.options.push(new Choice("Deny", "the agent is told you refused"));
+    permission.questions.push(pq);
+
+    const question = w.host.conversation.model.openRequest("req-ask", "AskUserQuestion", "tool-ask", {});
+    question.category = "question";
+    question.summary = "Which fruit?";
+    const q1 = new Question();
+    q1.question = "Which fruit?";
+    q1.header = "Fruit";
+    q1.multi = true;
+    q1.options.push(new Choice("Apple", ""));
+    q1.options.push(new Choice("Pear", ""));
+    question.questions.push(q1);
+
+    const plan = w.host.conversation.model.openRequest("req-plan", "ExitPlanMode", "tool-plan", null);
+    plan.category = "plan";
+    plan.text = "Do the thing";
+
+    const listed = (await (await fetch(base + "/control/requests", { headers: auth })).json()) as { requests?: unknown };
+    const requests: OpenRequest[] = [];
+    for (const v of Array.isArray(listed.requests) ? listed.requests : []) {
+      const r = OpenRequest.of(v);
+      if (r !== null) requests.push(r);
+    }
+    eq("GET /control/requests lists the open requests", String(requests.length), "3");
+    const perm = requests.find((r) => r.id === "req-perm") ?? null;
+    ok("a permission lists its choices", perm !== null && perm.choices.join(",") === "Allow once,Allow for this session,Deny");
+    eq("a permission's detail is its input", perm !== null ? perm.detail : "", '{"command":"ls"}');
+    const ask = requests.find((r) => r.id === "req-ask") ?? null;
+    ok("a question lists its question and options", ask !== null && ask.questions.includes('"multi":true') && ask.questions.includes('"label":"Apple"'));
+    const planReq = requests.find((r) => r.id === "req-plan") ?? null;
+    eq("a plan's detail is its text", planReq !== null ? planReq.detail : "", "Do the thing");
+
+    const answer = async (body: RequestAnswer, token: string): Promise<{ status: number; ok: boolean; why: string }> => {
+      const res = await fetch(base + "/control/answer", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body.toJson()) });
+      if (res.status !== 200) return { status: res.status, ok: false, why: await res.text() };
+      const value = (await res.json()) as { ok?: unknown; why?: unknown };
+      return { status: res.status, ok: value.ok === true, why: typeof value.why === "string" ? value.why : "" };
+    };
+
+    const wrongHub = new RequestAnswer();
+    wrongHub.id = "req-perm";
+    wrongHub.choice = "Allow once";
+    wrongHub.hubToken = "wrong";
+    const wrongHubTaken = await answer(wrongHub, control.token);
+    eq("a wrong hub token is refused", String(wrongHubTaken.status), "401");
+
+    const wrongSession = new RequestAnswer();
+    wrongSession.id = "req-perm";
+    wrongSession.hubToken = "hub-token";
+    const wrongSessionTaken = await answer(wrongSession, "wrong");
+    eq("a wrong session token is refused", String(wrongSessionTaken.status), "401");
+
+    const unknown = new RequestAnswer();
+    unknown.id = "req-nope";
+    unknown.choice = "Allow once";
+    unknown.hubToken = "hub-token";
+    const unknownTaken = await answer(unknown, control.token);
+    ok("an unknown id is refused", unknownTaken.status === 200 && !unknownTaken.ok && unknownTaken.why.length > 0);
+
+    const malformed = new RequestAnswer();
+    malformed.id = "req-ask";
+    malformed.answers = "not json";
+    malformed.hubToken = "hub-token";
+    const malformedTaken = await answer(malformed, control.token);
+    ok("a malformed answer is refused", malformedTaken.status === 200 && !malformedTaken.ok && malformedTaken.why.length > 0);
+
+    const permissionAnswer = new RequestAnswer();
+    permissionAnswer.id = "req-perm";
+    permissionAnswer.choice = "Allow once";
+    permissionAnswer.hubToken = "hub-token";
+    const permTaken = await answer(permissionAnswer, control.token);
+    ok("a permission is answered by its choice", permTaken.status === 200 && permTaken.ok);
+    ok("the agent heard the permission answer", recorder.replies.some((r) => r.startsWith("req-perm ") && r.includes('"labels":["Allow once"]')));
+
+    const questionAnswer = new RequestAnswer();
+    questionAnswer.id = "req-ask";
+    questionAnswer.answers = '[{"question":"Which fruit?","labels":["Apple","Pear"],"text":""}]';
+    questionAnswer.hubToken = "hub-token";
+    const askTaken = await answer(questionAnswer, control.token);
+    ok("a question is answered with labels", askTaken.status === 200 && askTaken.ok);
+    ok("the agent heard the question answer", recorder.replies.some((r) => r.startsWith("req-ask ") && r.includes("Apple") && r.includes("Pear")));
+
+    const planAnswer = new RequestAnswer();
+    planAnswer.id = "req-plan";
+    planAnswer.choice = "approve";
+    planAnswer.hubToken = "hub-token";
+    const planTaken = await answer(planAnswer, control.token);
+    ok("a plan is approved", planTaken.status === 200 && planTaken.ok);
+    ok("the agent heard the approval", recorder.replies.some((r) => r.startsWith("req-plan ") && r.includes('"state":"approved"')));
+
+    closeLightcode(w);
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(storeRoot, { recursive: true, force: true });
   }
 
   done();

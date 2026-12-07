@@ -129,7 +129,8 @@ export class LightcodeController extends Controller {
   }
 
   /** This lightcode's control endpoint, and its registration with the hub `run.current` names (none for a test that does not ask). */
-  private async startControl(w: Lightcode): Promise<void> {    const control = new ControlServer(w.host.conversation, () => w.host.session.live());
+  private async startControl(w: Lightcode): Promise<void> {
+    const control = new ControlServer(w.host.conversation, () => w.host.session.live(), run.current.hubRoot);
     w.host.session.control = control;
     await control.start();
     const hub = new HubRegistrar(() => control.live(), run.current.hubRoot);

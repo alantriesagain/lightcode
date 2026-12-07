@@ -11,7 +11,7 @@ import { trail } from "@lightstart/lib/log.ts";
 import { TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
 import { processAlive } from "../peers/daemon.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, HubChild, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, HubChild, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
 
 export class HubAnswer {
@@ -240,6 +240,36 @@ export class HubClient {
   /** Send the assistant's answer to a session's access request; `{ ok, why }` from that session, or why it did not take it. */
   async answerAccess(answer: AccessAnswer): Promise<{ ok: boolean; why: string }> {
     const a = await this.call("POST", "/api/access", answer.toJson());
+    if (!a.ok) return { ok: false, why: a.status === 0 ? a.text : "status " + String(a.status) };
+    const r = recordOf(parseJson(a.text));
+    return { ok: r !== null && r["ok"] === true, why: r !== null ? str(r["why"]) : "" };
+  }
+
+  /**
+   * The open requests across every live session, each tagged with its session's key; empty when
+   * none answers. Only the compiled orchestrator view calls this: no plugin call and no agent tool
+   * reaches it.
+   */
+  async requests(): Promise<OpenRequest[]> {
+    const a = await this.call("GET", "/api/requests", null);
+    const out: OpenRequest[] = [];
+    if (!a.ok) return out;
+    const r = recordOf(parseJson(a.text));
+    if (r === null) return out;
+    for (const v of listOf(r["requests"])) {
+      const request = OpenRequest.of(v);
+      if (request !== null) out.push(request);
+    }
+    return out;
+  }
+
+  /**
+   * Answer an open request through the hub (which adds its own token); `{ ok, why }` from the
+   * session. Only the compiled orchestrator view calls this: no plugin call and no agent tool
+   * reaches it, so an agent can never answer for the user.
+   */
+  async answer(answer: RequestAnswer): Promise<{ ok: boolean; why: string }> {
+    const a = await this.call("POST", "/api/answer", answer.toJson());
     if (!a.ok) return { ok: false, why: a.status === 0 ? a.text : "status " + String(a.status) };
     const r = recordOf(parseJson(a.text));
     return { ok: r !== null && r["ok"] === true, why: r !== null ? str(r["why"]) : "" };

@@ -8,17 +8,19 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeAtomic } from "@lightstart/lib/fs.ts";
-import { errorMessage, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { newToken } from "../peers/identity.ts";
 import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
 import { BUILD_ID } from "../build.ts";
-import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
 
 const MAX_BODY = 1048576;
+/** How long one session gets to answer with its open requests; past it, that session is skipped. */
+const REQUESTS_TIMEOUT_MS = 750;
 
 export class HubOptions {
   /** Where the task files go ("" for `join(storeRoot, "records")`, the records store's default). */
@@ -226,6 +228,79 @@ export class Hub {
     }
   }
 
+  /** The requests open in every live session, each tagged with its session's key; a session that does not answer in time is skipped. */
+  private async allRequests(): Promise<OpenRequest[]> {
+    const pending: Promise<OpenRequest[]>[] = [];
+    for (const l of this.live()) pending.push(this.requestsFrom(l));
+    const out: OpenRequest[] = [];
+    for (const p of pending) {
+      const list = await p;
+      for (const request of list) out.push(request);
+    }
+    return out;
+  }
+
+  /** One session's open requests, or [] when it does not answer within REQUESTS_TIMEOUT_MS. */
+  private async requestsFrom(l: LiveLightcode): Promise<OpenRequest[]> {
+    const out: OpenRequest[] = [];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUESTS_TIMEOUT_MS);
+    let text = "";
+    try {
+      const res = await fetch("http://127.0.0.1:" + String(l.port) + "/control/requests", {
+        headers: { authorization: "Bearer " + l.token },
+        signal: controller.signal,
+      });
+      if (res.ok) text = await res.text();
+    } catch {
+      return out;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (text.length === 0) return out;
+    const r = recordOf(parseJson(text));
+    if (r === null) return out;
+    for (const v of listOf(r["requests"])) {
+      const request = OpenRequest.of(v);
+      if (request === null) continue;
+      request.session = l.key();
+      out.push(request);
+    }
+    return out;
+  }
+
+  /**
+   * The RequestAnswer posted to its target's control endpoint, its hubToken filled with this hub's
+   * own (the caller does not send it), or why it was not taken.
+   */
+  private async answerRequest(answer: RequestAnswer): Promise<unknown> {
+    const target = this.find(answer.target);
+    if (target === null) {
+      const v: unknown = { ok: false, why: "no lightcode " + answer.target };
+      return v;
+    }
+    answer.hubToken = this.token;
+    try {
+      const res = await fetch("http://127.0.0.1:" + String(target.port) + "/control/answer", {
+        method: "POST",
+        headers: { authorization: "Bearer " + target.token, "content-type": "application/json" },
+        body: JSON.stringify(answer.toJson()),
+      });
+      const r = recordOf(parseJson(await res.text()));
+      let ok = r !== null && r["ok"] === true;
+      let why = r !== null ? str(r["why"]) : "";
+      if (res.status !== 200) {
+        ok = false;
+        if (why.length === 0) why = "status " + String(res.status);
+      }
+      const v: unknown = { ok, why };
+      return v;
+    } catch (err) {
+      const v: unknown = { ok: false, why: errorMessage(err, "no answer") };
+      return v;
+    }
+  }
+
   /**
    * A chunked stream of a child's terminal output, until it exits or the client goes away. The
    * open sizes the child to the client's terminal (a resize to one row less and back when it is
@@ -280,6 +355,12 @@ export class Hub {
       const v: unknown = { children };
       return json(res, 200, v);
     }
+    if (req.method === "GET" && url.path === "/api/requests") {
+      const requests: unknown[] = [];
+      for (const request of await this.allRequests()) requests.push(request.toJson());
+      const v: unknown = { requests };
+      return json(res, 200, v);
+    }
     if (req.method === "GET" && url.path === "/api/attach") return this.attach(url, req, res);
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const body = recordOf(parseJson(await readBody(req))) ?? {};
@@ -300,6 +381,8 @@ export class Hub {
         return json(res, 200, (await this.send(SendRequest.of(body))).toJson());
       case "/api/access":
         return json(res, 200, await this.answerAccess(AccessAnswer.of(body)));
+      case "/api/answer":
+        return json(res, 200, await this.answerRequest(RequestAnswer.of(body)));
       case "/api/tasks/add": {
         const r = this.tasks.add(TaskChange.of(body), now);
         if (typeof r === "string") return json(res, 400, { error: r });

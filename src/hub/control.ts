@@ -6,10 +6,13 @@
 // what it reports changes, and leaves on quit. Every hub failure is quiet: a line in the log at most.
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { listOf, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Conversation } from "../conversation/conversation.ts";
-import { AccessAnswer, fromHeader, HubPaths, HubState, LiveLightcode, SendAnswer, SendRequest } from "./protocol.ts";
+import type { Item } from "../conversation/model.ts";
+import { Answer, Question, Reply } from "../conversation/requests.ts";
+import { AccessAnswer, fromHeader, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest } from "./protocol.ts";
 
 const MAX_BODY = 1048576;
 /** How often a lightcode looks for the hub and reports what changed, and how often it reports anyway. */
@@ -89,6 +92,75 @@ export const unregisterLightcode = async (state: HubState, pid: number): Promise
   }
 };
 
+/** A request's questions, as JSON text of [{question, header, multi, options: [label]}]. */
+const questionsJson = (item: Item): string => {
+  const questions: unknown[] = [];
+  for (const q of item.questions) {
+    const options: unknown[] = [];
+    for (const o of q.options) options.push({ label: o.label });
+    questions.push({ question: q.question, header: q.header, multi: q.multi, options: options });
+  }
+  return JSON.stringify(questions);
+};
+
+/**
+ * The reply the request panel would give for `item` from `a`: a permission's choice by label, a
+ * question's answers by question with labels and text, a plan's approve or reject with a message,
+ * or cancelled for any kind; a string says why the answer is malformed.
+ */
+const replyFor = (item: Item, a: RequestAnswer): Reply | string => {
+  if (a.state === "cancelled") return new Reply("cancelled");
+  if (a.state.length > 0 && a.state !== "answered") return "state " + a.state;
+  if (item.permission || item.category === "permission") {
+    if (a.choice.length === 0) return "a permission needs a choice";
+    for (const q of item.questions) {
+      for (const o of q.options) {
+        if (o.label !== a.choice) continue;
+        const reply = new Reply("answered");
+        const answer = new Answer(q.question, q.multi);
+        answer.labels.push(o.label);
+        reply.answers.push(answer);
+        return reply;
+      }
+    }
+    return "no choice " + a.choice;
+  }
+  if (item.category === "plan") {
+    if (a.choice === "approve") return new Reply("approved");
+    if (a.choice === "reject") {
+      const reply = new Reply("declined");
+      reply.message = a.message;
+      return reply;
+    }
+    return "a plan needs approve or reject";
+  }
+  if (item.category === "question" || item.questions.length > 0) {
+    const entries = listOf(parseJson(a.answers));
+    if (entries.length === 0) return "a question needs answers";
+    const reply = new Reply("answered");
+    for (let i = 0; i < entries.length; i++) {
+      const r = recordOf(entries[i]);
+      if (r === null) return "malformed answer";
+      const text = str(r["question"]);
+      let question: Question | null = null;
+      for (let j = 0; j < item.questions.length; j++) {
+        const candidate = item.questions[j];
+        if (text.length > 0 ? candidate.question === text : j === i) {
+          question = candidate;
+          break;
+        }
+      }
+      if (question === null) return "no question " + text;
+      const answer = new Answer(question.question, question.multi);
+      for (const label of strs(r["labels"])) answer.labels.push(label);
+      answer.text = str(r["text"]);
+      reply.answers.push(answer);
+    }
+    return reply;
+  }
+  return "no open request " + a.id;
+};
+
 /** This lightcode's control endpoint: what it is as a registered lightcode, and the messages it takes. */
 export class ControlServer {
   /** The token every call carries (`Authorization: Bearer <token>`). */
@@ -100,10 +172,13 @@ export class ControlServer {
   private readonly conversation: Conversation;
   /** The part of the live lightcode the session knows: folder, project, agent, session, state and title. */
   private readonly stateOf: () => LiveLightcode;
+  /** The store whose hub state file names the hub this session registers with ("" for none). */
+  private readonly hubRoot: string;
 
-  constructor(conversation: Conversation, stateOf: () => LiveLightcode) {
+  constructor(conversation: Conversation, stateOf: () => LiveLightcode, hubRoot = "") {
     this.conversation = conversation;
     this.stateOf = stateOf;
+    this.hubRoot = hubRoot;
   }
 
   /** This lightcode now: what the session reports with the endpoint's own pid, port and token. */
@@ -157,7 +232,14 @@ export class ControlServer {
       if (req.method !== "GET") return plain(res, 405, "only GET");
       return json(res, JSON.stringify(this.live().toJson()));
     }
-    if (url !== "/control/send" && url !== "/control/access") return plain(res, 404, "not found");
+    if (url === "/control/requests") {
+      if (req.method !== "GET") return plain(res, 405, "only GET");
+      const requests: unknown[] = [];
+      for (const request of this.openRequests()) requests.push(request.toJson());
+      const out: unknown = { requests };
+      return json(res, JSON.stringify(out));
+    }
+    if (url !== "/control/send" && url !== "/control/access" && url !== "/control/answer") return plain(res, 404, "not found");
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const chunks: Buffer[] = [];
     let size = 0;
@@ -169,8 +251,78 @@ export class ControlServer {
       if (size > MAX_BODY) return plain(res, 413, "too large");
       const text = Buffer.concat(chunks).toString("utf8");
       if (url === "/control/access") this.access(text, res);
+      else if (url === "/control/answer") this.answer(text, res);
       else this.message(text, res);
     });
+  }
+
+  /** The requests open in the panel now, as the orchestrator's inbox sees them. */
+  private openRequests(): OpenRequest[] {
+    const out: OpenRequest[] = [];
+    for (const item of this.conversation.model.openRequests()) {
+      const request = new OpenRequest();
+      request.id = item.requestId;
+      request.category = item.category;
+      request.name = item.name;
+      request.summary = item.summary;
+      if (item.permission) {
+        if (item.input !== null && item.input !== undefined) {
+          const text = JSON.stringify(item.input);
+          request.detail = typeof text === "string" ? text : "";
+        }
+      } else if (item.category === "plan") request.detail = item.text;
+      request.questions = questionsJson(item);
+      if (item.permission) {
+        for (const q of item.questions) for (const o of q.options) request.choices.push(o.label);
+      }
+      request.openedMs = item.startedAt;
+      out.push(request);
+    }
+    return out;
+  }
+
+  /** The hub's token as its state file says it now ("" when there is no hub state file). */
+  private currentHubToken(): string {
+    const state = readHubState(this.hubRoot);
+    return state !== null ? state.token : "";
+  }
+
+  /** Take the user's answer to an open request, from the orchestrator; the hub's token must match. */
+  private answer(text: string, res: ServerResponse): void {
+    let value: unknown = null;
+    try {
+      value = JSON.parse(text) as unknown;
+    } catch {
+      value = null;
+    }
+    const answer = RequestAnswer.of(value);
+    const token = this.currentHubToken();
+    if (token.length === 0 || answer.hubToken.length === 0 || answer.hubToken !== token) return plain(res, 401, "unauthorized");
+    const at = trail.within("hub", "control answer");
+    let why: string;
+    try {
+      why = this.takeAnswer(answer);
+    } finally {
+      trail.leave(at);
+    }
+    const out: unknown = { ok: why.length === 0, why: why };
+    json(res, JSON.stringify(out));
+  }
+
+  /** Answer the open request `answer` names as the panel would; "" or why not. */
+  private takeAnswer(answer: RequestAnswer): string {
+    let found: Item | null = null;
+    for (const item of this.conversation.model.openRequests()) {
+      if (item.requestId === answer.id) {
+        found = item;
+        break;
+      }
+    }
+    if (found === null) return "no open request " + answer.id;
+    const reply = replyFor(found, answer);
+    if (typeof reply === "string") return reply;
+    this.conversation.respond(found, reply);
+    return "";
   }
 
   /** Answer the open access request `text` names: the assistant alone, and only an access request. */
