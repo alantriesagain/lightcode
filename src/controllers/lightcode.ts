@@ -136,6 +136,8 @@ export class LightcodeController extends Controller {
       w.host.selectedCall.value = callId;
       const fn = w.host.onSelectSession;
       if (fn !== null) fn(key, callId);
+      const info = agents.infoFor(key);
+      w.chat.watch(key, callId, info.project, info.title, run.current.hubRoot);
       overview.selectTreeSession(key);
     });
   }

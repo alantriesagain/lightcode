@@ -5,7 +5,7 @@
 // `h` shows the session in home, and the Board's Devices tab reads the peers daemon (or says it is
 // off). The records are fixed, so the rows, their order and their marks are the same under node and
 // natively.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -15,10 +15,11 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { SessionRecordMeta } from "../src/conversation/journal-types.ts";
-import { LiveLightcode } from "../src/hub/protocol.ts";
+import { HubState, LiveLightcode, RequestAnswer, UserMessage } from "../src/hub/protocol.ts";
 import { Records } from "../src/services/records.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
+import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 
 const wait = (ms: number): Promise<void> =>
@@ -183,6 +184,217 @@ const main = async (): Promise<void> => {
   await wait(100);
   s1Process.kill();
   s2Process.kill();
+
+  // The chat follows the session the tree selects: its streamed conversation, its title, its
+  // composer and its requests; going back shows the orchestrator's own conversation. Watching a
+  // session never stops or restarts the orchestrator's agent.
+  {
+    const fakeStore = join(base, "viewer-store");
+    mkdirSync(join(fakeStore, "hub"), { recursive: true });
+    const streams: { target: string; res: ServerResponse }[] = [];
+    let closedStreams = 0;
+    let seq = 0;
+    const users: UserMessage[] = [];
+    const answers: RequestAnswer[] = [];
+    const json = (res: ServerResponse, value: unknown): void => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(value));
+    };
+    const hubServer = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (req.method === "GET" && url.pathname === "/api/state") {
+        const v: unknown = { pid: process.pid, startedMs: 0, build: "", lightcodes: [] };
+        json(res, v);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/events") {
+        res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache" });
+        res.flushHeaders();
+        const stream = { target: url.searchParams.get("target") ?? "", res };
+        streams.push(stream);
+        res.on("close", () => {
+          closedStreams++;
+          const at = streams.indexOf(stream);
+          if (at >= 0) streams.splice(at, 1);
+        });
+        return;
+      }
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+          body = null;
+        }
+        if (url.pathname === "/api/user") {
+          users.push(UserMessage.of(body));
+          const v: unknown = { delivered: true, queued: false, why: "" };
+          json(res, v);
+        } else if (url.pathname === "/api/answer") {
+          answers.push(RequestAnswer.of(body));
+          const v: unknown = { ok: true, why: "" };
+          json(res, v);
+        } else {
+          json(res, {});
+        }
+      });
+    });
+    const hubPort = await new Promise<number>((resolve) => {
+      hubServer.listen(0, "127.0.0.1", () => {
+        const address = hubServer.address();
+        resolve(typeof address === "object" && address !== null ? address.port : 0);
+      });
+    });
+    writeFileSync(join(fakeStore, "hub", "hub.json"), JSON.stringify(new HubState(process.pid, hubPort, "hub-token", Date.now()).toJson()) + "\n");
+    const push = (events: unknown[], reset = false): void => {
+      seq++;
+      const line = JSON.stringify({ seq, events: JSON.stringify(events), reset }) + "\n";
+      for (const stream of streams.slice()) if (!stream.res.writableEnded) stream.res.write(line);
+    };
+
+    // An agent wrapper that records each start and every line it is written, so the test can see
+    // that switching sessions started nothing and interrupted nothing.
+    const agentLog = join(base, "agent.log");
+    const wrapper = join(base, "agent-wrapper.mjs");
+    const fakePath = join(process.cwd(), "test", "fake-claude.mjs");
+    const wrapperCode = [
+      "#!/usr/bin/env node",
+      'import { appendFileSync } from "node:fs";',
+      'import { spawn } from "node:child_process";',
+      "const LOG = " + JSON.stringify(agentLog) + ";",
+      "const FAKE = " + JSON.stringify(fakePath) + ";",
+      'appendFileSync(LOG, "start\\n");',
+      'const child = spawn(process.execPath, [FAKE, ...process.argv.slice(2)], { stdio: ["pipe", "inherit", "inherit"] });',
+      'process.on("SIGTERM", () => child.kill("SIGTERM"));',
+      'process.stdin.on("data", (c) => { appendFileSync(LOG, c.toString()); child.stdin.write(c); });',
+      'process.stdin.on("end", () => child.stdin.end());',
+      "child.on(\"exit\", (code) => process.exit(code ?? 0));",
+      "",
+    ].join("\n");
+    writeFileSync(wrapper, wrapperCode);
+    chmodSync(wrapper, 0o755);
+    const written: string[] = [];
+    const viewerFolder = join(base, "viewer-app");
+    mkdirSync(viewerFolder);
+
+    const vw = await openLightcode({
+      folder: viewerFolder,
+      assistant: true,
+      recordsRoot,
+      hubRoot: fakeStore,
+      plugins: { assistant: { enabled: true } },
+      before: (app: Lightcode) => {
+        const c = app.host.conversation;
+        c.executable = wrapper;
+        c.extraArgs.push("--fixture", join(process.cwd(), "test", "fixtures", "midturn.ndjson"));
+        c.onWrite = (line: string) => written.push(line);
+      },
+    });
+    const untilTrue = async (fn: () => boolean): Promise<boolean> => {
+      const stopAt = Date.now() + 20000;
+      while (Date.now() < stopAt && !fn()) await wait(100);
+      return fn();
+    };
+    const vpaint = (columns: string[]): string => {
+      const headless = new Headless(vw.shell, 220, 50);
+      vw.shell.resize(220);
+      const text = vw.shell.screenText(headless.paint(), columns);
+      headless.unmount();
+      return text;
+    };
+    const vkey = (name: string, text = ""): boolean => vw.shell.handleKey(new KeyEvent(name, text, false, false, false));
+    const typeInto = (text: string): void => {
+      for (const ch of text) vkey("char", ch);
+    };
+    const untilView = async (needle: string): Promise<string> => {
+      const stopAt = Date.now() + 20000;
+      let out = vpaint(["chat"]);
+      while (Date.now() < stopAt && !out.includes(needle)) {
+        await wait(100);
+        out = vpaint(["chat"]);
+      }
+      return out;
+    };
+
+    const untilTree = async (needle: string): Promise<string> => {
+      const stopAt = Date.now() + 20000;
+      let out = vpaint(["agents"]);
+      while (Date.now() < stopAt && !out.includes(needle)) {
+        await wait(100);
+        out = vpaint(["agents"]);
+      }
+      return out;
+    };
+    vw.host.screen.focus("agents");
+    await untilTree("s1 title");
+    vkey("down");
+    vkey("enter");
+    ok("selecting a session opens its stream", await untilTrue(() => streams.length === 1));
+    push([{ type: "turn", text: "remote hello" }]);
+    const remote = await untilView("remote hello");
+    ok("the chat shows the session's transcript", remote.includes("remote hello"));
+    ok("the chat's title says whose chat it is", remote.includes("Chat \u00b7 proj-a / s1 title"));
+    push([{ type: "notice", text: "live line" }]);
+    ok("a new batch on the stream appears live", (await untilView("live line")).includes("live line"));
+    push([], true);
+    const cleared = await untilTrue(() => !vpaint(["chat"]).includes("remote hello"));
+    ok("a reset clears the viewer", cleared);
+
+    vw.host.screen.focus("chat");
+    typeInto("hello remote");
+    vkey("enter");
+    ok("typing and Enter posts to the session", await untilTrue(() => users.length > 0));
+    eq("the message goes to the session as the user", users.length > 0 ? users[0].target + " " + users[0].text : "", "claude-s1 hello remote");
+
+    push([{ type: "turn", text: "request turn" }]);
+    push([{ type: "request", id: "rq1", name: "Ask", category: "question", questions: [{ question: "Go?", header: "Go", multi: false, options: [{ label: "Yes" }, { label: "No" }] }] }]);
+    ok("a request in the stream shows in the panel", (await untilView("Go?")).includes("Go?"));
+    vkey("enter");
+    ok("answering posts to the session", await untilTrue(() => answers.length > 0));
+    eq("the answer names the request", answers.length > 0 ? answers[0].target + " " + answers[0].id : "", "claude-s1 rq1");
+    ok("the answer carries the chosen label", answers.length > 0 && answers[0].answers.includes("Yes"));
+
+    vw.host.screen.focus("agents");
+    vkey("up");
+    vkey("enter");
+    const back = await untilTrue(() => !vpaint(["chat"]).includes("Chat \u00b7"));
+    ok("selecting the orchestrator shows its own chat again", back);
+    ok("the watched session's stream is closed", await untilTrue(() => closedStreams >= 1));
+
+    // The orchestrator's own turn keeps running while sessions are watched and switched.
+    vw.host.screen.focus("chat");
+    typeInto("Count from 1 to 40, one number per line.");
+    vkey("enter");
+    ok("the orchestrator's turn starts", await untilTrue(() => written.some((l) => l.includes("Count from 1 to 40"))));
+    ok("the agent process started", await untilTrue(() => existsSync(agentLog)));
+    const startsAtSwitch = (readFileSync(agentLog, "utf8").match(/^start$/gm) ?? []).length;
+    for (let i = 0; i < 2; i++) {
+      const before = streams.length;
+      vw.chat.watch("claude-s1", "", "proj-a", "s1 title", fakeStore);
+      ok("watching opens the session's stream", await untilTrue(() => streams.length === before + 1));
+      vw.chat.watch("orchestrator", "", "", "", fakeStore);
+      ok("switching away closes it", await untilTrue(() => streams.length === before));
+    }
+    ok("the orchestrator's turn is still running after the switches", vw.host.conversation.model.running || vw.host.conversation.model.current !== null);
+    vw.host.screen.focus("chat");
+    typeInto("Also, after that, say the word BANANA.");
+    vkey("enter");
+    ok("the turn finishes normally", await untilTrue(() => {
+      const m = vw.host.conversation.model;
+      const last = m.turns.length > 0 ? m.turns[m.turns.length - 1] : null;
+      return last !== null && last.result !== null && !last.result.isError && !m.running;
+    }));
+    const log = readFileSync(agentLog, "utf8");
+    const startsAfter = (log.match(/^start$/gm) ?? []).length;
+    eq("the agent's process was never restarted", String(startsAfter), String(startsAtSwitch));
+    ok("the agent was never interrupted", !log.toLowerCase().includes("interrupt"));
+
+    closeLightcode(vw);
+    for (const stream of streams.slice()) stream.res.destroy();
+    await new Promise<void>((resolve) => hubServer.close(() => resolve()));
+  }
 
   // The Devices tab against a fake peers daemon.
   const reply = (res: ServerResponse, value: unknown): void => {

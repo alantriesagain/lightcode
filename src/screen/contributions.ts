@@ -20,7 +20,7 @@ export abstract class ColumnTabHost {
 
 export class Column {
   readonly id: string;
-  readonly title: string;
+  title: string;
   /** Left to right by order. */
   readonly order: number;
   readonly view: View;

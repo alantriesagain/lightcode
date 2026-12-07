@@ -191,6 +191,15 @@ export class ScreenController extends Controller {
     return null;
   }
 
+  /** Rename column `id` (the chat says whose chat it shows); false for an unknown id or the same title. */
+  retitle(id: string, title: string): boolean {
+    const c = this.column(id);
+    if (c === null || c.title === title) return false;
+    c.title = title;
+    this.relayout();
+    return true;
+  }
+
   findPanel(id: string): Panel | null {
     for (const p of this.panels) if (p.id === id) return p;
     return null;

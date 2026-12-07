@@ -4,6 +4,7 @@
 // host; each is a method since an app may replace what it answers (another folder opened, a
 // role's plugin reloaded).
 import { ConversationHolder } from "../conversation/model-source.ts";
+import { Conversation } from "../conversation/conversation.ts";
 import { PromptHistory } from "../conversation/history.ts";
 import { CodeTarget } from "../code/target.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
@@ -11,6 +12,8 @@ import { ScreenController } from "../screen/screen.ts";
 import { ChatTarget, ToolsTarget } from "./roles.ts";
 
 export abstract class ChatHost extends ConversationHolder {
+  /** The watched session's conversation the chat shows instead of this app's (null for its own). */
+  abstract viewer(): Conversation | null;
   abstract screen(): ScreenController;
   abstract kernel(): Kernel;
   abstract chat(): ChatTarget;

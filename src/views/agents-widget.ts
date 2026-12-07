@@ -46,6 +46,12 @@ class NodeRow {
   selectable = false;
 }
 
+/** A session's project and title, for the chat that shows it. */
+export class TreeSelection {
+  project = "";
+  title = "";
+}
+
 /** The Agents column: its tree, the row selected, and what Enter and `h` do. */
 export class AgentsWidget {
   readonly view = new LineView();
@@ -282,6 +288,20 @@ export class AgentsWidget {
     this.sync();
     const node = this.selected >= 0 && this.selected < this.nodes.length ? this.nodes[this.selected] : null;
     return node === null || node.kind === "orchestrator" ? "" : node.session;
+  }
+
+  /** Session `key`'s project name and title, for the chat that shows it (empty for the orchestrator or an unknown key). */
+  infoFor(key: string): TreeSelection {
+    const info = new TreeSelection();
+    if (key.length === 0 || key === "orchestrator") return info;
+    for (const r of this.analytics.allSessions(this.now())) {
+      if (r.key !== key) continue;
+      info.project = r.projectName.length > 0 ? r.projectName : r.project;
+      info.title = r.title.length > 0 ? r.title : r.key;
+      return info;
+    }
+    info.title = key;
+    return info;
   }
 
   /** Ask home to show session `key`, where this lightcode runs inside home. */

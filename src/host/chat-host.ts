@@ -18,6 +18,8 @@ export class HostChat extends ChatHost {
   readonly kernelController: Kernel;
   readonly roles: Roles;
   readonly folder: FolderController;
+  /** The watched session's conversation the chat shows instead of this app's (null for its own). */
+  viewerConversation: Conversation | null = null;
 
   constructor(session: SessionController, screen: ScreenController, kernel: Kernel, roles: Roles, folder: FolderController) {
     super();
@@ -29,7 +31,12 @@ export class HostChat extends ChatHost {
   }
 
   override current(): Conversation {
-    return this.session.conversation;
+    const viewed = this.viewerConversation;
+    return viewed !== null ? viewed : this.session.conversation;
+  }
+
+  override viewer(): Conversation | null {
+    return this.viewerConversation;
   }
 
   override screen(): ScreenController {

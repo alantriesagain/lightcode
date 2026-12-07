@@ -194,8 +194,10 @@ export class ChatPane extends View {
     this.input.maxLines = 8;
   }
 
-  /** The composer's hint while it is empty, naming the agent. */
+  /** The composer's hint while it is empty: whose chat it is, and that Esc goes back. */
   private placeholder(): string {
+    const viewer = this.host.viewer();
+    if (viewer !== null) return "Write to " + viewer.title + "; Esc returns to the orchestrator.";
     return "Write to " + this.host.current().agent.name() + ". Enter sends, Alt+Enter adds a line, Esc interrupts.";
   }
 

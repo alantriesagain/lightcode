@@ -22,6 +22,10 @@ class FakeHost extends ChatHost {
     return this.conversation;
   }
 
+  viewer(): Conversation | null {
+    return null;
+  }
+
   screen(): ScreenController {
     throw new Error("unused");
   }
