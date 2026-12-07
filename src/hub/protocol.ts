@@ -25,9 +25,18 @@
 //   POST /api/input            { target, data } -> { ok }: keys and pastes for the child, as a
 //                              terminal sends them
 //   POST /api/resize           { target, cols, rows } -> { ok }
+//   GET  /api/requests         -> { requests: [OpenRequest] } across every live session (each tagged
+//                              with its session's key), for the orchestrator's inbox
+//   POST /api/answer           RequestAnswer -> { ok, why }, forwarded to the target's /control/answer
 //   POST /api/access           AccessAnswer -> { ok, why }: the assistant's answer to a session's
 //                              request for write access to a folder, forwarded to that session
 // A lightcode's control API also takes:
+//   GET  /control/requests     -> { requests: [OpenRequest] }: the requests open in the panel now
+//   POST /control/answer       RequestAnswer -> { ok, why }: the user's answer to one of them, as if given
+//                              in the panel. Only the orchestrator's own view sends it, from the
+//                              compiled core: it is never a plugin call nor an agent's tool, so no agent
+//                              can answer for the user. It carries the hub's token as well as the
+//                              session's (`hubToken`), which a session checks against the hub's state file.
 //   POST /control/access       AccessAnswer (target ignored) -> { ok, why }: answers the open access
 //                              request for that path, from the assistant alone (`from` "assistant");
 //                              any other request in the panel is never answered this way
@@ -240,6 +249,8 @@ export class DispatchRequest {
   /** The agent to use ("" for the folder's default) and a session to resume ("" for a new one). */
   agent = "";
   resume = "";
+  /** The task the session works on (a task id in the folder's project; "" for none): kept in its meta, and the task follows the session's state. */
+  task = "";
   /** The terminal's size until a client attaches (0 for 160 x 48). */
   cols = 0;
   rows = 0;
@@ -247,7 +258,7 @@ export class DispatchRequest {
   assistant = false;
 
   toJson(): unknown {
-    const v: unknown = { folder: this.folder, prompt: this.prompt, agent: this.agent, resume: this.resume, cols: this.cols, rows: this.rows, assistant: this.assistant };
+    const v: unknown = { folder: this.folder, prompt: this.prompt, agent: this.agent, resume: this.resume, cols: this.cols, rows: this.rows, assistant: this.assistant, task: this.task };
     return v;
   }
 
@@ -262,6 +273,7 @@ export class DispatchRequest {
     d.cols = num(r["cols"], 0);
     d.rows = num(r["rows"], 0);
     d.assistant = r["assistant"] === true;
+    d.task = str(r["task"]);
     return d;
   }
 }
@@ -345,6 +357,83 @@ export class AccessAnswer {
     a.grant = r["grant"] === true;
     a.reason = str(r["reason"]);
     a.from = str(r["from"]);
+    return a;
+  }
+}
+
+/** A request open in a session's panel, as the orchestrator's inbox shows it. */
+export class OpenRequest {
+  /** The session it is open in (its key) and the request's id there. */
+  session = "";
+  id = "";
+  /** "permission", "question", "plan", "access", ... */
+  category = "";
+  name = "";
+  summary = "";
+  /** A permission's tool input as JSON text, a plan's text, "" otherwise. */
+  detail = "";
+  /** A question's questions, as JSON text of [{question, header, multi, options: [label]}] ("[]" for none). */
+  questions = "[]";
+  /** A permission's choices, by label (allow once, allow for the session, deny, ...). */
+  choices: string[] = [];
+  openedMs = 0;
+
+  toJson(): unknown {
+    const choices: unknown[] = [];
+    for (const c of this.choices) choices.push(c);
+    const v: unknown = { session: this.session, id: this.id, category: this.category, name: this.name, summary: this.summary, detail: this.detail, questions: this.questions, choices, openedMs: this.openedMs };
+    return v;
+  }
+
+  static of(value: unknown): OpenRequest | null {
+    const r = recordOf(value);
+    if (r === null) return null;
+    const q = new OpenRequest();
+    q.session = str(r["session"]);
+    q.id = str(r["id"]);
+    q.category = str(r["category"]);
+    q.name = str(r["name"]);
+    q.summary = str(r["summary"]);
+    q.detail = str(r["detail"]);
+    q.questions = str(r["questions"]);
+    q.choices = strs(r["choices"]);
+    q.openedMs = num(r["openedMs"], 0);
+    return q.id.length > 0 ? q : null;
+  }
+}
+
+/**
+ * The user's answer to an open request, from the orchestrator: `state` "answered" or "cancelled";
+ * a permission answers with the label of one of its choices; a question with one answer per question,
+ * the labels picked and any text; a plan with "approve" or "reject" in `choice` and a message.
+ */
+export class RequestAnswer {
+  target = "";
+  id = "";
+  state = "answered";
+  choice = "";
+  /** JSON text of [{question, labels: [label], text}] for a question ("[]" otherwise). */
+  answers = "[]";
+  message = "";
+  /** The hub's token, which the session checks against the hub's own state file. */
+  hubToken = "";
+
+  toJson(): unknown {
+    const v: unknown = { target: this.target, id: this.id, state: this.state, choice: this.choice, answers: this.answers, message: this.message, hubToken: this.hubToken };
+    return v;
+  }
+
+  static of(value: unknown): RequestAnswer {
+    const r = recordOf(value);
+    const a = new RequestAnswer();
+    if (r === null) return a;
+    a.target = str(r["target"]);
+    a.id = str(r["id"]);
+    a.state = str(r["state"]).length > 0 ? str(r["state"]) : "answered";
+    a.choice = str(r["choice"]);
+    a.answers = str(r["answers"]).length > 0 ? str(r["answers"]) : "[]";
+    a.message = str(r["message"]);
+    a.hubToken = str(r["hubToken"]);
     return a;
   }
 }

@@ -69,7 +69,7 @@ they tell what a session did without reading its transcript; read the transcript
 ## A task
 
 `{v, id, rev, project, title, state, sessions, by, note, createdMs, updatedMs}`, one line per
-revision. `state` is `todo`, `doing`, `blocked`, `done` or `dropped`; `sessions` are the keys of the
+revision. `state` is `todo`, `doing`, `blocked`, `review` (its session finished; it awaits your review), `done` or `dropped`; `sessions` are the keys of the
 sessions that worked on it; `by` who made the revision (`user`, `assistant`, or a session key).
 
 ## Reading them

@@ -182,13 +182,14 @@ export abstract class JournalSink {
   abstract meta(m: SessionRecordMeta): void;
 }
 
-/** A task's states: not started, under way, waiting on something, finished, given up. */
+/** A task's states: not started, under way, waiting on something, its session finished and it awaits the user's review, finished, given up. */
 export const TASK_TODO = "todo";
 export const TASK_DOING = "doing";
 export const TASK_BLOCKED = "blocked";
+export const TASK_REVIEW = "review";
 export const TASK_DONE = "done";
 export const TASK_DROPPED = "dropped";
-export const TASK_STATES: string[] = [TASK_TODO, TASK_DOING, TASK_BLOCKED, TASK_DONE, TASK_DROPPED];
+export const TASK_STATES: string[] = [TASK_TODO, TASK_DOING, TASK_BLOCKED, TASK_REVIEW, TASK_DONE, TASK_DROPPED];
 
 /**
  * A project's task as projects/<project>/tasks.jsonl keeps it: one line per revision, appended by the
