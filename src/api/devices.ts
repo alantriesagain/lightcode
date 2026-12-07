@@ -1,7 +1,8 @@
 // The plugin API's `devices` calls, answered for the runtime (DEVICES.md): the devices lightcode
-// knows, and the calls that act on one (a shell line, copying files, the peers bridge's sync). Each
-// act runs here, outside the session's folder lock, so it asks the user first unless a grant covers
-// it (the device trusted, a project grant in devices.json, or a session grant kept in memory).
+// knows, the calls that act on one (a shell line, copying files, copying the project with rsync) and
+// the phones a scan finds. Each act runs here, outside the session's folder lock, so it asks the
+// user first unless a grant covers it (the device trusted, a project grant in devices.json, or a
+// session grant kept in memory); a scan only lists, so it does not ask.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
@@ -153,15 +154,27 @@ export const answerDevices = (rt: JsRuntime, name: string, a: unknown[]): HostAn
         return resultText(r);
       })());
     }
+    case "devices.scan": {
+      const deviceId = str(a[1]);
+      return rt.settled(str(a[0]), num(a[2]), (async (): Promise<string> => {
+        const svc = serviceOf(rt);
+        const device = svc.find(deviceId);
+        const out: string[] = [];
+        if (device !== null) {
+          for (const d of await svc.scan(device)) out.push(deviceText(d));
+        }
+        return listText(out);
+      })());
+    }
     case "devices.sync": {
       const deviceId = str(a[1]);
       return rt.settled(str(a[0]), num(a[2]), (async (): Promise<string> => {
         const pass = await allowed(rt, "DeviceSync", deviceId, "sync the project to " + deviceId, "the session's project");
         if (typeof pass === "string") return resultText(denied());
         const journal = rt.host.conversation.journal;
-        const project = journal !== null ? journal.meta.project : "";
+        const folder = journal !== null ? journal.meta.folder : "";
         const started = Date.now();
-        const r = await pass.svc.syncTo(pass.device, project);
+        const r = await pass.svc.syncTo(pass.device, folder);
         if (journal !== null) journal.device(DEVICE_SYNC, { device: pass.device.id, folder: r.out, code: r.code, ms: Date.now() - started, allowed: pass.how });
         return resultText(r);
       })());
@@ -175,5 +188,6 @@ export const NAMESPACE_DEVICES = new PreludePart("devices", `        list: () =>
         run: (device, command, cwd, timeoutMs) => later("devices.run", id, String(device), String(command), String(cwd ?? ""), Number(timeoutMs ?? 60000)),
         push: (device, from, to) => later("devices.push", id, String(device), String(from), String(to)),
         pull: (device, from, to) => later("devices.pull", id, String(device), String(from), String(to)),
+        scan: (device) => later("devices.scan", id, String(device)),
         sync: (device) => later("devices.sync", id, String(device)),
 `);

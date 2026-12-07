@@ -39,8 +39,9 @@ the Devices tab is open or a call needs it, at most every 30 seconds, and kept i
 ## For agents
 
 Every agent has the tools `Devices` (the list), `DeviceRun` (a shell line on a device), `DevicePush`
-and `DevicePull` (copy files) and `DeviceSync` (bring the project's repository to an SSH device
-through the peers bridge). They run outside the session's folder lock, so each opens a request of
-category `device` in the panel: allow once, allow for this session, allow for this project, always
-allow (the device becomes trusted), or deny. The journal records each call (`device.run` and its
-kin: the device, the command or paths, the exit code, the time, who allowed it).
+and `DevicePull` (copy files) and `DeviceSync` (copy the session's project to an SSH device with
+rsync, into `~/lightcode-devices/<project name>` there; a scan lists the phones a device sees). The
+acts run outside the session's folder lock, so each opens a request of category `device` in the
+panel: allow once, allow for this session, allow for this project, always allow (the device becomes
+trusted), or deny. A scan only lists, so it does not ask. The journal records each call (`device.run`
+and its kin: the device, the command or paths, the exit code, the time, who allowed it).

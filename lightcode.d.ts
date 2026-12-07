@@ -1129,7 +1129,9 @@ declare namespace lightcode {
       /** Copy a local file or folder to a device (scp, adb push), or back (scp, adb pull). */
       push(device: string, from: string, to: string): Promise<DeviceResult>;
       pull(device: string, from: string, to: string): Promise<DeviceResult>;
-      /** Bring a repository of the session's project to an SSH device through the peers bridge (its synced checkout there), answering the folder it is in. */
+      /** The phones an ssh device sees (`adb devices -l` and `fastboot devices` there), or this machine sees when the device is local, as candidates attached through it (`via`); only lists, so it does not ask. */
+      scan(device: string): Promise<Device[]>;
+      /** Copy the session's project to an SSH device with rsync (`~/lightcode-devices/<project name>/`: its tracked and untracked files that git does not ignore, or its files minus node_modules, .git, dist and target when it is no repository), answering that folder. Only an SSH device takes it. */
       sync(device: string): Promise<DeviceResult>;
     };
     peers: {

@@ -1,14 +1,15 @@
 // The devices lightcode can use (DEVICES.md): the registry in the store's devices.json and the
 // grants the user gave, discovery of this machine, SSH hosts and paired peers, Android phones over
 // adb, the status each reported when last reached, and the calls that act on one (a shell line,
-// copying files, the peers bridge's sync). Every command is bounded; a status is kept 30 s.
+// copying files, scanning for phones, copying the session's project with rsync). Every command is
+// bounded; a status is kept 30 s.
 import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
-import { DaemonClient, Registry } from "../peers/index.ts";
+import { Registry } from "../peers/index.ts";
 
 export class DeviceInfo {
   id = "";
@@ -103,18 +104,6 @@ const run = async (command: string, args: string[], cwd: string, timeoutMs: numb
   return { code: r.timedOut ? -1 : r.error.length > 0 ? -1 : r.code, out: r.text, err: r.error.length > 0 ? r.error : r.err };
 };
 
-const hostOf = (address: string): string => {
-  let a = address.trim();
-  const at = a.lastIndexOf("@");
-  if (at >= 0) a = a.slice(at + 1);
-  if (a.startsWith("[")) {
-    const end = a.indexOf("]");
-    return end >= 0 ? a.slice(1, end) : a;
-  }
-  const colon = a.indexOf(":");
-  return colon >= 0 ? a.slice(0, colon) : a;
-};
-
 /** The `Host` names of ~/.ssh/config, wildcards and negations left out. */
 const sshHosts = (home: string): string[] => {
   const file = join(home, ".ssh", "config");
@@ -179,9 +168,9 @@ const adbMdns = async (): Promise<string[]> => {
   return out;
 };
 
-/** The serials `fastboot devices` lists. */
-const fastbootSerials = async (): Promise<string[]> => {
-  const r = await run("fastboot", ["devices"], "", 5000);
+/** The serials `fastboot devices` lists, over `via`'s SSH when given. */
+const fastbootSerials = async (via: string = ""): Promise<string[]> => {
+  const r = via.length === 0 ? await run("fastboot", ["devices"], "", 5000) : await run("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", via, "fastboot devices"], "", 8000);
   const out: string[] = [];
   if (r.code !== 0) return out;
   for (const raw of r.out.split("\n")) {
@@ -498,56 +487,110 @@ export class Devices {
     return fill(r, a);
   }
 
-  /** Bring the session's project to SSH device `d` through the peers bridge; answers the folder. */
-  async syncTo(d: DeviceInfo, project: string): Promise<DeviceResult> {
+  /** The phones `d` sees over adb and fastboot, as candidates attached through it (`via`); not added. */
+  async scan(d: DeviceInfo): Promise<DeviceInfo[]> {
+    const out: DeviceInfo[] = [];
+    let via = "";
+    if (d.kind === "local") {
+      via = "";
+    } else if (d.kind === "ssh") {
+      via = d.address;
+    } else {
+      return out;
+    }
+    const seen = new Set<string>();
+    for (const a of await adbDevices(via)) {
+      if (seen.has(a.serial)) continue;
+      seen.add(a.serial);
+      const c = new DeviceInfo();
+      c.id = a.serial;
+      c.name = a.model.length > 0 ? a.model : a.serial;
+      c.kind = "android";
+      c.address = a.serial;
+      c.via = d.kind === "ssh" ? d.id : "";
+      c.state = a.state;
+      out.push(c);
+    }
+    for (const serial of await fastbootSerials(via)) {
+      if (seen.has(serial)) continue;
+      seen.add(serial);
+      const c = new DeviceInfo();
+      c.id = serial;
+      c.name = serial;
+      c.kind = "android";
+      c.address = serial;
+      c.via = d.kind === "ssh" ? d.id : "";
+      c.state = "fastboot";
+      out.push(c);
+    }
+    return out;
+  }
+
+  /** Copy the session's project `folder` to SSH device `d` with rsync; answers its folder there. */
+  async syncTo(d: DeviceInfo, folder: string): Promise<DeviceResult> {
     const r = new DeviceResult();
-    const host = hostOf(d.address);
-    const peers = new Registry(join(this.root, "peers", "peers.json"));
-    peers.load();
-    let peerId = "";
-    for (const p of peers.peers) if (host.length > 0 && hostOf(p.address) === host) peerId = p.id;
-    if (peerId.length === 0) {
-      r.why = "this device is not a paired peer";
+    if (d.kind !== "ssh") {
+      r.why = "the project is copied only to an ssh device";
       return r;
-    }
-    const c = new DaemonClient(this.root);
-    if (!(await c.probe())) {
-      r.why = "the peers daemon is not running";
-      return r;
-    }
-    const key = project.startsWith("r/") || project.startsWith("h/") ? project : project.startsWith("git-") ? "r/" + project.slice(4) : "";
-    const body: unknown = { peerId: peerId, key: key };
-    const a = await c.request("POST", "/api/peer/sync", body);
-    if (!a.ok) {
-      r.why = a.status === 0 ? "the peers daemon is not running" : a.text;
-      return r;
-    }
-    let folder = "";
-    let error = "";
-    try {
-      const v = recordOf(parseJson(a.text));
-      const sync = v !== null ? recordOf(v["sync"]) : null;
-      if (sync !== null) {
-        error = str(sync["error"]);
-        for (const rv of listOf(sync["repos"])) {
-          const rr = recordOf(rv);
-          if (rr === null) continue;
-          const rrId = str(rr["repoId"]);
-          if (key.length > 0 && !("r/" + rrId === key)) continue;
-          folder = str(rr["local"]);
-          if (folder.length > 0) break;
-        }
-      }
-    } catch {
-      folder = "";
     }
     if (folder.length === 0) {
-      r.why = error.length > 0 ? error : "the project is not synced to this device";
+      r.why = "the session has no project folder";
       return r;
     }
-    r.ok = true;
-    r.code = 0;
-    r.out = folder;
+    const name = basename(folder);
+    const remote = "~/lightcode-devices/" + name;
+    const made = await run("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", d.address, "mkdir -p ~/" + q("lightcode-devices/" + name)], "", 20000);
+    if (made.code !== 0) {
+      r.code = made.code;
+      r.err = cut(made.err);
+      r.why = "could not make the folder on the device";
+      return r;
+    }
+    const repo = await run("git", ["-C", folder, "rev-parse", "--is-inside-work-tree"], "", 20000);
+    let listPath = "";
+    let listDir = "";
+    try {
+      let args: string[] = [];
+      if (repo.code === 0) {
+        const listed = await run("git", ["-C", folder, "ls-files", "--cached", "--others", "--exclude-standard"], "", 60000);
+        if (listed.code !== 0) {
+          r.code = listed.code;
+          r.err = cut(listed.err);
+          r.why = "could not list the project's files";
+          return r;
+        }
+        listDir = mkdtempSync(join(tmpdir(), "lightcode-sync-"));
+        listPath = join(listDir, "files");
+        writeFileSync(listPath, listed.out);
+        args = ["-az", "--delete", "-e", "ssh -o BatchMode=yes", "--files-from=" + listPath, folder + "/", d.address + ":" + remote + "/"];
+      } else {
+        args = [
+          "-az",
+          "--delete",
+          "-e",
+          "ssh -o BatchMode=yes",
+          "--exclude",
+          "node_modules",
+          "--exclude",
+          ".git",
+          "--exclude",
+          "dist",
+          "--exclude",
+          "target",
+          folder + "/",
+          d.address + ":" + remote + "/",
+        ];
+      }
+      const copied = await run("rsync", args, "", 300000);
+      fill(r, copied);
+      if (!r.ok) {
+        r.why = "rsync failed";
+        return r;
+      }
+    } finally {
+      if (listDir.length > 0) rmSync(listDir, { recursive: true, force: true });
+    }
+    r.out = remote;
     return r;
   }
 }

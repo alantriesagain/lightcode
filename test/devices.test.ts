@@ -1,11 +1,12 @@
 // ffi: @lightstart/plugins/native/ffi.json
 // The devices registry, discovery, status and calls (DEVICES.md) and the devices plugin's tools:
-// fake ssh, scp, adb and fastboot scripts record their arguments and print fixed answers. The
-// registry is read and written, discovery finds the SSH host and adb phone, lists their statuses,
-// and each call opens a device request in the panel unless a grant covers it: once, for the
-// session (a second call does not ask), for the project (a grant lands in devices.json) and always
-// (the device becomes trusted); a deny answers why not. push and pull pass their argv, the journal
-// records each call, and with the plugin off there are no device tools.
+// fake ssh, scp, rsync, git, adb and fastboot scripts record their arguments and print fixed answers.
+// The registry is read and written, discovery finds the SSH host and adb phone, lists their statuses,
+// a scan finds the phones an SSH device sees, and each call opens a device request in the panel
+// unless a grant covers it: once, for the session (a second call does not ask), for the project (a
+// grant lands in devices.json) and always (the device becomes trusted); a deny answers why not. push
+// and pull pass their argv, sync rsyncs the project's files from git's list, the journal records
+// each call, and with the plugin off there are no device tools.
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
@@ -114,8 +115,10 @@ const main = async (): Promise<void> => {
   process.env["LIGHTCODE_HOME"] = store;
   process.env["PATH"] = env.PATH;
   process.env["DEVICE_LOG"] = log;
-  script(bin, "ssh", 'echo "ssh $*" >> "$DEVICE_LOG"\ncase "$*" in *uname*) printf "Linux x86_64\\nMyOS 1.0\\n" ;; *) echo ssh-ran ;; esac');
+  script(bin, "ssh", 'echo "ssh $*" >> "$DEVICE_LOG"\ncase "$*" in *uname*) printf "Linux x86_64\\nMyOS 1.0\\n" ;; *"adb devices -l"*) adb devices -l ;; *"fastboot devices"*) fastboot devices ;; *) echo ssh-ran ;; esac');
   script(bin, "scp", 'echo "scp $*" >> "$DEVICE_LOG"\necho copied');
+  script(bin, "rsync", 'echo "rsync $*" >> "$DEVICE_LOG"\nfor a in "$@"; do case "$a" in --files-from=*) cat "${a#--files-from=}" >> "$DEVICE_LOG" ;; esac; done\necho rsync-done');
+  script(bin, "git", 'echo "git $*" >> "$DEVICE_LOG"\ncase "$*" in *rev-parse*) echo true ;; *"ls-files"*) printf "a.txt\\nsrc/b.ts\\n" ;; *) echo git-ok ;; esac');
   script(bin, "adb", 'echo "adb $*" >> "$DEVICE_LOG"\ncase "$*" in *"devices -l"*) printf "List of devices attached\\nserial123          device product:p model:Phone device:d\\n\\n" ;; *"mdns services"*) printf "adb-1 _adb-tls-connect._tcp. 192.168.1.9:37234\\n" ;; *get-state*) echo device ;; *ro.product.model*) echo Phone ;; *getprop*) echo 13 ;; *" shell "*) echo adb-ran ;; *) echo adb-ok ;; esac');
   script(bin, "fastboot", 'echo "fastboot $*" >> "$DEVICE_LOG"\necho fbserial fastboot');
   const registry: unknown = {
@@ -136,6 +139,14 @@ const main = async (): Promise<void> => {
   const redmi = found.find((d) => d.id === "redmi");
   eq("the android phone reports its state, model and version", [redmi?.online, redmi?.state, redmi?.model, redmi?.os].join(" "), "true device Phone 13");
   ok("the phone from adb is not duplicated", found.filter((d) => d.address === "serial123").length === 1);
+
+  const box = found.find((d) => d.id === "buildbox")!;
+  const scanned = await svc.scan(box);
+  eq(
+    "a scan over ssh answers the adb and fastboot phones through it",
+    scanned.map((d) => [d.id, d.kind, d.via, d.state].join(":")).sort().join(" "),
+    "fbserial:android:buildbox:fastboot serial123:android:buildbox:device",
+  );
 
   svc.grant("mac", "project", "git-abc");
   const written = recordOf(JSON.parse(readFileSync(join(store, "devices.json"), "utf8")) as unknown);
@@ -208,6 +219,21 @@ const main = async (): Promise<void> => {
   ok("the push passes scp its paths", calls.includes("scp -o BatchMode=yes -r " + join(folder, "a") + " mac:/tmp/a"));
   ok("the pull passes scp its paths", calls.includes("scp -o BatchMode=yes -r mac:/tmp/a " + join(folder, "b")));
   eq("push and pull are journaled with their paths", [str(last(sink, "device.push")?.["from"]), str(last(sink, "device.pull")?.["to"])].join(" "), join(folder, "a") + " " + join(folder, "b"));
+
+  // Sync: rsync copies the project to the device, approved like any act.
+  const sync = tools.call("DeviceSync", { device: "buildbox" });
+  ok("a sync opens a device request", await until(() => devicesOf(w).length > 0, 5000));
+  c.respond(devicesOf(w)[0], reply("Allow once"));
+  const syncText = await sync;
+  ok("sync answers the folder on the device", syncText.includes("~/lightcode-devices/project"));
+  const synced = readFileSync(log, "utf8");
+  ok("sync makes the folder on the device", synced.includes("ssh -o BatchMode=yes -o ConnectTimeout=5 buildbox mkdir -p ~/'lightcode-devices/project'"));
+  ok("sync lists the project's files with git", synced.includes("git -C " + folder + " ls-files --cached --others --exclude-standard"));
+  ok("sync copies with rsync from the project root", synced.includes("rsync -az --delete -e ssh -o BatchMode=yes --files-from=") && synced.includes(folder + "/ buildbox:~/lightcode-devices/project/"));
+  ok("rsync takes the listed files", synced.includes("a.txt") && synced.includes("src/b.ts"));
+  eq("device.sync is journaled with its folder", str(last(sink, "device.sync")?.["folder"]), "~/lightcode-devices/project");
+  const refusedSync = await tools.call("DeviceSync", { device: "local" });
+  eq("sync refuses a non-ssh device", refusedSync, "the project is copied only to an ssh device");
 
   // Deny.
   const denied = tools.call("DeviceRun", { device: "buildbox", command: "echo no", cwd: "" });

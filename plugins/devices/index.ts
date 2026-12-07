@@ -1,6 +1,6 @@
 // The devices tools for every agent (DEVICES.md): the list, a shell line on a device, copying files
-// to or from it, and the peers bridge's sync of the session's project to an SSH device. Each call
-// that acts on a device asks the user in the panel unless a grant covers it.
+// to or from it, and copying the session's project to an SSH device with rsync. Each call that acts
+// on a device asks the user in the panel unless a grant covers it.
 
 const { str, num } = lightcode.util;
 
@@ -123,7 +123,7 @@ lightcode.plugin({
       name: "DeviceSync",
       category: "device",
       description:
-        "Bring the session's project repository to a paired SSH device through the peers bridge, and answer the folder its synced checkout is in there. Each call asks the user unless a grant covers the device.",
+        "Copy the session's project to an SSH device with rsync, and answer the folder it is in there (`~/lightcode-devices/<project name>`): DeviceRun in that folder can build and run it. Each call asks the user unless a grant covers the device.",
       input: RESULT,
       call: async (args) => {
         const device = str(args.device).trim();
