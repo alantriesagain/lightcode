@@ -8,9 +8,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { until } from "@lightstart/test/headless.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
+import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 
 const wait = (ms: number): Promise<void> =>
@@ -59,6 +60,56 @@ class FakeControl {
       });
     });
     made = new FakeControl(port, server);
+    return made;
+  }
+}
+
+/** A control endpoint that streams two event batches on /control/events. */
+class FakeEventsControl {
+  readonly port: number;
+  private server: ReturnType<typeof createServer> | null = null;
+
+  constructor(port: number) {
+    this.port = port;
+  }
+
+  close(): void {
+    const server = this.server;
+    this.server = null;
+    if (server !== null) server.close();
+  }
+
+  static async start(token: string): Promise<FakeEventsControl> {
+    const line = (seq: number): string => {
+      const batch = new EventBatch();
+      batch.seq = seq;
+      batch.events = '[{"type":"turn"}]';
+      return JSON.stringify(batch.toJson()) + "\n";
+    };
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      if (req.headers.authorization !== "Bearer " + token) {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
+      if (req.method === "GET" && (req.url ?? "").startsWith("/control/events")) {
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        res.write(line(1));
+        res.write(line(2));
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve(address !== null && typeof address === "object" ? address.port : 0);
+      });
+    });
+    const made = new FakeEventsControl(port);
+    made.server = server;
     return made;
   }
 }
@@ -260,6 +311,32 @@ const main = async (): Promise<void> => {
   requestFake.close();
   answerFake.close();
   hanging.close();
+
+  // Watching and talking: the hub passes a session's event stream through, and forwards the
+  // user's message with its own token.
+  const eventsFake = await FakeEventsControl.start("token-events");
+  const watcher = lightcode(process.pid, eventsFake.port, "token-events", "watch");
+  ok("register the watched session", await client.register(watcher));
+  const got: EventBatch[] = [];
+  const handle = client.events(watcher.key(), 0, (batch: EventBatch) => got.push(batch), () => {});
+  ok("the session's event stream is passed through", await until(() => got.length === 2, 5000));
+  eq("its batches keep their numbers", got.map((b) => String(b.seq)).join(","), "1,2");
+  eq("and their events", got.length > 0 ? got[0].events : "", '[{"type":"turn"}]');
+  handle.close();
+  const noTokenEvents = await fetch("http://127.0.0.1:" + String(hub.port) + "/api/events?target=" + encodeURIComponent(watcher.key()) + "&since=0");
+  eq("the event stream needs the hub's token", String(noTokenEvents.status), "401");
+  eventsFake.close();
+
+  const userFake = await FakeControl.start("token-user", { delivered: true, queued: false, why: "" });
+  const talker = lightcode(process.pid, userFake.port, "token-user", "talk");
+  ok("register the talked-to session", await client.register(talker));
+  const sentUser = await client.user(talker.key(), "hello from the orchestrator");
+  ok("the user's message is forwarded and its answer returned", sentUser.delivered && !sentUser.queued);
+  eq("it went to the control endpoint", userFake.paths[userFake.paths.length - 1], "/control/user");
+  const userBody = JSON.parse(userFake.bodies[userFake.bodies.length - 1]) as { text?: unknown; hubToken?: unknown };
+  eq("with the hub's own token", typeof userBody.hubToken === "string" ? userBody.hubToken : "", hub.token);
+  eq("and the text", typeof userBody.text === "string" ? userBody.text : "", "hello from the orchestrator");
+  userFake.close();
 
   const added = new TaskChange();
   added.project = "p1";

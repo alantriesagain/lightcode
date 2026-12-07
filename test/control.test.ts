@@ -5,11 +5,13 @@
 // registers again when the title changes, and takes it back out on close; without a hub it calls
 // none. Runs under node and natively.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, fromHeader } from "../src/hub/protocol.ts";
+import { EventBatch, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, UserMessage, fromHeader } from "../src/hub/protocol.ts";
+import { EventRing } from "../src/conversation/event-ring.ts";
 import { Choice, Question, Reply, replyText } from "../src/conversation/requests.ts";
 import { Agent } from "../src/conversation/agent.ts";
 import type { Item } from "../src/conversation/model.ts";
@@ -35,6 +37,45 @@ const userText = (line: string): string => {
   }
   return "";
 };
+
+/** Read `count` event batches from `/control/events?since=` and leave the stream. */
+const readEvents = (port: number, token: string, since: number, count: number): Promise<EventBatch[]> =>
+  new Promise((resolve) => {
+    const out: EventBatch[] = [];
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      resolve(out);
+    };
+    const req = httpRequest({ method: "GET", host: "127.0.0.1", port, path: "/control/events?since=" + String(since), headers: { authorization: "Bearer " + token } }, (res) => {
+      const decoder = new StringDecoder("utf8");
+      let text = "";
+      res.on("data", (c: Buffer) => {
+        if (settled) return;
+        text += decoder.write(c);
+        let nl = text.indexOf("\n");
+        while (nl >= 0) {
+          const line = text.slice(0, nl);
+          text = text.slice(nl + 1);
+          if (line.trim().length > 0) {
+            const batch = EventBatch.of(JSON.parse(line) as unknown);
+            if (batch !== null) out.push(batch);
+          }
+          if (out.length >= count) {
+            req.destroy();
+            finish();
+            return;
+          }
+          nl = text.indexOf("\n");
+        }
+      });
+      res.on("end", finish);
+      res.on("error", finish);
+    });
+    req.on("error", finish);
+    req.end();
+  });
 
 /** A hub that records what lightcodes register, and answers as the protocol says. */
 class FakeHub {
@@ -332,6 +373,100 @@ const main = async (): Promise<void> => {
     const planTaken = await answer(planAnswer, control.token);
     ok("a plan is approved", planTaken.status === 200 && planTaken.ok);
     ok("the agent heard the approval", recorder.replies.some((r) => r.startsWith("req-plan ") && r.includes('"state":"approved"')));
+
+    closeLightcode(w);
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(storeRoot, { recursive: true, force: true });
+  }
+
+  // Watching: the batches the fake agent applies stream out by number, since skips, a reset is a
+  // line of its own, and the ring keeps only the latest within its bounds.
+  {
+    const folder = mkdtempSync(join(tmpdir(), "lightcode-control-events-"));
+    const w = await openLightcode({
+      folder,
+      before: (w: Lightcode) => {
+        const c = w.host.conversation;
+        c.executable = fake;
+        c.extraArgs.push("--fixture", join(fixtures, "turn.ndjson"));
+      },
+    });
+    const c = w.host.conversation;
+    const control = w.host.session.control;
+    if (control === null) throw new Error("no control endpoint");
+
+    eq("the message starts a turn", c.send("hello there", [], ""), "");
+    ok("the fake agent applies events", await until(() => c.events.since(0).length >= 3, 15000));
+    const kept = c.events.since(0);
+    ok("the batches are numbered upward", kept.every((b, i) => i === 0 || b.seq > kept[i - 1].seq));
+
+    const head = await readEvents(control.port, control.token, 0, 2);
+    eq("the stream starts with the oldest kept batch", String(head[0].seq), String(kept[0].seq));
+    eq("then the next one", String(head[1].seq), String(kept[1].seq));
+    const skip = await readEvents(control.port, control.token, head[0].seq, 1);
+    ok("since skips the batches before it", skip.length === 1 && skip[0].seq > head[0].seq);
+
+    const beforeReset = c.events.latestSeq();
+    c.reset();
+    const reset = await readEvents(control.port, control.token, 0, 1);
+    ok("a reset is a line of its own, numbered after", reset.length === 1 && reset[0].reset && reset[0].seq > beforeReset);
+    const afterReset = c.events.since(0);
+    ok("a reset clears what was kept before it", afterReset.length > 0 && afterReset[0].reset && afterReset[0].seq === reset[0].seq);
+
+    const ring = new EventRing();
+    ring.maxBatches = 3;
+    for (let i = 1; i <= 5; i++) ring.add("[" + String(i) + "]");
+    eq("the ring drops the oldest batches past its bound", ring.since(0).map((b) => String(b.seq)).join(","), "3,4,5");
+    const bytes = new EventRing();
+    bytes.maxBytes = 10;
+    bytes.add("123456");
+    bytes.add("123456");
+    eq("the ring drops the oldest text past its byte bound", bytes.since(0).map((b) => b.events).join(","), "123456");
+
+    closeLightcode(w);
+    rmSync(folder, { recursive: true, force: true });
+  }
+
+  // Talking: /control/user sends the user's own message, with the session's token and the hub's.
+  {
+    const storeRoot = mkdtempSync(join(tmpdir(), "lightcode-control-user-store-"));
+    mkdirSync(join(storeRoot, "hub"), { recursive: true });
+    writeFileSync(join(storeRoot, "hub", "hub.json"), JSON.stringify(new HubState(process.pid, 1, "user-hub-token", Date.now()).toJson(), null, 2) + "\n");
+    const folder = mkdtempSync(join(tmpdir(), "lightcode-control-user-"));
+    const written: string[] = [];
+    const w = await openLightcode({
+      folder,
+      hubRoot: storeRoot,
+      before: (w: Lightcode) => {
+        const c = w.host.conversation;
+        c.executable = fake;
+        c.extraArgs.push("--fixture", join(fixtures, "turn.ndjson"));
+        c.onWrite = (line: string) => written.push(line);
+      },
+    });
+    const control = w.host.session.control;
+    if (control === null) throw new Error("no control endpoint");
+    const base = "http://127.0.0.1:" + String(control.port);
+
+    const post = async (text: string, hubToken: string, token: string): Promise<{ status: number; answer: SendAnswer | null }> => {
+      const message = new UserMessage();
+      message.text = text;
+      message.hubToken = hubToken;
+      const res = await fetch(base + "/control/user", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(message.toJson()) });
+      if (res.status !== 200) return { status: res.status, answer: null };
+      return { status: res.status, answer: SendAnswer.of((await res.json()) as unknown) };
+    };
+
+    eq("a wrong session token is refused", String((await post("hi", "user-hub-token", "wrong")).status), "401");
+    eq("a wrong hub token is refused", String((await post("hi", "wrong", control.token)).status), "401");
+    eq("a missing hub token is refused", String((await post("hi", "", control.token)).status), "401");
+
+    const empty = await post("   ", "user-hub-token", control.token);
+    ok("empty text is refused with why", empty.status === 200 && empty.answer !== null && !empty.answer.delivered && empty.answer.why.length > 0);
+
+    const sent = await post("from the orchestrator", "user-hub-token", control.token);
+    ok("the user's message is delivered as a turn", sent.status === 200 && sent.answer !== null && sent.answer.delivered && !sent.answer.queued);
+    ok("the fake agent was written the user's message", await until(() => written.map(userText).some((t) => t === "from the orchestrator"), 15000));
 
     closeLightcode(w);
     rmSync(folder, { recursive: true, force: true });

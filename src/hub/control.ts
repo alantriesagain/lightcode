@@ -10,11 +10,14 @@ import { listOf, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts"
 import { log, trail } from "@lightstart/lib/log.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Conversation } from "../conversation/conversation.ts";
+import type { EventBatchRecord } from "../conversation/event-ring.ts";
 import type { Item } from "../conversation/model.ts";
 import { Answer, Question, Reply } from "../conversation/requests.ts";
-import { AccessAnswer, fromHeader, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest } from "./protocol.ts";
+import { AccessAnswer, EventBatch, fromHeader, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, UserMessage } from "./protocol.ts";
 
 const MAX_BODY = 1048576;
+/** How much an events stream may hold unwritten before a slow viewer is dropped. */
+const MAX_STREAM_BACKLOG = 8 * 1024 * 1024;
 /** How often a lightcode looks for the hub and reports what changed, and how often it reports anyway. */
 const REGISTER_MS = 1000;
 const REPORT_MS = 60000;
@@ -231,18 +234,23 @@ export class ControlServer {
     const auth = req.headers["authorization"];
     if (typeof auth !== "string" || !auth.startsWith("Bearer ") || auth.slice(7) !== this.token) return plain(res, 401, "unauthorized");
     const url = req.url ?? "";
-    if (url === "/control/state") {
+    const path = url.split("?")[0];
+    if (path === "/control/state") {
       if (req.method !== "GET") return plain(res, 405, "only GET");
       return json(res, JSON.stringify(this.live().toJson()));
     }
-    if (url === "/control/requests") {
+    if (path === "/control/requests") {
       if (req.method !== "GET") return plain(res, 405, "only GET");
       const requests: unknown[] = [];
       for (const request of this.openRequests()) requests.push(request.toJson());
       const out: unknown = { requests };
       return json(res, JSON.stringify(out));
     }
-    if (url !== "/control/send" && url !== "/control/access" && url !== "/control/answer") return plain(res, 404, "not found");
+    if (path === "/control/events") {
+      if (req.method !== "GET") return plain(res, 405, "only GET");
+      return this.streamEvents(req, res, url);
+    }
+    if (path !== "/control/send" && path !== "/control/access" && path !== "/control/answer" && path !== "/control/user") return plain(res, 404, "not found");
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const chunks: Buffer[] = [];
     let size = 0;
@@ -253,10 +261,61 @@ export class ControlServer {
     req.on("end", () => {
       if (size > MAX_BODY) return plain(res, 413, "too large");
       const text = Buffer.concat(chunks).toString("utf8");
-      if (url === "/control/access") this.access(text, res);
-      else if (url === "/control/answer") this.answer(text, res);
+      if (path === "/control/access") this.access(text, res);
+      else if (path === "/control/answer") this.answer(text, res);
+      else if (path === "/control/user") this.user(text, res);
       else this.message(text, res);
     });
+  }
+
+  /**
+   * A chunked stream of the conversation's event batches: the kept ones after `since`, then each
+   * new one as it comes, until the viewer leaves. A viewer that falls far behind is dropped
+   * rather than holding the app.
+   */
+  private streamEvents(req: IncomingMessage, res: ServerResponse, url: string): void {
+    const since = Number(url.split("?")[1]?.split("&").find((pair: string) => pair.startsWith("since="))?.slice(6) ?? "");
+    const from = Number.isFinite(since) ? since : 0;
+    res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache" });
+    res.flushHeaders();
+    const ring = this.conversation.events;
+    let closed = false;
+    let primed = false;
+    let last = from;
+    const pending: EventBatchRecord[] = [];
+    const send = (batch: EventBatchRecord): void => {
+      if (closed || res.destroyed || res.writableEnded || batch.seq <= last) return;
+      last = batch.seq;
+      const line = new EventBatch();
+      line.seq = batch.seq;
+      line.events = batch.events;
+      line.reset = batch.reset;
+      res.write(JSON.stringify(line.toJson()) + "\n");
+      if (res.writableLength > MAX_STREAM_BACKLOG) {
+        closed = true;
+        res.destroy();
+      }
+    };
+    const listener = ring.follow((batch: EventBatchRecord) => {
+      const at = trail.enter("hub", "events stream");
+      try {
+        if (primed) send(batch);
+        else pending.push(batch);
+      } finally {
+        trail.leave(at);
+      }
+    });
+    const stop = (): void => {
+      if (closed) return;
+      closed = true;
+      ring.unfollow(listener);
+    };
+    res.on("close", stop);
+    req.on("error", stop);
+    for (const batch of ring.since(from)) send(batch);
+    primed = true;
+    for (const batch of pending) send(batch);
+    pending.length = 0;
   }
 
   /** The requests open in the panel now, as the orchestrator's inbox sees them. */
@@ -346,6 +405,51 @@ export class ControlServer {
     }
     const out: unknown = { ok: why.length === 0, why: why };
     json(res, JSON.stringify(out));
+  }
+
+  /** Take the user's message from the orchestrator's chat, as if typed in this composer; the hub's token must match. */
+  private user(text: string, res: ServerResponse): void {
+    let value: unknown = null;
+    try {
+      value = JSON.parse(text) as unknown;
+    } catch {
+      value = null;
+    }
+    const message = UserMessage.of(value);
+    const token = this.currentHubToken();
+    if (token.length === 0 || message.hubToken.length === 0 || message.hubToken !== token) return plain(res, 401, "unauthorized");
+    const at = trail.within("hub", "control user");
+    let answer: SendAnswer;
+    try {
+      answer = this.sendAsUser(message);
+    } finally {
+      trail.leave(at);
+    }
+    json(res, JSON.stringify(answer.toJson()));
+  }
+
+  /** Send `message` as the user's own, now when idle and queued behind a running turn as the composer would. */
+  private sendAsUser(message: UserMessage): SendAnswer {
+    const answer = new SendAnswer();
+    const text = message.text;
+    if (text.trim().length === 0) {
+      answer.why = "empty text";
+      return answer;
+    }
+    const conversation = this.conversation;
+    if (conversation.agent.id().length === 0) {
+      answer.why = "no agent to take it";
+      return answer;
+    }
+    const queued = conversation.running;
+    const error = conversation.send(text, [], "");
+    if (error.length > 0) {
+      answer.why = error;
+      return answer;
+    }
+    answer.delivered = !queued;
+    answer.queued = queued;
+    return answer;
   }
 
   private message(text: string, res: ServerResponse): void {

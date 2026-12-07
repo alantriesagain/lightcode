@@ -42,6 +42,8 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       const c = h.conversation;
       if (c.agent.owner !== str(a[0])) return answer(0);
       const events = list(a[1]);
+      const batch = JSON.stringify(a[1]);
+      c.events.add(typeof batch === "string" ? batch : "[]");
       const first = events.length > 0 ? events[0] : null;
       const at = trail.within("events", typeof first === "object" && first !== null ? str((first as { type?: unknown }).type) : "");
       const n = applyEvents(c.model, c.info, a[1], c.journal);

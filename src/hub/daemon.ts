@@ -4,7 +4,7 @@
 // forwards a message to the control endpoint of the one a SendRequest names, and is the only writer
 // of each project's tasks file (src/hub/tasks.ts). A second start that finds this one answering
 // refuses, as the peers daemon does; stop removes the state file only when it is still this hub's.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeAtomic } from "@lightstart/lib/fs.ts";
@@ -14,7 +14,7 @@ import { newToken } from "../peers/identity.ts";
 import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
 import { BUILD_ID } from "../build.ts";
-import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
 import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "../conversation/journal-types.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
@@ -263,6 +263,31 @@ export class Hub {
     }
   }
 
+  /** The UserMessage posted to its target's control endpoint, its hubToken filled with this hub's own, or why it was not taken. */
+  private async user(message: UserMessage): Promise<SendAnswer> {
+    const target = this.find(message.target);
+    if (target === null) {
+      const a = new SendAnswer();
+      a.why = "no lightcode " + message.target;
+      return a;
+    }
+    message.hubToken = this.token;
+    try {
+      const res = await fetch("http://127.0.0.1:" + String(target.port) + "/control/user", {
+        method: "POST",
+        headers: { authorization: "Bearer " + target.token, "content-type": "application/json" },
+        body: JSON.stringify(message.toJson()),
+      });
+      const a = SendAnswer.of(parseJson(await res.text()));
+      if (res.status !== 200 && a.why.length === 0) a.why = "status " + String(res.status);
+      return a;
+    } catch (err) {
+      const a = new SendAnswer();
+      a.why = errorMessage(err, "no answer");
+      return a;
+    }
+  }
+
   /**
    * The AccessAnswer posted to its target's control endpoint, answered as that session answered it
    * (`{ ok, why }`), or why it was not taken.
@@ -368,6 +393,58 @@ export class Hub {
   }
 
   /**
+   * A target session's /control/events stream, passed through as it comes: its kept batches after
+   * `since`, then each new one, until the session or the client goes away.
+   */
+  private events(url: RequestUrl, req: IncomingMessage, res: ServerResponse): void {
+    const target = this.find(url.param("target"));
+    if (target === null) return plain(res, 404, "no lightcode " + url.param("target"));
+    const since = url.param("since");
+    const path = "/control/events?since=" + encodeURIComponent(since.length > 0 ? since : "0");
+    let settled = false;
+    const upstream = httpRequest(
+      { method: "GET", host: "127.0.0.1", port: target.port, path, headers: { authorization: "Bearer " + target.token } },
+      (r) => {
+        const status = r.statusCode ?? 0;
+        if (status !== 200) {
+          r.resume();
+          if (!settled) {
+            settled = true;
+            plain(res, 502, "the session answered " + String(status));
+          }
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache" });
+        res.flushHeaders();
+        r.on("data", (c: Buffer) => {
+          if (res.destroyed || res.writableEnded) return;
+          res.write(c);
+          if (res.writableLength > 8 * 1024 * 1024) res.destroy();
+        });
+        r.on("end", () => {
+          if (!res.writableEnded) res.end();
+        });
+        r.on("error", () => {
+          if (!res.writableEnded) res.destroy();
+        });
+      },
+    );
+    upstream.on("error", () => {
+      if (res.writableEnded) return;
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      plain(res, 502, "no answer");
+    });
+    req.on("error", () => upstream.destroy());
+    res.on("close", () => upstream.destroy());
+    upstream.end();
+  }
+
+  /**
    * A chunked stream of a child's terminal output, until it exits or the client goes away. The
    * open sizes the child to the client's terminal (a resize to one row less and back when it is
    * already that size, so the child redraws everything).
@@ -428,6 +505,7 @@ export class Hub {
       return json(res, 200, v);
     }
     if (req.method === "GET" && url.path === "/api/attach") return this.attach(url, req, res);
+    if (req.method === "GET" && url.path === "/api/events") return this.events(url, req, res);
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const body = recordOf(parseJson(await readBody(req))) ?? {};
     const now = Date.now();
@@ -445,6 +523,8 @@ export class Hub {
       }
       case "/api/send":
         return json(res, 200, (await this.send(SendRequest.of(body))).toJson());
+      case "/api/user":
+        return json(res, 200, (await this.user(UserMessage.of(body))).toJson());
       case "/api/access":
         return json(res, 200, await this.answerAccess(AccessAnswer.of(body)));
       case "/api/answer":

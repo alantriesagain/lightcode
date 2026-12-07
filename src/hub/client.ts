@@ -11,7 +11,7 @@ import { trail } from "@lightstart/lib/log.ts";
 import { TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
 import { processAlive } from "../peers/daemon.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, HubChild, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
 
 export class HubAnswer {
@@ -109,6 +109,79 @@ export class AttachHandle {
   /** The stream ended (the child exited, or the connection went away). */
   end(): void {
     if (this.closed) return;
+    this.closed = true;
+    this.finished = true;
+    this.req = null;
+    this.onDone();
+  }
+
+  /** Whether `end()` was already called. */
+  didEnd(): boolean {
+    return this.finished;
+  }
+}
+
+/** An open stream of a session's event batches: `close()` ends it; it ends on its own when the session goes away. */
+export class EventsHandle {
+  private req: ClientRequest | null = null;
+  private closed = false;
+  private finished = false;
+  private buffer = "";
+  private readonly onBatch: (batch: EventBatch) => void;
+  private readonly onDone: () => void;
+
+  constructor(onBatch: (batch: EventBatch) => void, onDone: () => void) {
+    this.onBatch = onBatch;
+    this.onDone = onDone;
+  }
+
+  /** Stop reading: the stream's connection is dropped. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    const req = this.req;
+    this.req = null;
+    if (req !== null) req.destroy();
+  }
+
+  /** Whether `close()` was called (the open must not start then). */
+  wasClosed(): boolean {
+    return this.closed;
+  }
+
+  /** Keep the request the stream runs on, or drop it when the handle is already closed. */
+  takeRequest(req: ClientRequest): void {
+    if (this.closed) {
+      req.destroy();
+      return;
+    }
+    this.req = req;
+  }
+
+  /** Hand a piece of the stream to the handle; each complete line is one batch. */
+  push(text: string): void {
+    if (this.closed || text.length === 0) return;
+    this.buffer += text;
+    let nl = this.buffer.indexOf("\n");
+    while (nl >= 0) {
+      const line = this.buffer.slice(0, nl);
+      this.buffer = this.buffer.slice(nl + 1);
+      if (line.trim().length > 0) {
+        const batch = EventBatch.of(parseJson(line));
+        if (batch !== null) this.onBatch(batch);
+      }
+      nl = this.buffer.indexOf("\n");
+    }
+  }
+
+  /** The stream ended (the session went away, or the connection did). */
+  end(): void {
+    if (this.closed) return;
+    if (this.buffer.trim().length > 0) {
+      const batch = EventBatch.of(parseJson(this.buffer));
+      if (batch !== null) this.onBatch(batch);
+    }
+    this.buffer = "";
     this.closed = true;
     this.finished = true;
     this.req = null;
@@ -407,6 +480,89 @@ export class HubClient {
     req.on("socket", (socket) => socket.on("error", () => {}));
     handle.takeRequest(req);
     req.end();
+  }
+
+  /**
+   * Follow a session's event batches through the hub, after `since`, until it goes away or
+   * `close()` is called. Only the orchestrator's compiled view calls this: no plugin call and no
+   * agent tool reaches it.
+   */
+  events(target: string, since: number, onBatch: (batch: EventBatch) => void, onEnd: () => void): EventsHandle {
+    const handle = new EventsHandle(onBatch, onEnd);
+    void this.openEvents(handle, target, since);
+    return handle;
+  }
+
+  private async openEvents(handle: EventsHandle, target: string, since: number): Promise<void> {
+    if (handle.wasClosed()) return;
+    if (!(await this.probe())) {
+      handle.end();
+      return;
+    }
+    const s = this.current;
+    if (s === null || handle.wasClosed()) {
+      handle.end();
+      return;
+    }
+    const path = "/api/events?target=" + encodeURIComponent(target) + "&since=" + String(since);
+    const decoder = new StringDecoder("utf8");
+    let req: ClientRequest;
+    try {
+      req = httpRequest(
+        { method: "GET", host: "127.0.0.1", port: s.port, path, headers: { authorization: "Bearer " + s.token } },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          if (status !== 200) {
+            res.resume();
+            handle.end();
+            return;
+          }
+          res.on("data", (c: Buffer) => {
+            const depth = trail.enter("hub", "events stream");
+            try {
+              handle.push(decoder.write(c));
+            } finally {
+              trail.leave(depth);
+            }
+          });
+          res.on("end", () => {
+            const depth = trail.enter("hub", "events end");
+            try {
+              handle.push(decoder.end());
+            } finally {
+              trail.leave(depth);
+            }
+            handle.end();
+          });
+          res.on("error", () => handle.end());
+        },
+      );
+    } catch {
+      handle.end();
+      return;
+    }
+    req.on("error", () => handle.end());
+    req.on("socket", (socket) => socket.on("error", () => {}));
+    handle.takeRequest(req);
+    req.end();
+  }
+
+  /**
+   * Send the user's message to a session through the hub (which adds its own token), as if typed
+   * in that session's composer. Only the orchestrator's compiled view calls this: no plugin call
+   * and no agent tool reaches it.
+   */
+  async user(target: string, text: string): Promise<SendAnswer> {
+    const message = new UserMessage();
+    message.target = target;
+    message.text = text;
+    const a = await this.call("POST", "/api/user", message.toJson());
+    if (!a.ok) {
+      const answer = new SendAnswer();
+      answer.why = a.status === 0 ? a.text : "status " + String(a.status);
+      return answer;
+    }
+    return SendAnswer.of(parseJson(a.text));
   }
 
   /** Ask the hub to stop; false when none answered or it could not. */

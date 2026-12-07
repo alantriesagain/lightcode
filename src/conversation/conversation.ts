@@ -14,6 +14,7 @@ import { Answer, Ask, Reply, replyText } from "./requests.ts";
 import { StatusInfo } from "./status-info.ts";
 import { SessionStore } from "./session-store.ts";
 import type { Journal } from "./journal.ts";
+import { EventRing } from "./event-ring.ts";
 
 
 export class Exchange {
@@ -61,6 +62,8 @@ export class Conversation {
   info = new StatusInfo();
   /** What the session records (null: nothing is journaled). */
   journal: Journal | null = null;
+  /** The event batches a viewer of this session follows (src/hub/control.ts), latest kept. */
+  readonly events = new EventRing();
   /** The requests lightcode's own tools put to the user, by request id. */
   private asks = new Map<string, Ask>();
   private askSeq = 0;
@@ -150,6 +153,7 @@ export class Conversation {
 
   /** Stop the agent and start over with an empty chat. */
   reset(): void {
+    this.events.reset();
     if (this.journal !== null) this.journal.startSession();
     this.folders = [this.folder];
     if (this.journal !== null) this.journal.setFolders(this.folders);
