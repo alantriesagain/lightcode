@@ -14,6 +14,7 @@ import screenController from "../controllers/screen.ts";
 import kernelController from "../controllers/kernel.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
+import { palette } from "@lightstart/tui/palette.ts";
 import { OverviewHost } from "./overview-tabs.ts";
 
 /** Home's private sequence to show a session (home-sessions writes the same). */
@@ -33,6 +34,7 @@ export class OverviewWidget extends AnalyticsView {
     this.mediumHeat = true;
     this.columnLayout = true;
     this.onlySummary = true;
+    this.background = palette.tintOf("overview", false);
     this.onShowSession = (key: string) => this.showSession(key);
     if (this.hub !== null) void this.pull();
   }

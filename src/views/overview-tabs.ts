@@ -337,14 +337,14 @@ export class OverviewHost extends ColumnTabHost {
       const line = new Line();
       if (selected) line.bg = SELECTED;
       line.add(selected ? "\u25b8" : " ", MUTED);
-      line.add(padEnd(r.name, 12) + " ", VALUE);
-      line.add(padEnd(barText(r.share * 8, 8), 8) + " ", TEAL);
+      line.add(padEnd(r.name, 10) + " ", VALUE);
+      line.add(padEnd(barText(r.share * 6, 6), 6) + " ", TEAL);
       line.add(padEnd("$" + r.costUsd.toFixed(2), 7) + " ", MUTED);
       line.add(padEnd(compact(r.tokensToday), 6) + " ", MUTED);
-      line.add(padEnd(String(r.turns) + " turns", 9) + " ", MUTED);
-      line.add(padEnd(String(r.commits) + " commits", 11) + " ", MUTED);
+      line.add(String(r.turns) + " turns ", MUTED);
+      line.add(String(r.commits) + " commits ", MUTED);
       line.add("+" + String(r.added) + " -" + String(r.removed) + " ", GREEN + "");
-      const running = r.running.length > 0 ? truncate(r.running.join(", "), Math.max(4, width - 74)) : "-";
+      const running = r.running.length > 0 ? truncate(r.running.join(", "), Math.max(4, width - 58)) : "-";
       line.add(running, BLUE);
       out.push(line);
     }

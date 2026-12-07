@@ -4,6 +4,7 @@
 // session or a request asks home to show it, only inside home. The records are fixed, so the rows,
 // their order and their numbers are the same under node and natively.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KeyEvent } from "@lightstart/light/native/tui";
@@ -109,8 +110,15 @@ const main = async (): Promise<void> => {
   if (typeof hub === "string") throw new Error(hub);
   const client = new HubClient(storeRoot);
   const folderA = join(base, "proj-a");
-  ok("register s1", await client.register(live(11, 1100, "t1", "proj-a", folderA, "s1", "working", "s1 title")));
-  ok("register s2", await client.register(live(12, 1200, "t2", "proj-a", folderA, "s2", "waiting", "s2 title")));
+  // A registered lightcode must be alive: the hub drops an entry whose pid is gone.
+  const sleeper = (): { pid: number; kill(): void } => {
+    const c = spawn("sleep", ["120"], { stdio: "ignore" });
+    return { pid: typeof c.pid === "number" ? c.pid : 0, kill: () => c.kill() };
+  };
+  const s1Process = sleeper();
+  const s2Process = sleeper();
+  ok("register s1", await client.register(live(s1Process.pid, 1100, "t1", "proj-a", folderA, "s1", "working", "s1 title")));
+  ok("register s2", await client.register(live(s2Process.pid, 1200, "t2", "proj-a", folderA, "s2", "waiting", "s2 title")));
 
   process.env["LIGHTCODE_IN_HOME"] = "1";
   const folder = join(base, "assistant");
@@ -202,6 +210,8 @@ const main = async (): Promise<void> => {
 
   await client.stop();
   await wait(100);
+  s1Process.kill();
+  s2Process.kill();
   rmSync(base, { recursive: true, force: true });
   done();
 };

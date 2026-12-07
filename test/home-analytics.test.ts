@@ -68,7 +68,7 @@ const recordsAt = (base: string, now: number): { records: Records; analytics: An
   meta("s1", "claude", projA.id, folderA, "working", "s1 title");
   meta("s2", "claude", projA.id, folderA, "waiting", "s2 title");
   meta("s3", "acp", projB.id, folderB, "idle", "s3 title");
-  turn("claude", "s1", at(7, 10), 2, 200000, 2000000, "ok", 2000, 1000, 8000);
+  turn("claude", "s1", at(7, 10), 2, 12000000000000, 2000000, "ok", 2000, 1000, 8000);
   turn("claude", "s1", at(7, 14, 30), 3, 300000, 3000000, "ok", 6000, 2000, 8000);
   turn("claude", "s2", at(7, 14), 1, 50000, 200000, "error", 4000, 500, 8000);
   turn("acp", "s3", at(7, 13), 0, 100000, 700000, "ok", 1000, 100, 4000);
@@ -140,6 +140,7 @@ const main = async (): Promise<void> => {
   ok("the activity chart is titled", screen.includes("Activity"));
   ok("the busy hours are titled", screen.includes("Busy hours"));
   ok("pixel areas paint half blocks", screen.includes("\u2580"));
+  ok("a value too wide for its tile falls back to plain text", screen.includes("12000 B tok"));
 
   view.cols.value = 120;
   const narrow = new Headless(view, 120, 40);

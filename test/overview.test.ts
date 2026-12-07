@@ -4,9 +4,11 @@
 // Enter asks home to show a session (only inside home), and f filters the Tasks tab. The records
 // are fixed, so the rows, their order and their numbers are the same under node and natively.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeyEvent } from "@lightstart/light/native/tui";
+import { KeyEvent, Screen, parseColor } from "@lightstart/light/native/tui";
+import { palette } from "@lightstart/tui/palette.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
@@ -130,8 +132,15 @@ const main = async (): Promise<void> => {
   if (typeof hub === "string") throw new Error(hub);
   const client = new HubClient(storeRoot);
   const folderA = join(base, "proj-a");
-  ok("register s1", await client.register(live(11, 1100, "t1", "proj-a", folderA, "s1", "working", "s1 title")));
-  ok("register s2", await client.register(live(12, 1200, "t2", "proj-a", folderA, "s2", "waiting", "s2 title")));
+  // A registered lightcode must be alive: the hub drops an entry whose pid is gone.
+  const sleeper = (): { pid: number; kill(): void } => {
+    const c = spawn("sleep", ["120"], { stdio: "ignore" });
+    return { pid: typeof c.pid === "number" ? c.pid : 0, kill: () => c.kill() };
+  };
+  const s1Process = sleeper();
+  const s2Process = sleeper();
+  ok("register s1", await client.register(live(s1Process.pid, 1100, "t1", "proj-a", folderA, "s1", "working", "s1 title")));
+  ok("register s2", await client.register(live(s2Process.pid, 1200, "t2", "proj-a", folderA, "s2", "waiting", "s2 title")));
 
   process.env["LIGHTCODE_IN_HOME"] = "1";
   const folder = join(base, "assistant");
@@ -160,12 +169,46 @@ const main = async (): Promise<void> => {
 
   w.host.screen.focus("overview");
 
+  const checkBackground = (screen: Screen): void => {
+    const ids = w.host.screen.columns.map((c) => c.id);
+    const at = ids.indexOf("overview");
+    const start = w.shell.xOf("overview");
+    const end = at >= 0 && at + 1 < ids.length ? w.shell.xOf(ids[at + 1]) : screen.w;
+    const columnBg = parseColor(palette.tintOf("overview", false));
+    const oldBg = parseColor("#0b0d10");
+    let wrong = 0;
+    let old = 0;
+    for (let y = 0; y < screen.h; y++) {
+      for (let x = start; x < end; x++) {
+        const bg = screen.bg[y * screen.w + x];
+        if (screen.rowText(y, x, x + 1) === " " && bg !== columnBg) wrong += 1;
+        if (bg === oldBg) old += 1;
+      }
+    }
+    ok("Overview: every space sits on the column's background", wrong === 0);
+    ok("Overview: no cell keeps the old near-black background", old === 0);
+  };
+  {
+    const headless = new Headless(w.shell, 200, 50);
+    w.shell.resize(200);
+    checkBackground(headless.paint());
+    headless.unmount();
+  }
+
   const overview = paint(200, 50);
   for (const label of ["Cost today", "Rate limit", "Waiting on you", "Failed turns", "Tokens today"]) ok("Overview: the tile " + label, overview.includes(label));
   ok("Overview: the activity chart", overview.includes("Activity"));
   ok("Overview: the busy hours heatmap", overview.includes("Busy hours"));
   ok("Overview: the live counts", overview.includes("turns ") && overview.includes("commits "));
   ok("Overview: the lists moved to their own tabs", !overview.includes("s1 title"));
+  ok("Overview: the header has a gap before its counts", overview.includes("lightcode / analytics 0 running") && !overview.includes("analytics0"));
+  ok("Overview: the live legend and counts have a gap", overview.includes("note turns") && !overview.includes("noteturns"));
+  ok("Overview: the time axis labels have gaps", overview.includes("-60m") && overview.includes("-30m") && overview.includes("now") && !overview.includes("-60m-30m") && !overview.includes("-30mnow"));
+  const overviewLines = overview.split("\n");
+  const axisAt = overviewLines.findIndex((line) => line.includes("-60m") && line.includes("now"));
+  ok("Overview: the activity chart's 0 is on its bottom row", axisAt > 0 && overviewLines[axisAt - 1].includes("0"));
+  for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) ok("Overview: the heatmap row " + day, overview.includes(day));
+  ok("Overview: the heatmap hour axis", overview.includes("00") && overview.includes("06") && overview.includes("12") && overview.includes("18"));
 
   eq("Tab goes to Sessions", String((tab(), host.activeIndex())), "1");
   let sessions = paint(200, 50);
@@ -233,6 +276,8 @@ const main = async (): Promise<void> => {
 
   await client.stop();
   await wait(100);
+  s1Process.kill();
+  s2Process.kill();
   rmSync(base, { recursive: true, force: true });
   done();
 };

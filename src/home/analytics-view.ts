@@ -2,7 +2,7 @@
 // analytics answers, a live strip, the activity chart beside the busy-hours heatmap, and the
 // sessions and projects lists. It reads an Analytics built once by home and refreshes it every
 // second, so a dashboard left open follows the records and the hub's live list.
-import { MouseEvent, View, frames, html, signal } from "@lightstart/light/native/tui";
+import { MouseEvent, View, frames, html, parseColor, signal } from "@lightstart/light/native/tui";
 import "@lightstart/light/native/tui/dashboard.ts";
 import type { TemplateResult } from "@lightstart/light/native/tui";
 import { palette } from "@lightstart/tui/palette.ts";
@@ -12,8 +12,8 @@ import {
   barText,
   drawText,
   glow,
-  heatLegend,
   heatmap,
+  mix,
   rgb,
   stackedArea,
   strip,
@@ -23,7 +23,6 @@ import { trail } from "@lightstart/lib/log.ts";
 import { Analytics } from "./analytics.ts";
 import type { ActivityReport, HourGrid, LiveReport, ProjectRow, SessionRow, Tile } from "./analytics.ts";
 
-const BG = rgb(11, 13, 16);
 const MUTED = palette.dim;
 const LABEL = palette.dim;
 const VALUE = palette.paneText;
@@ -35,42 +34,39 @@ const AMBER = "#fbbf24";
 const TEAL = "#2dd4bf";
 
 const BLUE_TOP = rgb(122, 162, 247);
-const BLUE_BOTTOM = rgb(30, 58, 138);
 const TEAL_TOP = rgb(45, 212, 191);
-const TEAL_BOTTOM = rgb(17, 94, 89);
 const AMBER_TOP = rgb(251, 191, 36);
-const AMBER_BOTTOM = rgb(120, 53, 15);
 const RED_TOP = rgb(248, 113, 113);
-const RED_BOTTOM = rgb(127, 29, 29);
 const VIOLET_TOP = rgb(196, 181, 253);
-const VIOLET_BOTTOM = rgb(76, 29, 149);
-const HEAT_DARK = rgb(23, 37, 84);
 const HEAT_BRIGHT = rgb(96, 165, 250);
+const BASELINE = rgb(80, 92, 112);
 
 const TILE_TOP = [BLUE_TOP, AMBER_TOP, VIOLET_TOP, RED_TOP, TEAL_TOP];
-const TILE_BOTTOM = [BLUE_BOTTOM, AMBER_BOTTOM, VIOLET_BOTTOM, RED_BOTTOM, TEAL_BOTTOM];
 const TILE_LABELS = ["Cost today", "Rate limit", "Waiting on you", "Failed turns", "Tokens today"];
 const LIVE_KINDS = ["turn ok", "failed", "waiting", "commit", "note"];
 const LIVE_COLORS = [TEAL, RED, VIOLET, BLUE, AMBER];
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** A compact number split into what the pixel font can draw and its normal-text unit. */
+/** A compact value split into what the pixel font draws and the plain-text unit beside it. */
 class Parts {
   text = "";
-  suffix = "";
+  unit = "";
 }
+
+const one = (n: number): string => String(Math.round(n * 10) / 10);
 
 const compactParts = (n: number): Parts => {
   const p = new Parts();
   const abs = Math.abs(n);
   if (abs >= 1000000000) {
-    p.text = (n / 1000000000).toFixed(1);
-    p.suffix = "B";
+    p.text = one(n / 1000000000);
+    p.unit = "B";
   } else if (abs >= 1000000) {
-    p.text = (n / 1000000).toFixed(1);
-    p.suffix = "M";
+    p.text = one(n / 1000000);
+    p.unit = "M";
   } else if (abs >= 1000) {
-    p.text = (n / 1000).toFixed(1);
-    p.suffix = "k";
+    p.text = one(n / 1000);
+    p.unit = "k";
   } else {
     p.text = String(Math.round(n));
   }
@@ -79,28 +75,45 @@ const compactParts = (n: number): Parts => {
 
 const compactText = (n: number): string => {
   const p = compactParts(n);
-  return p.text + p.suffix;
+  return p.text + p.unit;
 };
 
-const bigOf = (index: number, tile: Tile): Parts => {
+/** What a tile draws: the number in the pixel font (when it fits) and its unit in plain text. */
+const valueParts = (index: number, tile: Tile): Parts => {
+  const p = new Parts();
+  const abs = Math.abs(tile.value);
   if (index === 0) {
-    const p = new Parts();
-    if (Math.abs(tile.value) >= 1000) return compactParts(tile.value);
-    p.text = tile.value.toFixed(2);
+    if (abs >= 1000000000) {
+      p.text = one(tile.value / 1000000000);
+      p.unit = "$B";
+    } else if (abs >= 1000000) {
+      p.text = one(tile.value / 1000000);
+      p.unit = "$M";
+    } else if (abs >= 1000) {
+      p.text = one(tile.value / 1000);
+      p.unit = "$k";
+    } else if (abs >= 100) {
+      p.text = String(Math.round(tile.value));
+      p.unit = "$";
+    } else {
+      p.text = tile.value.toFixed(2);
+      p.unit = "$";
+    }
     return p;
   }
-  const p = new Parts();
-  if (index === 4) return compactParts(tile.value);
+  if (index === 4) {
+    const c = compactParts(tile.value);
+    p.text = c.text;
+    p.unit = c.unit.length > 0 ? c.unit + " tok" : "tok";
+    return p;
+  }
   p.text = String(Math.round(tile.value));
+  p.unit = index === 2 ? "open" : "%";
   return p;
 };
 
-const unitOf = (index: number, big: Parts): string => {
-  if (index === 0) return "$";
-  if (index === 1 || index === 3) return "%";
-  if (index === 2) return "open";
-  return big.suffix.length > 0 ? big.suffix + " tok" : "tok";
-};
+const valueFits = (parts: Parts, width: number): boolean =>
+  parts.text.length > 0 && textWidth(parts.text, 1) + 1 + parts.unit.length <= width;
 
 const pad2 = (n: number): string => (n < 10 ? "0" + String(n) : String(n));
 
@@ -158,6 +171,35 @@ const padEnd = (text: string, width: number): string => {
   return out;
 };
 
+/** The activity chart's time labels placed at their positions across `width` cells. */
+const axisText = (width: number): string => {
+  const w = Math.max(4, width);
+  const cells: string[] = [];
+  for (let i = 0; i < w; i++) cells.push(" ");
+  const put = (at: number, text: string): void => {
+    const start = Math.max(0, Math.min(w - text.length, at));
+    for (let i = 0; i < text.length && start + i < w; i++) cells[start + i] = text.charAt(i);
+  };
+  put(0, "-60m");
+  put(Math.max(5, Math.floor((w - 4) / 2)), "-30m");
+  put(w - 3, "now");
+  return cells.join("");
+};
+
+/** The heatmap's hour labels at 00, 06, 12 and 18 over 24 cells. */
+const hourAxis = (): string => {
+  const cells: string[] = [];
+  for (let i = 0; i < 24; i++) cells.push(" ");
+  const put = (at: number, text: string): void => {
+    for (let i = 0; i < text.length && at + i < 24; i++) cells[at + i] = text.charAt(i);
+  };
+  put(0, "00");
+  put(6, "06");
+  put(12, "12");
+  put(18, "18");
+  return cells.join("");
+};
+
 const stateMark = (state: string): string => (state === "waiting" ? "!" : state === "working" ? "\u25cf" : state === "failed" ? "x" : "\u00b7");
 const stateColor = (state: string): string =>
   state === "waiting" ? VIOLET : state === "working" ? TEAL : state === "failed" ? RED : MUTED;
@@ -181,10 +223,19 @@ const markKind = (kind: string): number => {
   return 4;
 };
 
+/** The activity series as the chart draws it and the top its y axis scales to. */
+class ActivitySeries {
+  cache: number[] = [];
+  total: number[] = [];
+  top = 0;
+}
+
 /** The dashboard: an Analytics read every second, laid out for a wide terminal and narrower ones. */
 export class AnalyticsView extends View {
   readonly analytics: Analytics;
   readonly cols = signal(160);
+  /** The color the column paints behind it (the theme's, or the column's tint in the assistant). */
+  background = palette.screenBg;
   /** Bumped on each refresh so the template redraws. */
   readonly revision = signal(0);
   /** A press on a session row asks for that session (null: the rows do nothing). */
@@ -203,6 +254,8 @@ export class AnalyticsView extends View {
   private liveReport: LiveReport | null = null;
   private sessions: SessionRow[] = [];
   private projects: ProjectRow[] = [];
+  private narrowChart = false;
+  private measuredWidth = 0;
 
   constructor(analytics: Analytics, now: () => number = (): number => Date.now()) {
     super();
@@ -256,8 +309,8 @@ export class AnalyticsView extends View {
   private drawValue(canvas: PixelCanvas, index: number): void {
     const tile = this.tiles[index];
     if (tile === undefined || canvas.width < 1) return;
-    const big = bigOf(index, tile);
-    drawText(canvas, 0, 0, big.text, rgb(241, 245, 249), 1);
+    const parts = valueParts(index, tile);
+    drawText(canvas, 0, 0, parts.text, rgb(241, 245, 249), 1);
   }
 
   private drawSpark(canvas: PixelCanvas, index: number): void {
@@ -266,26 +319,49 @@ export class AnalyticsView extends View {
     let top = 0;
     for (const v of tile.series) if (v > top) top = v;
     if (top <= 0) top = 1;
-    areaChart(canvas, 0, 0, canvas.width, canvas.height, tile.series, top, TILE_TOP[index], TILE_BOTTOM[index]);
+    const bg = parseColor(this.background);
+    const bottom = mix(bg, TILE_TOP[index], 0.18);
+    areaChart(canvas, 0, 0, canvas.width, canvas.height, tile.series, top, TILE_TOP[index], bottom);
+  }
+
+  /** The activity series, bucketed to two minutes for a narrow chart, and the top the chart scales to. */
+  private activitySeries(): ActivitySeries {
+    const out = new ActivitySeries();
+    const activity = this.activity;
+    if (activity === null) return out;
+    const group = this.narrowChart ? 2 : 1;
+    const count = Math.floor(activity.points.length / group);
+    for (let i = 0; i < count; i++) {
+      let read = 0;
+      let output = 0;
+      for (let j = 0; j < group; j++) {
+        const point = activity.points[i * group + j];
+        if (point === undefined) continue;
+        read += point.cacheRead;
+        output += point.output;
+      }
+      out.cache.push(read);
+      out.total.push(read + output);
+    }
+    for (const value of out.total) if (value > out.top) out.top = value;
+    if (out.top <= 0) out.top = 1;
+    return out;
   }
 
   private drawActivity(canvas: PixelCanvas): void {
     const activity = this.activity;
     if (activity === null || canvas.width < 4 || canvas.height < 3) return;
-    const cache: number[] = [];
-    const total: number[] = [];
-    for (const point of activity.points) {
-      cache.push(point.cacheRead);
-      total.push(point.cacheRead + point.output);
-    }
-    const top = activity.max > 0 ? activity.max : 1;
-    stackedArea(canvas, 0, 0, canvas.width, canvas.height, [cache, total], top, [
-      [TEAL_TOP, TEAL_BOTTOM],
-      [BLUE_TOP, BLUE_BOTTOM],
+    const series = this.activitySeries();
+    const top = series.top;
+    const bg = parseColor(this.background);
+    for (let x = 0; x < canvas.width; x++) canvas.set(x, canvas.height - 1, BASELINE);
+    stackedArea(canvas, 0, 0, canvas.width, canvas.height, [series.cache, series.total], top, [
+      [TEAL_TOP, mix(bg, TEAL_TOP, 0.16)],
+      [BLUE_TOP, mix(bg, BLUE_TOP, 0.16)],
     ]);
-    const newest = total.length > 0 ? total[total.length - 1] : 0;
+    const newest = series.total.length > 0 ? series.total[series.total.length - 1] : 0;
     const glowY = canvas.height - 1 - Math.round((newest / top) * (canvas.height - 1));
-    if (activity.points.length > 0) glow(canvas, canvas.width - 2, glowY, 3, BLUE_TOP);
+    if (series.total.length > 0) glow(canvas, canvas.width - 2, glowY, 3, BLUE_TOP);
     if (activity.points.length > 1) {
       const start = activity.points[0].at;
       const end = activity.points[activity.points.length - 1].at;
@@ -299,14 +375,16 @@ export class AnalyticsView extends View {
     }
   }
 
-  private drawHeat(canvas: PixelCanvas): void {
+  private drawHeatRow(canvas: PixelCanvas, weekday: number): void {
     const grid = this.grid;
-    if (grid === null || canvas.width < 8 || canvas.height < 6) return;
+    if (grid === null || canvas.width < 8 || canvas.height < 1) return;
     const values: number[] = [];
-    for (const cell of grid.cells) values.push(cell.turns);
-    const legendH = 1;
-    heatmap(canvas, 0, 0, canvas.width, canvas.height - legendH - 1, values, 24, 7, grid.max > 0 ? grid.max : 1, HEAT_DARK, HEAT_BRIGHT, 1);
-    heatLegend(canvas, 0, canvas.height - legendH, canvas.width, legendH, HEAT_DARK, HEAT_BRIGHT, 1);
+    for (let hour = 0; hour < 24; hour++) {
+      const cell = grid.cells[weekday * 24 + hour];
+      values.push(cell !== undefined ? cell.turns : 0);
+    }
+    const bg = parseColor(this.background);
+    heatmap(canvas, 0, 0, canvas.width, canvas.height, values, 24, 1, grid.max > 0 ? grid.max : 1, bg, HEAT_BRIGHT, 0);
   }
 
   private drawLive(canvas: PixelCanvas): void {
@@ -327,15 +405,14 @@ export class AnalyticsView extends View {
   }
 
   private header(counts: string): TemplateResult {
-    return html`<div direction="row"><p flex=1 fg=${VALUE} bold>lightcode / analytics</p><p fg=${MUTED}>${counts}</p></div>`;
+    return html`<div direction="row" gap=1><p flex=1 wrap="none" fg=${VALUE} bold>lightcode / analytics</p><p wrap="none" fg=${MUTED}>${counts}</p></div>`;
   }
 
-  private tile(index: number, wide: boolean): TemplateResult {
+  private tile(index: number, tileWidth: number, bg: number): TemplateResult {
     const tile = this.tiles[index];
     if (tile === undefined) return html`<div flex=1></div>`;
-    const big = bigOf(index, tile);
-    const unit = unitOf(index, big);
-    const numberWidth = Math.min(textWidth(big.text, 1) + 1, wide ? 26 : 22);
+    const parts = valueParts(index, tile);
+    const fit = valueFits(parts, tileWidth);
     let detail = "";
     let detailColor = MUTED;
     if (index === 1) {
@@ -344,54 +421,60 @@ export class AnalyticsView extends View {
       detail = comparisonText(tile);
       detailColor = comparisonColor(tile);
     }
+    const number = fit
+      ? html`<pixel-canvas width=${textWidth(parts.text, 1)} height=4 .draw=${(c: PixelCanvas) => this.drawValue(c, index)} .background=${bg}></pixel-canvas><p wrap="none" fg=${MUTED}>${" " + parts.unit}</p>`
+      : html`<p wrap="none" fg=${VALUE} bold>${parts.text + " " + parts.unit}</p>`;
     return html`<div flex=1 direction="column">
       <p wrap="none" fg=${LABEL}>${TILE_LABELS[index]}</p>
-      <div direction="row" height=4>
-        <pixel-canvas width=${numberWidth} height=4 .draw=${(c: PixelCanvas) => this.drawValue(c, index)} .background=${BG}></pixel-canvas>
-        <p fg=${MUTED}>${unit}</p>
-      </div>
+      <div direction="row" height=4>${number}</div>
       <p wrap="none" fg=${detailColor}>${detail}</p>
-      <pixel-canvas flex=1 height=2 .draw=${(c: PixelCanvas) => this.drawSpark(c, index)} .background=${BG}></pixel-canvas>
+      <pixel-canvas flex=1 height=2 .draw=${(c: PixelCanvas) => this.drawSpark(c, index)} .background=${bg}></pixel-canvas>
     </div>`;
   }
 
-  private liveRow(wide: boolean): TemplateResult {
+  private liveRow(wide: boolean, slim: boolean): TemplateResult {
     const report = this.liveReport;
     const today = report !== null ? report.today : null;
     const turns = today !== null ? today.turns : 0;
     const commits = today !== null ? today.commits : 0;
     const added = today !== null ? today.added : 0;
     const removed = today !== null ? today.removed : 0;
+    const counts = "turns " + String(turns) + " \u00b7 commits " + String(commits) + (wide ? " \u00b7 +" + String(added) + " -" + String(removed) : "");
+    if (slim) return html`<div direction="row" gap=1><p wrap="none" fg=${VALUE} bold>Live</p><p wrap="none" flex=1 fg=${MUTED}>${counts}</p></div>`;
     const legend: unknown[] = [];
     for (let i = 0; i < LIVE_KINDS.length; i++) {
       legend.push(html`<span fg=${LIVE_COLORS[i]}>${"\u25cf " + LIVE_KINDS[i]}</span>`);
       if (i < LIVE_KINDS.length - 1) legend.push(html`<span fg=${MUTED}>${"  "}</span>`);
     }
-    return html`<div direction="row">
-      <p wrap="none" fg=${VALUE} bold>${"Live "}</p>
+    return html`<div direction="row" gap=1>
+      <p wrap="none" fg=${VALUE} bold>Live</p>
       <p wrap="none" flex=1>${legend}</p>
-      <p wrap="none" fg=${MUTED}>${"turns " + String(turns) + " \u00b7 commits " + String(commits) + (wide ? " \u00b7 +" + String(added) + " -" + String(removed) : "")}</p>
+      <p wrap="none" fg=${MUTED}>${counts}</p>
     </div>`;
   }
 
-  private activityBlock(wide: boolean): TemplateResult {
-    const activity = this.activity;
-    const max = activity !== null ? activity.max : 0;
-    return html`<div flex=${wide ? 2 : 1} direction="column">
+  private activityBlock(innerWidth: number, bg: number): TemplateResult {
+    const max = this.activitySeries().top;
+    const chartWidth = Math.max(4, innerWidth - 7);
+    return html`<div flex=1 direction="column">
       <p wrap="none" fg=${LABEL}>${"Activity \u00b7 output over cache reads \u00b7 last 60 min"}</p>
       <div direction="row" flex=1>
-        <div width=7 direction="column"><p wrap="none" fg=${MUTED}>${compactText(max)}</p><p flex=1></p><p wrap="none" fg=${MUTED}>0</p></div>
-        <pixel-canvas flex=1 .draw=${(c: PixelCanvas) => this.drawActivity(c)} .background=${BG}></pixel-canvas>
+        <div width=7 direction="column" flex=1><p wrap="none" fg=${MUTED}>${compactText(max)}</p><div flex=1></div><p wrap="none" fg=${MUTED}>0</p></div>
+        <pixel-canvas flex=1 .draw=${(c: PixelCanvas) => this.drawActivity(c)} .background=${bg}></pixel-canvas>
       </div>
-      <div direction="row"><div width=7></div><p wrap="none" flex=1 fg=${MUTED}>-60m</p><p wrap="none" flex=1 fg=${MUTED}>-30m</p><p wrap="none" flex=1 fg=${MUTED}>now</p></div>
+      <div direction="row"><div width=7></div><p wrap="none" fg=${MUTED}>${axisText(chartWidth)}</p></div>
     </div>`;
   }
 
-  private heatBlock(): TemplateResult {
-    return html`<div width=34 direction="column">
+  private heatBlock(bg: number): TemplateResult {
+    const rows: unknown[] = [];
+    for (let weekday = 0; weekday < 7; weekday++) {
+      rows.push(html`<div direction="row" flex=1><p width=4 wrap="none" fg=${MUTED}>${WEEKDAYS[weekday]}</p><pixel-canvas flex=1 .draw=${(c: PixelCanvas) => this.drawHeatRow(c, weekday)} .background=${bg}></pixel-canvas></div>`);
+    }
+    return html`<div width=34 direction="column" flex=1>
       <p wrap="none" fg=${LABEL}>Busy hours</p>
-      <pixel-canvas flex=1 .draw=${(c: PixelCanvas) => this.drawHeat(c)} .background=${BG}></pixel-canvas>
-      <p wrap="none" fg=${MUTED}>${"Mon \u00b7 4 weeks \u00b7 hour \u2192"}</p>
+      <div flex=1 direction="column">${rows}</div>
+      <p wrap="none" fg=${MUTED}>${"    " + hourAxis()}</p>
     </div>`;
   }
 
@@ -440,8 +523,7 @@ export class AnalyticsView extends View {
   private compactTile(index: number): TemplateResult {
     const tile = this.tiles[index];
     if (tile === undefined) return html`<div height=1></div>`;
-    const big = bigOf(index, tile);
-    const unit = unitOf(index, big);
+    const parts = valueParts(index, tile);
     let detail = comparisonText(tile);
     let detailColor = comparisonColor(tile);
     if (index === 1) {
@@ -449,86 +531,92 @@ export class AnalyticsView extends View {
       detailColor = MUTED;
     }
     return html`<div direction="row" height=1>
-      <p wrap="none" width=15 fg=${LABEL}>${TILE_LABELS[index]}</p>
-      <p wrap="none" fg=${VALUE} bold>${big.text + " " + unit}</p>
+      <p wrap="none" fg=${LABEL}>${padEnd(TILE_LABELS[index], 15)}</p>
+      <p wrap="none" fg=${VALUE} bold>${parts.text + " " + parts.unit}</p>
       <p wrap="none" fg=${detailColor}>${"  " + detail}</p>
       <p wrap="none" fg=${VALUE}>${"  " + sparkText(tile.series, 12)}</p>
     </div>`;
   }
 
+  /** The width the view lays out for: its own box once laid out, else the signal a host set. */
+  private layoutWidth(): number {
+    if (this.columnLayout && this.box.w > 0) {
+      const measured = this.box.w + 2;
+      if (measured !== this.measuredWidth) {
+        this.measuredWidth = measured;
+        frames.request();
+      }
+      return measured;
+    }
+    return this.cols.value;
+  }
+
   render(): unknown {
     this.revision.value;
-    const width = this.cols.value;
+    const width = this.layoutWidth();
     const wide = width >= 140;
     const narrow = width < 90;
+    this.narrowChart = width < 112;
+    const bgString = this.background;
+    const bg = parseColor(bgString);
+    const content = Math.max(1, width - (this.columnLayout ? 4 : 2));
     const running = this.sessions.length;
     let waiting = 0;
     for (const row of this.sessions) if (row.state === "waiting") waiting += 1;
     const counts = String(running) + " running \u00b7 " + String(waiting) + " waiting";
-    const tiles: unknown[] = [];
-    for (let i = 0; i < 5; i++) tiles.push(this.tile(i, wide));
     const compact: unknown[] = [];
     for (let i = 0; i < 5; i++) compact.push(this.compactTile(i));
     const live = this.onlySummary
-      ? html`<div direction="column" gap=0>${this.liveRow(wide)}</div>`
-      : html`<div direction="column" gap=0>
-      ${this.liveRow(wide)}
-      <pixel-canvas height=2 .draw=${(c: PixelCanvas) => this.drawLive(c)} .background=${BG}></pixel-canvas>
-    </div>`;
+      ? this.liveRow(wide, !wide && width < 70)
+      : html`<div direction="column" gap=0>${this.liveRow(wide, false)}<pixel-canvas height=2 .draw=${(c: PixelCanvas) => this.drawLive(c)} .background=${bg}></pixel-canvas></div>`;
     const lists = this.onlySummary
       ? html``
       : html`<div direction="row" flex=1 gap=1>
           <div flex=1 direction="column">${this.sessionLines(wide)}</div>
           <div flex=1 direction="column">${this.projectLines(wide)}</div>
         </div>`;
-    const listsStacked = this.onlySummary
-      ? html``
-      : html`<div direction="column" flex=1 gap=1>
-          <div direction="column">${this.sessionLines(false)}</div>
-          <div direction="column">${this.projectLines(false)}</div>
-        </div>`;
+    const showHeat = wide || (this.mediumHeat && content >= 34);
+
     if (narrow) {
-      return html`<div flex=1 direction="column" padding=1 gap=0>
+      const tiles: unknown[] = [];
+      for (let i = 0; i < 5; i++) tiles.push(this.compactTile(i));
+      return html`<div flex=1 direction="column" padding=1 gap=1 bg=${bgString}>
         ${this.header(counts)}
-        <div direction="column" gap=0>${compact}</div>
-        ${this.onlySummary ? this.liveRow(false) : html``}
-        <div height=7>${this.activityBlock(false)}</div>
-        ${this.onlySummary ? html`` : html`<div direction="column" flex=1 gap=0>
-          <div direction="column">${this.sessionLines(false)}</div>
-          <div direction="column">${this.projectLines(false)}</div>
-        </div>`}
-      </div>`;
-    }
-    if (!wide) {
-      if (!this.columnLayout) {
-        return html`<div flex=1 direction="column" padding=1 gap=1>
-          ${this.header(counts)}
-          <div direction="row" height=9 gap=1>${tiles}</div>
-          ${live}
-          <div height=9>${this.activityBlock(false)}</div>
-          <div direction="row" flex=1 gap=1>
-            <div flex=1 direction="column">${this.sessionLines(false)}</div>
-            <div flex=1 direction="column">${this.projectLines(false)}</div>
-          </div>
-        </div>`;
-      }
-      return html`<div flex=1 direction="column" padding=1 gap=1>
-        ${this.header(counts)}
-        <div direction="row" height=9 gap=1>${tiles.slice(0, 3)}</div>
-        <div direction="row" height=9 gap=1>${tiles.slice(3)}</div>
+        <div direction="column" gap=0>${tiles}</div>
         ${live}
-        <div direction="column" gap=1>
-          <div height=9>${this.activityBlock(false)}</div>
-          ${this.mediumHeat ? html`<div height=9>${this.heatBlock()}</div>` : html`<div></div>`}
-        </div>
-        ${listsStacked}
+        <div flex=1>${this.activityBlock(content, bg)}</div>
+        ${showHeat ? html`<div height=9>${this.heatBlock(bg)}</div>` : html``}
+        ${lists}
       </div>`;
     }
-    return html`<div flex=1 direction="column" padding=1 gap=1>
+
+    if (!wide) {
+      const tileW = Math.floor((content - 2) / 3);
+      const tileW2 = Math.floor((content - 1) / 2);
+      const topRow: unknown[] = [];
+      for (let i = 0; i < 3; i++) topRow.push(this.tile(i, tileW, bg));
+      const bottomRow: unknown[] = [];
+      for (let i = 3; i < 5; i++) bottomRow.push(this.tile(i, tileW2, bg));
+      return html`<div flex=1 direction="column" padding=1 gap=1 bg=${bgString}>
+        ${this.header(counts)}
+        <div direction="row" height=9 gap=1>${topRow}</div>
+        <div direction="row" height=9 gap=1>${bottomRow}</div>
+        ${live}
+        <div flex=1>${this.activityBlock(content, bg)}</div>
+        ${showHeat ? html`<div height=10>${this.heatBlock(bg)}</div>` : html``}
+        ${lists}
+      </div>`;
+    }
+
+    const tiles: unknown[] = [];
+    const tileW = Math.floor((content - 4) / 5);
+    for (let i = 0; i < 5; i++) tiles.push(this.tile(i, tileW, bg));
+    const activityWidth = content - (showHeat ? 35 : 0);
+    return html`<div flex=1 direction="column" padding=1 gap=1 bg=${bgString}>
       ${this.header(counts)}
       <div direction="row" height=9 gap=1>${tiles}</div>
       ${live}
-      <div direction="row" height=11 gap=1>${this.activityBlock(true)}${this.heatBlock()}</div>
+      <div direction="row" flex=1 gap=1>${this.activityBlock(activityWidth, bg)}${showHeat ? this.heatBlock(bg) : html``}</div>
       ${lists}
     </div>`;
   }
