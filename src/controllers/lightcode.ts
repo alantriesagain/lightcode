@@ -122,13 +122,15 @@ export class LightcodeController extends Controller {
     }
     const store = settings.current.store;
     const limitsRoot = store !== null ? store.root : run.current.hubRoot;
+    // The peers daemon and the devices registry live beside the hub's state under the store root.
+    const peersRoot = run.current.hubRoot.length > 0 ? run.current.hubRoot : limitsRoot;
     const limits = store !== null ? store.limitsStore.limits() : new LimitsStore(limitsRoot).limits();
     // The chat keeps the left edge, the Agents tree beside it, the board right.
     const chat = w.host.screen.column("chat");
     if (chat !== null) {
       w.host.screen.addColumn(chat.owner, new Column("chat", chat.title, chat.order, chat.view, (_cols: number): number => 0, chat.left, chat.right, chat.input, chat.lines));
     }
-    const overview = new OverviewWidget(run.current.recordsRoot, limits, run.current.hubRoot, limitsRoot);
+    const overview = new OverviewWidget(run.current.recordsRoot, limits, run.current.hubRoot, peersRoot);
     overview.mount("overview", "Board", 2, (_cols: number): number => 70);
     const agents = new AgentsWidget(run.current.recordsRoot, limits, run.current.hubRoot);
     agents.mount("agents", "Agents", 1, (_cols: number): number => 40, (key: string, callId: string) => {

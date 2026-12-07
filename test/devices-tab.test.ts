@@ -133,6 +133,8 @@ const main = async (): Promise<void> => {
   ok("the found section has the ssh config host and the mdns phone", listed.includes("Found") && listed.includes("buildbox") && listed.includes("192.168.1.9:37234"));
   ok("found rows say how they were found", listed.includes("ssh config") && listed.includes("adb mdns"));
   ok("an online device is marked", listed.includes("\u25cf"));
+  ok("the key hints fit the column's width: the first line whole", listed.includes(" Devices \u00b7 a add \u00b7 + type \u00b7 p pair \u00b7 t test \u00b7 s scan"));
+  ok("the key hints fit the column's width: the second line whole", listed.includes(" n rename \u00b7 r role \u00b7 x trust \u00b7 d remove"));
 
   key("down", "");
   const detail = await until("echo hi");

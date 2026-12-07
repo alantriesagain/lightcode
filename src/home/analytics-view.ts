@@ -134,6 +134,8 @@ const durationText = (ms: number): string => {
   return String(Math.round((h / 24) * 10) / 10) + "d";
 };
 
+const plural = (n: number, word: string): string => String(n) + " " + word + (n === 1 ? "" : "s");
+
 const comparisonText = (tile: Tile): string => {
   const percent = Math.round(tile.comparison.percent);
   if (percent === 0) return "0%";
@@ -509,7 +511,7 @@ export class AnalyticsView extends View {
     if (this.projects.length === 0) lines.push(html`<p wrap="none" fg=${MUTED}>no projects today</p>`);
     for (const row of this.projects) {
       let rest = " " + padEnd(row.name, 10) + " " + padEnd(barText(row.share * 8, 8), 8) + " " + padEnd("$" + row.costUsd.toFixed(2), 7) + " " + padEnd(compactText(row.tokensToday), 7);
-      if (wide) rest += " " + padEnd(String(row.turns) + " turns", 8) + " " + padEnd(String(row.commits) + " commits", 10) + " +" + String(row.added) + " -" + String(row.removed);
+      if (wide) rest += " " + padEnd(plural(row.turns, "turn"), 8) + " " + padEnd(plural(row.commits, "commit"), 10) + " +" + String(row.added) + " -" + String(row.removed);
       lines.push(html`<p wrap="none" fg=${MUTED}>${rest}</p>`);
     }
     return lines;

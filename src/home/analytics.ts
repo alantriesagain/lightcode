@@ -825,18 +825,17 @@ export class Analytics {
         if (e.kind === REQUEST_OPEN && e.id.length > 0 && !answered.has(e.id)) {
           if (openAt < 0 || e.at < openAt) openAt = e.at;
         } else if (e.kind === TURN_START) {
-          turnStart = e.at;
+          if (e.at > turnStart) turnStart = e.at;
         } else if (e.kind === TURN_END) {
-          turnStart = -1;
-          lastEnd = e;
+          if (lastEnd === null || e.at > lastEnd.at) lastEnd = e;
           if (e.at >= todayStart && e.at <= now) {
             row.costToday += e.costUsd;
             row.tokensToday += e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
           }
         }
       }
-      if (l.state === WAITING && openAt >= 0) row.waitingMs = now - openAt;
-      if (l.state === WORKING && turnStart >= 0) row.turnAgeMs = now - turnStart;
+      if (openAt >= 0) row.waitingMs = now - openAt;
+      if (turnStart >= 0 && (lastEnd === null || lastEnd.at < turnStart)) row.turnAgeMs = now - turnStart;
       if (lastEnd !== null) {
         row.context = lastEnd.context;
         row.contextSize = lastEnd.contextSize;
@@ -880,10 +879,9 @@ export class Analytics {
       if (e.kind === REQUEST_OPEN && e.id.length > 0 && !answered.has(e.id)) {
         if (openAt < 0 || e.at < openAt) openAt = e.at;
       } else if (e.kind === TURN_START) {
-        turnStart = e.at;
+        if (e.at > turnStart) turnStart = e.at;
       } else if (e.kind === TURN_END) {
-        turnStart = -1;
-        lastEnd = e;
+        if (lastEnd === null || e.at > lastEnd.at) lastEnd = e;
         if (e.at >= todayStart && e.at <= now) {
           row.costToday += e.costUsd;
           row.tokensToday += e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
@@ -894,8 +892,8 @@ export class Analytics {
         if (row.notes.length > 4) row.notes.shift();
       }
     }
-    if (live !== null && live.state === WAITING && openAt >= 0) row.waitingMs = now - openAt;
-    if (live !== null && live.state === WORKING && turnStart >= 0) row.turnAgeMs = now - turnStart;
+    if (openAt >= 0) row.waitingMs = now - openAt;
+    if (turnStart >= 0 && (lastEnd === null || lastEnd.at < turnStart)) row.turnAgeMs = now - turnStart;
     if (lastEnd !== null) {
       row.context = lastEnd.context;
       row.contextSize = lastEnd.contextSize;
@@ -951,14 +949,15 @@ export class Analytics {
       if (e.kind === REQUEST_OPEN && e.id.length > 0 && !answered.has(e.id)) {
         if (s.openAt < 0 || e.at < s.openAt) s.openAt = e.at;
       } else if (e.kind === TURN_START) {
-        s.turnStartAt = e.at;
-        s.turnStartText = e.text;
-        if (e.from === "user") s.lastUserAt = e.at;
+        if (e.at > s.turnStartAt) {
+          s.turnStartAt = e.at;
+          s.turnStartText = e.text;
+        }
+        if (e.from === "user" && e.at > s.lastUserAt) s.lastUserAt = e.at;
         s.lastActivityKind = e.kind;
         s.lastActivityAt = e.at;
       } else if (e.kind === TURN_END) {
-        s.turnStartAt = -1;
-        s.lastEnd = e;
+        if (s.lastEnd === null || e.at > s.lastEnd.at) s.lastEnd = e;
         s.outcomes.push(e.outcome);
         if (s.outcomes.length > 3) s.outcomes.shift();
         if (e.at >= since && e.at <= now) {
@@ -1037,7 +1036,7 @@ export class Analytics {
       row.context = row.contextFill > 0.85;
       const seenAt = this.seenAt(key);
       row.review = row.state === IDLE && s.lastChangeAt > 0 && s.lastChangeAt >= s.lastUserAt && s.lastChangeAt > seenAt;
-      if (s.turnStartAt >= 0) {
+      if (s.turnStartAt >= 0 && (s.lastEnd === null || s.lastEnd.at < s.turnStartAt)) {
         row.turnAgeMs = now - s.turnStartAt;
         row.activityMs = row.turnAgeMs;
         row.activity = activityLabel(s.lastActivityKind);

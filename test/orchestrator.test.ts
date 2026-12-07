@@ -58,7 +58,7 @@ const recordsAt = (base: string, now: number): void => {
   records.event("claude", "s1", "note", now - 20000, { tag: "finding", text: "found it", by: "agent" });
   records.event("claude", "s2", "request.open", now - 5 * 60000, { id: "r1", category: "permission", name: "Bash", summary: "run approval" });
   records.event("claude", "s3", "turn.start", now - 4 * 3600000, { from: "user", text: "s3 prompt" });
-  records.event("claude", "s3", "turn.end", now - 3 * 3600000, {
+  records.event("claude", "s3", "turn.end", now - 60000, {
     ms: 1000,
     costUsd: 1,
     tokensIn: 1000,
@@ -153,6 +153,13 @@ const main = async (): Promise<void> => {
   ok("a past session of the day is listed under Recent", tree.indexOf("Recent") < tree.indexOf("s3 title"));
   ok("the running sessions come before the past one", tree.indexOf("s1 title") < tree.indexOf("s3 title") && tree.indexOf("s2 title") < tree.indexOf("s3 title"));
   ok("a subagent sits under its session", tree.indexOf("find the file") > tree.indexOf("s1 title"));
+  {
+    const s1line = tree.split("\n").find((l) => l.includes("s1 title")) ?? "";
+    ok("the tree shows the working session's turn age", s1line.includes("2m"));
+    ok("the band leaves out the peers segment", !paint([], 220, 50).includes("?peers"));
+    const status = paint(["overview"], 220, 50);
+    ok("the status line says 1 turn, singular", status.includes("1 turn") && !status.includes("1 turns"));
+  }
 
   let selectedKey = "";
   let selectedCall = "";
@@ -482,8 +489,8 @@ const main = async (): Promise<void> => {
     }
     return out;
   };
-  const off = await offUntil("The peers bridge is off");
-  ok("Devices: the bridge is off when no daemon answers", off.includes("The peers bridge is off"));
+  const off = await offUntil("the peers bridge is off");
+  ok("Devices: the bridge is off when no daemon answers", off.includes("the peers bridge is off"));
   ok("Devices: how to start it", off.includes("/peers"));
   closeLightcode(offW);
   await new Promise<void>((resolve) => fakeServer.close(() => resolve()));

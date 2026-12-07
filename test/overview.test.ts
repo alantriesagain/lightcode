@@ -281,6 +281,16 @@ const main = async (): Promise<void> => {
   ok("Sessions: the context flag over 85%", sessions.includes("context"));
   ok("Sessions: the review flag", sessions.includes("review"));
   ok("Sessions: the current activity", sessions.includes("2m turn"));
+  ok("Sessions: a working session's turn age", sessions.includes("15m turn") && sessions.includes("1m turn"));
+  {
+    const lines = sessions.split("\n");
+    const at = (title: string, activity: string): number => {
+      for (const line of lines) if (line.includes(title)) return line.indexOf(activity);
+      return -1;
+    };
+    const cols = [at("s1 title", "2m turn"), at("s2 title", "s2 title summary"), at("s3 title", "15m turn"), at("s4 title", "1m turn"), at("s5 title", "s5 title summary"), at("s6 title", "s6 title summary")];
+    ok("Sessions: the activity starts in one column on every row", cols[0] >= 0 && cols.every((c) => c === cols[0]));
+  }
   ok("Sessions: the details under the list", sessions.includes("s2 title summary") && sessions.includes("latest note here") && sessions.includes("a.ts") && sessions.includes("fix login") && sessions.includes("transcript"));
 
   let written = "";

@@ -76,6 +76,9 @@ const padEnd = (text: string, width: number): string => {
   return out;
 };
 
+/** `n` of `word`: "1 turn", "2 turns". */
+const plural = (n: number, word: string): string => String(n) + " " + word + (n === 1 ? "" : "s");
+
 const stateMark = (state: string): string =>
   state === "waiting" ? "!" : state === "working" ? "\u25cf" : state === "failed" ? "x" : state === "limited" ? "~" : state === "stopped" ? "o" : state === "idle" ? "o" : "\u00b7";
 const stateColor = (state: string): string =>
@@ -955,6 +958,7 @@ export class OverviewHost extends ColumnTabHost {
       this.deviceRowsAll = machine.concat(cand);
       this.deviceSelected = clamp(this.deviceSelected, this.deviceRowsAll.length);
       this.devicesRead = true;
+      this.applyPeerRows();
     } catch {
       this.machineRows = [];
       this.candidateRows = [];
@@ -976,6 +980,30 @@ export class OverviewHost extends ColumnTabHost {
     if (svc === null || d.id === "local") return true;
     for (const r of svc.registered()) if (r.id === d.id) return true;
     return false;
+  }
+
+  /** Put the live paired machines among the list's rows beside the registry's devices, once each. */
+  private applyPeerRows(): void {
+    const ids = new Set<string>();
+    for (const d of this.machineRows) ids.add(d.id);
+    const peers: DeviceInfo[] = [];
+    for (const p of this.devices) {
+      const id = "peer-" + p.id;
+      if (ids.has(id)) continue;
+      ids.add(id);
+      const d = new DeviceInfo();
+      d.id = id;
+      d.name = p.name.length > 0 ? p.name : p.address;
+      d.kind = "ssh";
+      d.address = p.address + ":" + String(p.port);
+      d.online = p.online;
+      d.lastSeenMs = p.lastSeenMs;
+      peers.push(d);
+    }
+    if (peers.length > 0) this.machineRows = peers.concat(this.machineRows);
+    this.deviceRowsAll = this.machineRows.concat(this.candidateRows);
+    this.deviceSelected = clamp(this.deviceSelected, this.deviceRowsAll.length);
+    this.bump();
   }
 
   private async pullPeers(): Promise<void> {
@@ -1036,6 +1064,7 @@ export class OverviewHost extends ColumnTabHost {
         });
         this.devices = rows;
         this.devicesOff = false;
+        this.applyPeerRows();
       }
     } catch {
       this.devicesOff = true;
@@ -1049,7 +1078,8 @@ export class OverviewHost extends ColumnTabHost {
   private deviceLines(width: number): Line[] {
     const out: Line[] = [];
     this.deviceStarts = [];
-    out.push(this.headerLine(" Devices \u00b7 a add \u00b7 + type \u00b7 p pair \u00b7 t test \u00b7 s scan \u00b7 n rename \u00b7 r role \u00b7 x trust \u00b7 d remove"));
+    out.push(this.headerLine(" Devices \u00b7 a add \u00b7 + type \u00b7 p pair \u00b7 t test \u00b7 s scan"));
+    out.push(this.headerLine(" n rename \u00b7 r role \u00b7 x trust \u00b7 d remove"));
     if (this.devicesSvc === null) {
       out.push(this.headerLine(" the devices store is off"));
       return out;
@@ -1077,7 +1107,10 @@ export class OverviewHost extends ColumnTabHost {
         index++;
       }
     }
-    if (this.devicesOff && this.peers !== null) out.push(this.headerLine(" note: the peers bridge is off"));
+    if (this.devicesOff) {
+      out.push(this.headerLine(" note: the peers bridge is off"));
+      out.push(this.headerLine(" start it with /peers"));
+    }
     if (this.edit !== null) out.push(this.editLine(width));
     return out;
   }
@@ -1339,7 +1372,7 @@ export class OverviewHost extends ColumnTabHost {
     dot(line);
     pair("", compact(s.tokensToday) + " tok");
     dot(line);
-    pair("", String(s.turnsToday) + " turns");
+    pair("", plural(s.turnsToday, "turn"));
     dot(line);
     pair("5h ", (s.fiveHourPercent < 0 ? "-" : String(Math.round(s.fiveHourPercent)) + "%") + " @" + clockText(s.fiveHourResetsAt));
     dot(line);
@@ -1916,9 +1949,9 @@ export class OverviewHost extends ColumnTabHost {
       const selected = i === this.sessionSelected;
       const line = new Line();
       if (selected) line.bg = SELECTED;
-      let flagsText = "";
-      for (const flag of flagsOf(r)) flagsText += (flagsText.length > 0 ? " " : "") + flag.text;
-      const flagsW = flagsText.length > 0 ? flagsText.length + 1 : 0;
+      // A fixed activity column, so its text starts at the same cell on every row: a row's flags
+      // never move it. The flags keep the room after it.
+      const flagsW = 18;
       const avail = Math.max(16, width - 16 - flagsW);
       const titleW = Math.min(Math.max(12, Math.floor(avail * 0.36)), Math.max(12, avail - 12));
       const activityW = Math.max(4, avail - titleW);

@@ -38,6 +38,17 @@ const padEnd = (text: string, width: number): string => {
   return out;
 };
 
+/** A span of time as the tree writes it: "45s", "2m", "3.5h". */
+const durationText = (ms: number): string => {
+  const s = ms / 1000;
+  if (s < 60) return String(Math.round(s)) + "s";
+  const m = s / 60;
+  if (m < 60) return String(Math.round(m)) + "m";
+  const h = m / 60;
+  if (h < 24) return String(Math.round(h * 10) / 10) + "h";
+  return String(Math.round((h / 24) * 10) / 10) + "d";
+};
+
 /** A row of the tree: what it is, its key, the session it belongs to, and whether Enter can select it. */
 class NodeRow {
   kind = "";
@@ -179,7 +190,7 @@ export class AgentsWidget {
       b.state === "waiting" ? 0 : b.stuck ? 1 : b.state === "working" ? 2 : 3;
     board.sort((a, b2) => activeRank(a) - activeRank(b2));
     const projectBudget = Math.max(4, Math.min(12, Math.floor((width - 8) / 3)));
-    const addSession = (key: string, state: string, stuck: boolean, running: boolean, projectName: string, title: string, kind: string, dim: boolean): void => {
+    const addSession = (key: string, state: string, stuck: boolean, running: boolean, projectName: string, title: string, kind: string, dim: boolean, ageMs: number): void => {
       const at = rows.length;
       const line = new Line();
       if (selected(at)) line.bg = SELECTED;
@@ -187,8 +198,10 @@ export class AgentsWidget {
       run(line, this.markOf(state, stuck, running) + " ", this.colorOf(state, stuck), dim);
       const prefix = clipText(projectName.length > 0 ? projectName : "?", projectBudget);
       run(line, prefix + " \u00b7 ", MUTED, dim);
-      const titleBudget = Math.max(4, width - 8 - prefix.length - 3);
+      const age = ageMs >= 0 ? durationText(ageMs) : "";
+      const titleBudget = Math.max(4, width - 8 - prefix.length - 3 - (age.length > 0 ? age.length + 1 : 0));
       run(line, padEnd(clipText(title.length > 0 ? title : key, titleBudget), titleBudget), selected(at) ? VALUE : MUTED, dim);
+      if (age.length > 0) run(line, " " + age, MUTED, dim);
       const node = new NodeRow();
       node.kind = kind;
       node.key = key;
@@ -217,7 +230,7 @@ export class AgentsWidget {
 
     section("Active");
     for (const b of board) {
-      addSession(b.key, b.state, b.stuck, true, b.projectName, b.title, "session", false);
+      addSession(b.key, b.state, b.stuck, true, b.projectName, b.title, "session", false, b.turnAgeMs);
     }
 
     const sessions = this.analytics.allSessions(now);
@@ -246,7 +259,7 @@ export class AgentsWidget {
         headNode.kind = "project";
         headNode.key = "p:" + project;
         add(head, headNode);
-        for (const r of list) addSession(r.key, r.state, false, false, r.projectName, r.title, "recent", true);
+        for (const r of list) addSession(r.key, r.state, false, false, r.projectName, r.title, "recent", true, -1);
       }
     }
     this.rows = rows;

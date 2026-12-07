@@ -45,7 +45,7 @@ const DEBOUNCE_MS = 300;
 const DEFAULT_LINES = [
   [["project"], ["context"], ["cache"], ["title"]],
   [["branch"], ["limit5h"], ["duration", "cost"], ["tools"], ["activity"]],
-  [["model", "effort"], ["limitWeek"], ["mode", "box"], ["thinking"], ["peers", "message"]],
+  [["model", "effort"], ["limitWeek"], ["mode", "box"], ["thinking"], ["message"]],
 ];
 /** Under the tools column alone: nothing by default (the table above already spans it). */
 const DEFAULT_TOOLS_LINES: string[][][] = [];
@@ -56,6 +56,7 @@ const PREVIOUS_LINES = [
   JSON.stringify([["project", "context", "cache", "cost", "title"], ["branch", "limit5h", "tools", "duration", "activity"], [["model", "effort"], "limitWeek", ["calls", "thinking"], "mode", "note"]]),
   JSON.stringify([["project", "context", "cache", "cost", "title"], ["branch", "limit5h", "tools", "duration", "activity"], [["model", "effort"], "limitWeek", "calls", "mode", "note"]]),
   JSON.stringify([["project", "context", "cost", "title"], [["model", "effort"], "limit5h", "duration", "note"], ["mode", "limitWeek", "cache", "peers"]]),
+  JSON.stringify([["project", "context", "cache", "title"], [["branch"], ["limit5h"], ["duration", "cost"], ["tools"], ["activity"]], [["model", "effort"], ["limitWeek"], ["mode", "box"], ["thinking"], ["peers", "message"]]]),
 ];
 const COLOR = /^(#[0-9a-fA-F]{6}|[0-9]{1,3}|default|gray|grey|black|red|green|yellow|blue|magenta|cyan|white|bright(black|red|green|yellow|blue|magenta|cyan|white))$/;
 
