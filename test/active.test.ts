@@ -59,8 +59,28 @@ const recordsAt = (base: string, now: number): void => {
   };
   meta("s1", "working", "s1 title", now - 1000);
   meta("s2", "waiting", "s2 title", now - 2000);
-  records.event("claude", "s1", "turn.start", now - 11 * 60000, { from: "user", text: "do the thing" });
+  meta("s3", "idle", "s3 title", now - 3000);
+  records.event("claude", "s1", "turn.start", now - 2 * 60000, { from: "user", text: "do the thing" });
   records.event("claude", "s2", "request.open", now - 5 * 60000, { id: "r1", category: "permission", name: "Bash", summary: "run approval" });
+  records.event("claude", "s3", "turn.start", now - 30 * 60000, { from: "user", text: "s3 prompt" });
+  records.event("claude", "s3", "turn.end", now - 20 * 60000, {
+    ms: 1000,
+    costUsd: 1,
+    tokensIn: 1000,
+    tokensOut: 2000,
+    cacheRead: 3000,
+    cacheWrite: 0,
+    thinking: 0,
+    outcome: "ok",
+    reason: "",
+    calls: 0,
+    tools: { read: 0, edit: 0, run: 0, search: 0, agent: 0, other: 0 },
+    added: 0,
+    removed: 0,
+    context: 100,
+    contextSize: 4000,
+  });
+  records.event("claude", "s3", "files", now - 15 * 60000, { paths: ["c.ts"] });
   records.event("claude", "s1", "turn.end", now - 10 * 60000, {
     ms: 2000,
     costUsd: 2,
@@ -75,9 +95,10 @@ const recordsAt = (base: string, now: number): void => {
     tools: { read: 0, edit: 0, run: 0, search: 0, agent: 0, other: 0 },
     added: 0,
     removed: 0,
-    context: 2000,
+    context: 7200,
     contextSize: 8000,
   });
+  records.event("claude", "s1", "turn.start", now - 60000, { from: "user", text: "next" });
   writeFileSync(
     join(root, "projects", projA.id, "tasks.jsonl"),
     [taskLine("t1", projA.id, "Set up auth", "todo", [], now), taskLine("t2", projA.id, "Handle errors", "doing", ["claude-s1"], now), taskLine("t3", projA.id, "Write guide", "done", [], now), ""].join("\n"),
@@ -117,8 +138,10 @@ const main = async (): Promise<void> => {
   };
   const s1Process = sleeper();
   const s2Process = sleeper();
+  const s3Process = sleeper();
   ok("register s1", await client.register(live(s1Process.pid, 1100, "t1", "proj-a", folderA, "s1", "working", "s1 title")));
   ok("register s2", await client.register(live(s2Process.pid, 1200, "t2", "proj-a", folderA, "s2", "waiting", "s2 title")));
+  ok("register s3", await client.register(live(s3Process.pid, 1300, "t3", "proj-a", folderA, "s3", "idle", "s3 title")));
 
   process.env["LIGHTCODE_IN_HOME"] = "1";
   const folder = join(base, "assistant");
@@ -148,10 +171,11 @@ const main = async (): Promise<void> => {
     await wait(200);
     active = paint(160, 50);
   }
-  ok("Sessions: the running ones", active.includes("s1 title") && active.includes("s2 title"));
-  ok("Sessions: the waiting one first", active.indexOf("s2 title") >= 0 && active.indexOf("s2 title") < active.indexOf("s1 title"));
+  ok("Sessions: the running ones", active.includes("s1 title") && active.includes("s2 title") && active.includes("s3 title"));
+  ok("Sessions: the waiting one first", active.indexOf("s2 title") >= 0 && active.indexOf("s2 title") < active.indexOf("s3 title") && active.indexOf("s3 title") < active.indexOf("s1 title"));
   ok("Sessions: the waiting time", active.includes("waited 5m"));
   ok("Sessions: a context fill bar", active.includes("\u2588"));
+  ok("Sessions: the board's flags", active.includes("review") && active.includes("context"));
   ok("Waiting on you: the open request, its kind and how long", active.includes("permission") && active.includes("run approval") && active.includes("5m"));
   ok("Open tasks: grouped by project", active.includes("Open tasks") && active.includes("proj-a") && active.includes("Set up auth") && active.includes("Handle errors"));
   ok("Open tasks: done stays out", !active.includes("Write guide"));
@@ -166,7 +190,7 @@ const main = async (): Promise<void> => {
   written = "";
   ok("the arrows move the selection", key("down", ""));
   key("enter", "");
-  eq("Enter on the next session writes its OSC", written, "\x1b]7737;show;claude-s1\x07");
+  eq("Enter on the review session writes its OSC", written, "\x1b]7737;show;claude-s3\x07");
   delete process.env["LIGHTCODE_IN_HOME"];
   written = "";
   key("down", "");
@@ -212,6 +236,7 @@ const main = async (): Promise<void> => {
   await wait(100);
   s1Process.kill();
   s2Process.kill();
+  s3Process.kill();
   rmSync(base, { recursive: true, force: true });
   done();
 };

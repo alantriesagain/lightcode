@@ -33,7 +33,7 @@ export class OverviewWidget extends AnalyticsView {
     this.ready = true;
     this.mediumHeat = true;
     this.columnLayout = true;
-    this.onlySummary = true;
+    this.statsOnly = true;
     this.background = palette.tintOf("overview", false);
     this.onShowSession = (key: string) => this.showSession(key);
     if (this.hub !== null) void this.pull();
@@ -102,6 +102,7 @@ export class OverviewWidget extends AnalyticsView {
     bind.add("overview.down", ["down"], "move", (_key: KeyEvent) => host.step(1));
     bind.add("overview.enter", ["enter"], "show the session", (_key: KeyEvent) => host.enter());
     bind.add("overview.filter", ["char:f"], "filter tasks", (_key: KeyEvent) => host.filter());
+    bind.add("overview.reviewed", ["char:o"], "mark reviewed", (_key: KeyEvent) => host.markReviewed());
     this.refresh();
   }
 }

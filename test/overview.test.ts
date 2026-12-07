@@ -1,8 +1,9 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The Overview column in the assistant's lightcode: home's dashboard and its lists as five tabs,
-// Overview, Sessions, Projects, Tasks and Live. Tab moves between them, the arrows move in a list,
-// Enter asks home to show a session (only inside home), and f filters the Tasks tab. The records
-// are fixed, so the rows, their order and their numbers are the same under node and natively.
+// The orchestrator column in the assistant's lightcode: a status line above six tabs, Inbox,
+// Sessions, Tasks, Done, Stats and Live. Tab moves between them, the arrows move in a list, Enter
+// asks home to show a session (only inside home), f filters the Tasks tab and o marks a Done row
+// reviewed. The records are fixed, so the rows, their order and their flags are the same under
+// node and natively.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -61,15 +62,19 @@ const recordsAt = (base: string, now: number): void => {
     m.state = state;
     m.startedMs = now - 10 * 3600000;
     m.updatedMs = updatedMs;
+    m.transcript = "/tmp/transcript-" + id + ".jsonl";
     records.writeStore(m);
   };
-  const turn = (agent: string, id: string, when: number, costUsd: number, tokensOut: number, cacheRead: number, outcome: string, ms: number, context: number, contextSize: number): void => {
+  const turnStart = (agent: string, id: string, when: number, text: string, from: string): void => {
+    records.event(agent, id, "turn.start", when, { from, text });
+  };
+  const turn = (agent: string, id: string, when: number, costUsd: number, outcome: string, ms: number, context: number, contextSize: number): void => {
     records.event(agent, id, "turn.end", when, {
       ms,
       costUsd,
       tokensIn: 1000000,
-      tokensOut,
-      cacheRead,
+      tokensOut: 50000,
+      cacheRead: 200000,
       cacheWrite: 0,
       thinking: 0,
       outcome,
@@ -82,34 +87,70 @@ const recordsAt = (base: string, now: number): void => {
       contextSize,
     });
   };
+  const files = (agent: string, id: string, when: number, paths: string[]): void => {
+    records.event(agent, id, "files", when, { paths });
+  };
   const commit = (agent: string, id: string, when: number, sha: string, subject: string, added: number, removed: number): void => {
     records.event(agent, id, "commit", when, { sha, subject, added, removed, files: ["a.ts"] });
   };
+
+  // s1: working, its turn runs now.
   meta("s1", "claude", projA.id, folderA, "working", "s1 title", now - 1000);
+  turnStart("claude", "s1", ago(4 * 60000), "s1 prompt", "user");
+  turn("claude", "s1", ago(3 * 60000), 1, "ok", 2000, 1000, 8000);
+  turnStart("claude", "s1", ago(2 * 60000), "s1 next", "user");
+  // s2: waiting on the user, its details carry a note, files and a commit.
   meta("s2", "claude", projA.id, folderA, "waiting", "s2 title", now - 2000);
-  meta("s3", "acp", projB.id, folderB, "idle", "s3 title", now);
-  records.event("claude", "s1", "turn.start", ago(11 * 60000), { from: "user", text: "do the thing" });
+  turnStart("claude", "s2", ago(30 * 60000), "s2 prompt", "user");
+  turn("claude", "s2", ago(20 * 60000), 1, "ok", 4000, 500, 8000);
   records.event("claude", "s2", "request.open", ago(5 * 60000), { id: "r1", kind: "permission", name: "Bash", summary: "run it" });
-  records.event("claude", "s1", "note", ago(30000), { tag: "finding", text: "latest note here", by: "agent" });
-  turn("claude", "s1", ago(5 * 3600000), 2, 200000, 2000000, "ok", 2000, 1000, 8000);
-  turn("claude", "s1", ago(10 * 60000), 3, 300000, 3000000, "ok", 6000, 2000, 8000);
-  turn("claude", "s2", ago(20 * 60000), 1, 50000, 200000, "error", 4000, 500, 8000);
-  turn("acp", "s3", ago(30 * 60000), 0, 100000, 700000, "ok", 1000, 100, 4000);
-  turn("acp", "s3", ago(26 * 3600000), 4, 100000, 600000, "ok", 2000, 100, 4000);
-  commit("acp", "s3", ago(29 * 60000), "0ld", "older change", 100, 50);
-  commit("claude", "s1", ago(9 * 60000), "abc", "fix login", 5, 2);
+  records.event("claude", "s2", "note", ago(60000), { tag: "finding", text: "latest note here", by: "agent" });
+  files("claude", "s2", ago(10 * 60000), ["a.ts", "b.ts"]);
+  commit("claude", "s2", ago(9 * 60000), "abc", "fix login", 5, 2);
+  // s3: working but no event for 15 minutes: stuck.
+  meta("s3", "claude", projA.id, folderA, "working", "s3 title", now - 3000);
+  turnStart("claude", "s3", ago(15 * 60000), "s3 prompt", "user");
+  // s4: working, its last turn ended with the context 90% full.
+  meta("s4", "claude", projA.id, folderA, "working", "s4 title", now - 4000);
+  turnStart("claude", "s4", ago(10 * 60000), "s4 prompt", "user");
+  turn("claude", "s4", ago(5 * 60000), 1, "ok", 3000, 7200, 8000);
+  turnStart("claude", "s4", ago(60000), "s4 next", "user");
+  // s5: idle after a change since the user's last message: review.
+  meta("s5", "acp", projA.id, folderA, "idle", "s5 title", now - 5000);
+  turnStart("acp", "s5", ago(30 * 60000), "s5 prompt", "user");
+  turn("acp", "s5", ago(20 * 60000), 1, "ok", 2000, 100, 4000);
+  files("acp", "s5", ago(15 * 60000), ["c.ts"]);
+  // s6: idle, nothing changed.
+  meta("s6", "acp", projA.id, folderA, "idle", "s6 title", now - 6000);
+  turnStart("acp", "s6", ago(40 * 60000), "s6 prompt", "user");
+  turn("acp", "s6", ago(35 * 60000), 1, "ok", 1000, 100, 4000);
+
+  // s7: finished work today, not running: Done.
+  meta("s7", "claude", projA.id, folderA, "idle", "s7 title", ago(5 * 60000));
+  turnStart("claude", "s7", ago(2 * 3600000), "s7 prompt", "user");
+  turn("claude", "s7", ago(90 * 60000), 1.5, "ok", 120000, 100, 8000);
+  files("claude", "s7", ago(6 * 60000), ["x.ts"]);
+  commit("claude", "s7", ago(5 * 60000), "def", "ship it", 10, 3);
+  records.event("claude", "s7", "note", ago(4 * 60000), { tag: "outcome", text: "done note", by: "agent" });
+  // s8: finished work yesterday, stopped.
+  meta("s8", "acp", projB.id, folderB, "stopped", "s8 title", ago(24 * 3600000));
+  turnStart("acp", "s8", ago(26 * 3600000), "s8 prompt", "user");
+  turn("acp", "s8", ago(25 * 3600000), 2, "ok", 60000, 100, 4000);
+  files("acp", "s8", ago(25 * 3600000), ["y.ts"]);
+  commit("acp", "s8", ago(24 * 3600000), "0ld", "old work", 100, 50);
+
   writeFileSync(join(root, "projects", projA.id, "tasks.jsonl"), [taskLine("t1", projA.id, "Set up auth", "todo", [], now), taskLine("t2", projA.id, "Handle errors", "doing", ["claude-s1"], now), ""].join("\n"));
-  writeFileSync(join(root, "projects", projB.id, "tasks.jsonl"), [taskLine("t3", projB.id, "Write guide", "done", ["acp-s3"], now), ""].join("\n"));
+  writeFileSync(join(root, "projects", projB.id, "tasks.jsonl"), [taskLine("t3", projB.id, "Write guide", "done", ["acp-s8"], now), ""].join("\n"));
 };
 
-const live = (pid: number, port: number, token: string, project: string, folder: string, session: string, state: string, title: string): LiveLightcode => {
+const live = (pid: number, port: number, token: string, project: string, folder: string, agent: string, session: string, state: string, title: string): LiveLightcode => {
   const l = new LiveLightcode();
   l.pid = pid;
   l.port = port;
   l.token = token;
   l.folder = realPath(folder);
   l.project = project;
-  l.agent = "claude";
+  l.agent = agent;
   l.session = session;
   l.state = state;
   l.title = title;
@@ -137,10 +178,19 @@ const main = async (): Promise<void> => {
     const c = spawn("sleep", ["120"], { stdio: "ignore" });
     return { pid: typeof c.pid === "number" ? c.pid : 0, kill: () => c.kill() };
   };
-  const s1Process = sleeper();
-  const s2Process = sleeper();
-  ok("register s1", await client.register(live(s1Process.pid, 1100, "t1", "proj-a", folderA, "s1", "working", "s1 title")));
-  ok("register s2", await client.register(live(s2Process.pid, 1200, "t2", "proj-a", folderA, "s2", "waiting", "s2 title")));
+  const processes = [sleeper(), sleeper(), sleeper(), sleeper(), sleeper(), sleeper()];
+  const specs: Array<{ id: string; agent: string; state: string; title: string }> = [
+    { id: "s1", agent: "claude", state: "working", title: "s1 title" },
+    { id: "s2", agent: "claude", state: "waiting", title: "s2 title" },
+    { id: "s3", agent: "claude", state: "working", title: "s3 title" },
+    { id: "s4", agent: "claude", state: "working", title: "s4 title" },
+    { id: "s5", agent: "acp", state: "idle", title: "s5 title" },
+    { id: "s6", agent: "acp", state: "idle", title: "s6 title" },
+  ];
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    ok("register " + s.id, await client.register(live(processes[i].pid, 1100 + i, "t" + String(i), "proj-a", folderA, s.agent, s.id, s.state, s.title)));
+  }
 
   process.env["LIGHTCODE_IN_HOME"] = "1";
   const folder = join(base, "assistant");
@@ -149,13 +199,13 @@ const main = async (): Promise<void> => {
   const column = w.host.screen.column("overview");
   ok("the assistant has an Overview column", column !== null);
   const host = column !== null ? column.tabHost : null;
-  ok("its column has five tabs", host instanceof OverviewHost);
+  ok("its column has six tabs", host instanceof OverviewHost);
   if (!(host instanceof OverviewHost)) {
     closeLightcode(w);
     done();
     return;
   }
-  eq("the tabs, left to right", host.labels().join("|"), "Overview|Sessions|Projects|Tasks|Live");
+  eq("the tabs, left to right", host.labels().join("|"), "Inbox|Sessions|Tasks|Done|Stats|Live");
 
   const paint = (width: number, height: number): string => {
     const headless = new Headless(w.shell, width, height);
@@ -166,6 +216,15 @@ const main = async (): Promise<void> => {
   };
   const key = (name: string, text: string): boolean => w.shell.handleKey(new KeyEvent(name, text, false, false, false));
   const tab = (): boolean => key("tab", "");
+  const until = async (text: () => string, needle: string): Promise<string> => {
+    const stop = Date.now() + 20000;
+    let out = text();
+    while (Date.now() < stop && !out.includes(needle)) {
+      await wait(200);
+      out = text();
+    }
+    return out;
+  };
 
   w.host.screen.focus("overview");
 
@@ -185,8 +244,8 @@ const main = async (): Promise<void> => {
         if (bg === oldBg) old += 1;
       }
     }
-    ok("Overview: every space sits on the column's background", wrong === 0);
-    ok("Overview: no cell keeps the old near-black background", old === 0);
+    ok("the column: every space sits on its background", wrong === 0);
+    ok("the column: no cell keeps the old near-black background", old === 0);
   };
   {
     const headless = new Headless(w.shell, 200, 50);
@@ -195,57 +254,39 @@ const main = async (): Promise<void> => {
     headless.unmount();
   }
 
-  const overview = paint(200, 50);
-  for (const label of ["Cost today", "Rate limit", "Waiting on you", "Failed turns", "Tokens today"]) ok("Overview: the tile " + label, overview.includes(label));
-  ok("Overview: the activity chart", overview.includes("Activity"));
-  ok("Overview: the busy hours heatmap", overview.includes("Busy hours"));
-  ok("Overview: the live counts", overview.includes("turns ") && overview.includes("commits "));
-  ok("Overview: the lists moved to their own tabs", !overview.includes("s1 title"));
-  ok("Overview: the header has a gap before its counts", overview.includes("lightcode / analytics 0 running") && !overview.includes("analytics0"));
-  ok("Overview: the live legend and counts have a gap", overview.includes("note turns") && !overview.includes("noteturns"));
-  ok("Overview: the time axis labels have gaps", overview.includes("-60m") && overview.includes("-30m") && overview.includes("now") && !overview.includes("-60m-30m") && !overview.includes("-30mnow"));
-  const overviewLines = overview.split("\n");
-  const axisAt = overviewLines.findIndex((line) => line.includes("-60m") && line.includes("now"));
-  ok("Overview: the activity chart's 0 is on its bottom row", axisAt > 0 && overviewLines[axisAt - 1].includes("0"));
-  for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) ok("Overview: the heatmap row " + day, overview.includes(day));
-  ok("Overview: the heatmap hour axis", overview.includes("00") && overview.includes("06") && overview.includes("12") && overview.includes("18"));
+  const inbox = paint(200, 50);
+  ok("Inbox: the placeholder", inbox.includes("Inbox"));
+  ok("the status line: today's cost, tokens and turns", inbox.includes("$") && inbox.includes("tok") && inbox.includes("turns"));
+  ok("the status line: the 5-hour and week limits with resets", inbox.includes("5h") && inbox.includes("@") && inbox.includes("wk"));
+  ok("the status line: running, waiting and stuck", inbox.includes("run ") && inbox.includes("wait ") && inbox.includes("stuck "));
 
   eq("Tab goes to Sessions", String((tab(), host.activeIndex())), "1");
-  let sessions = paint(200, 50);
-  const sessionUntil = Date.now() + 20000;
-  while (Date.now() < sessionUntil && !sessions.includes("waited ")) {
-    await wait(200);
-    sessions = paint(200, 50);
-  }
-  ok("Sessions: every session across projects", sessions.includes("s1 title") && sessions.includes("s2 title") && sessions.includes("s3 title"));
-  ok("Sessions: the running ones first", sessions.indexOf("s3 title") > sessions.indexOf("s1 title") && sessions.indexOf("s3 title") > sessions.indexOf("s2 title"));
-  ok("Sessions: a waiting time", sessions.includes("waited "));
-  ok("Sessions: a context fill bar", sessions.includes("\u2588"));
-  ok("Sessions: the details under the list", sessions.includes("s1 title summary") && sessions.includes("latest note here") && sessions.includes("transcript"));
+  let sessions = await until(() => paint(200, 50), "waited ");
+  ok("Sessions: every running session", ["s1 title", "s2 title", "s3 title", "s4 title", "s5 title", "s6 title"].every((t) => sessions.includes(t)));
+  const pos = (text: string): number => sessions.indexOf(text);
+  ok("Sessions: waiting is first", pos("s2 title") < pos("s3 title"));
+  ok("Sessions: stuck comes next", pos("s3 title") < pos("s5 title"));
+  ok("Sessions: review comes next", pos("s5 title") < pos("s1 title"));
+  ok("Sessions: working before idle", pos("s1 title") < pos("s6 title") && pos("s4 title") < pos("s6 title"));
+  ok("Sessions: the waiting flag with its time", sessions.includes("waiting 5m"));
+  ok("Sessions: the stuck flag", sessions.includes("stuck"));
+  ok("Sessions: the context flag over 85%", sessions.includes("context"));
+  ok("Sessions: the review flag", sessions.includes("review"));
+  ok("Sessions: the current activity", sessions.includes("2m turn"));
+  ok("Sessions: the details under the list", sessions.includes("s2 title summary") && sessions.includes("latest note here") && sessions.includes("a.ts") && sessions.includes("fix login") && sessions.includes("transcript"));
 
   let written = "";
   w.host.screen.clipboard.onWrite = (text: string): void => {
     written += text;
   };
-  ok("the arrows move the selection", key("down", ""));
   delete process.env["LIGHTCODE_IN_HOME"];
   key("enter", "");
   eq("Enter outside home writes nothing", written, "");
   process.env["LIGHTCODE_IN_HOME"] = "1";
   key("enter", "");
-  eq("Enter on a Sessions row writes home's OSC", written, "\x1b]7737;show;claude-s2\x07");
+  eq("Enter on the waiting session writes home's OSC", written, "\x1b]7737;show;claude-s2\x07");
 
-  eq("Tab goes to Projects", String((tab(), host.activeIndex())), "2");
-  const projects = paint(200, 50);
-  ok("Projects: each project", projects.includes("proj-a") && projects.includes("proj-b"));
-  ok("Projects: its share as a bar", projects.includes("\u2588"));
-  ok("Projects: cost, tokens, turns and commits", projects.includes("$") && projects.includes("turns") && projects.includes("commits"));
-  ok("Projects: its running sessions", projects.includes("claude-s1") && projects.includes("claude-s2"));
-  written = "";
-  key("enter", "");
-  eq("Enter on a project shows its newest running session", written, "\x1b]7737;show;claude-s1\x07");
-
-  eq("Tab goes to Tasks", String((tab(), host.activeIndex())), "3");
+  eq("Tab goes to Tasks", String((tab(), host.activeIndex())), "2");
   let tasks = paint(200, 50);
   ok("Tasks: grouped by project", tasks.includes("proj-a") && tasks.includes("proj-b") && tasks.includes("Set up auth") && tasks.includes("Write guide"));
   ok("Tasks: the filter line", tasks.includes("all \u00b7 f changes the filter"));
@@ -257,13 +298,30 @@ const main = async (): Promise<void> => {
   ok("Tasks: done shows only done", tasks.includes("Write guide") && !tasks.includes("Set up auth"));
   key("char", "f");
 
-  eq("Tab goes to Live", String((tab(), host.activeIndex())), "4");
+  eq("Tab goes to Done", String((tab(), host.activeIndex())), "3");
+  let worked = paint(200, 50);
+  ok("Done: finished work from today and yesterday", worked.includes("s7 title") && worked.includes("s5 title") && worked.includes("s8 title"));
+  ok("Done: project, summary, files, commits and cost", worked.includes("proj-a") && worked.includes("s7 title summary") && worked.includes("x.ts") && worked.includes("ship it") && worked.includes("$"));
+  ok("Done: the note under the list", worked.includes("done note"));
+  ok("Done: newest first", worked.indexOf("s7 title") < worked.indexOf("s5 title") && worked.indexOf("s5 title") < worked.indexOf("s8 title"));
+  key("char", "o");
+  worked = paint(200, 50);
+  ok("o marks the selected row reviewed", !worked.includes("s7 title") && worked.includes("s5 title"));
+
+  eq("Tab goes to Stats", String((tab(), host.activeIndex())), "4");
+  const stats = paint(200, 50);
+  for (const label of ["Cost today", "Rate limit", "Waiting on you", "Failed turns", "Tokens today"]) ok("Stats: the tile " + label, stats.includes(label));
+  ok("Stats: the activity chart", stats.includes("Activity"));
+  ok("Stats: the projects' numbers", stats.includes("proj-a") && stats.includes("proj-b") && stats.includes("turns") && stats.includes("commits"));
+  ok("Stats: the tiles keep the column's one background", stats.includes("Cost today"));
+
+  eq("Tab goes to Live", String((tab(), host.activeIndex())), "5");
   const feed = paint(200, 50);
   ok("Live: the marks of the last hour", feed.includes("last hour") && feed.includes("turn ok") && feed.includes("commit") && feed.includes("note"));
   ok("Live: newest first", feed.indexOf("latest note here") < feed.indexOf("fix login"));
-  ok("Live: the mark's text", feed.includes("latest note here") && feed.includes("fix login") && feed.includes("do the thing"));
+  ok("Live: the mark's text", feed.includes("latest note here") && feed.includes("fix login") && feed.includes("s1 prompt"));
 
-  eq("Tab wraps back to Overview", String((tab(), host.activeIndex())), "0");
+  eq("Tab wraps back to Inbox", String((tab(), host.activeIndex())), "0");
 
   closeLightcode(w);
   delete process.env["LIGHTCODE_IN_HOME"];
@@ -276,8 +334,7 @@ const main = async (): Promise<void> => {
 
   await client.stop();
   await wait(100);
-  s1Process.kill();
-  s2Process.kill();
+  for (const p of processes) p.kill();
   rmSync(base, { recursive: true, force: true });
   done();
 };

@@ -246,6 +246,8 @@ export class AnalyticsView extends View {
   columnLayout = false;
   /** Whether the lists and the live strip are left to their own tabs (the assistant's Overview tab); false for home's whole window. */
   onlySummary = false;
+  /** Whether the view is the assistant's Stats tab: the tiles, the activity chart and the projects list, nothing else. */
+  statsOnly = false;
   readonly now: () => number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private tiles: Tile[] = [];
@@ -566,16 +568,20 @@ export class AnalyticsView extends View {
     const counts = String(running) + " running \u00b7 " + String(waiting) + " waiting";
     const compact: unknown[] = [];
     for (let i = 0; i < 5; i++) compact.push(this.compactTile(i));
-    const live = this.onlySummary
-      ? this.liveRow(wide, !wide && width < 70)
-      : html`<div direction="column" gap=0>${this.liveRow(wide, false)}<pixel-canvas height=2 .draw=${(c: PixelCanvas) => this.drawLive(c)} .background=${bg}></pixel-canvas></div>`;
+    const live = this.statsOnly
+      ? html``
+      : this.onlySummary
+        ? this.liveRow(wide, !wide && width < 70)
+        : html`<div direction="column" gap=0>${this.liveRow(wide, false)}<pixel-canvas height=2 .draw=${(c: PixelCanvas) => this.drawLive(c)} .background=${bg}></pixel-canvas></div>`;
     const lists = this.onlySummary
       ? html``
-      : html`<div direction="row" flex=1 gap=1>
-          <div flex=1 direction="column">${this.sessionLines(wide)}</div>
-          <div flex=1 direction="column">${this.projectLines(wide)}</div>
-        </div>`;
-    const showHeat = wide || (this.mediumHeat && content >= 34);
+      : this.statsOnly
+        ? html`<div direction="column" flex=1>${this.projectLines(wide)}</div>`
+        : html`<div direction="row" flex=1 gap=1>
+            <div flex=1 direction="column">${this.sessionLines(wide)}</div>
+            <div flex=1 direction="column">${this.projectLines(wide)}</div>
+          </div>`;
+    const showHeat = this.statsOnly ? false : wide || (this.mediumHeat && content >= 34);
 
     if (narrow) {
       const tiles: unknown[] = [];

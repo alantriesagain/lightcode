@@ -6,12 +6,17 @@
 // only the files that grew; `reads` counts those content reads for the test.
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import {
   COMMIT,
+  FILES,
+  IDLE,
+  LIMITED,
   NOTE,
   REQUEST_ANSWER,
   REQUEST_OPEN,
+  STOPPED,
+  SUMMARY,
   TURN_END,
   TURN_START,
   WAITING,
@@ -101,6 +106,9 @@ class Ev {
   summary = "";
   name = "";
   category = "";
+  from = "";
+  scope = "";
+  paths: string[] = [];
 }
 
 /** Parse event lines into `Ev`s, skipping a line that does not parse. */
@@ -134,6 +142,9 @@ const eventsOf = (lines: string[]): Ev[] => {
     e.summary = str(r["summary"]);
     e.name = str(r["name"]);
     e.category = str(r["category"]);
+    e.from = str(r["from"]);
+    e.scope = str(r["scope"]);
+    e.paths = strs(r["paths"]);
     out.push(e);
   }
   return out;
@@ -251,6 +262,107 @@ export class SessionRow {
   notes: string[] = [];
 }
 
+/** A running session as the Sessions board answers it: what it is doing and the flags it carries. */
+export class BoardRow {
+  key = "";
+  project = "";
+  projectName = "";
+  title = "";
+  state = "";
+  updatedMs = 0;
+  /** The last event's time (ms), 0 when it has none. */
+  lastEventMs = 0;
+  /** How long it has waited on the user (ms), -1 when no request is open. */
+  waitingMs = -1;
+  /** The current turn's age (ms), -1 when no turn runs. */
+  turnAgeMs = -1;
+  contextFill = -1;
+  /** The last turn.end's outcome ("" when none). */
+  outcome = "";
+  /** What it is doing now: the turn's latest call, or its last summary and prompt when no turn runs. */
+  activity = "";
+  /** How long the current activity has run (ms), -1 when no turn runs. */
+  activityMs = -1;
+  /** The flags, each a short colored word in the view. */
+  waiting = false;
+  stuck = false;
+  context = false;
+  review = false;
+  summary = "";
+  transcript = "";
+  notes: string[] = [];
+  /** The files it changed today and the commit subjects it made today. */
+  filesToday: string[] = [];
+  commitsToday: string[] = [];
+  costToday = 0;
+  tokensToday = 0;
+  turnsToday = 0;
+}
+
+/** A session that finished work today or yesterday, as the Done tab answers it. */
+export class DoneRow {
+  key = "";
+  project = "";
+  projectName = "";
+  title = "";
+  state = "";
+  summary = "";
+  /** When its last change or commit happened. */
+  changeAt = 0;
+  durationMs = 0;
+  costUsd = 0;
+  files: string[] = [];
+  commits: string[] = [];
+  notes: string[] = [];
+}
+
+/** The column's status line: today's spend, the limits, and the counts of what runs. */
+export class StatusLine {
+  costToday = 0;
+  tokensToday = 0;
+  turnsToday = 0;
+  fiveHourPercent = -1;
+  fiveHourResetsAt = 0;
+  weekPercent = -1;
+  weekResetsAt = 0;
+  running = 0;
+  waiting = 0;
+  stuck = 0;
+}
+
+/** The label the board gives the latest event of a running turn. */
+const activityLabel = (kind: string): string => {
+  if (kind === FILES) return "edit";
+  if (kind === COMMIT) return "commit";
+  if (kind === NOTE) return "note";
+  if (kind === "skill") return "skill";
+  if (kind === "subagent.start" || kind === "subagent.end") return "subagent";
+  if (kind === "todos") return "todos";
+  return "turn";
+};
+
+/** A session's events as the board reads them: its running turn, its changes and its open request. */
+class BoardScan {
+  turnStartAt = -1;
+  turnStartText = "";
+  lastEventMs = 0;
+  lastEnd: Ev | null = null;
+  openAt = -1;
+  lastUserAt = 0;
+  lastChangeAt = 0;
+  lastActivityKind = "";
+  lastActivityAt = 0;
+  filesToday: string[] = [];
+  commitsToday: string[] = [];
+  notes: string[] = [];
+  outcomes: string[] = [];
+  costToday = 0;
+  tokensToday = 0;
+  turnsToday = 0;
+  durationMs = 0;
+  summary = "";
+}
+
 /** A request still waiting for the user, across sessions, as `openRequests` answers it. */
 export class WaitingRequest {
   /** The session's key, `<agent>-<id>`. */
@@ -292,6 +404,15 @@ export class TaskRow {
   updatedMs = 0;
 }
 
+/** How the board orders a row: waiting, then stuck, then review, then working, then idle. */
+const boardRank = (row: BoardRow): number => {
+  if (row.waiting) return 0;
+  if (row.stuck) return 1;
+  if (row.review) return 2;
+  if (row.state === WORKING) return 3;
+  return 4;
+};
+
 /** The comparison `now` has with `before`, as a signed percent. */
 const compare = (now: number, before: number, upGood: boolean): TileComparison => {
   const c = new TileComparison();
@@ -308,8 +429,7 @@ const seriesIndex = (at: number, currentHour: number): number => {
   return 23 - hoursAgo;
 };
 
-const zeros = (n: number): number[] => {
-  const out: number[] = [];
+const zeros = (n: number): number[] => {  const out: number[] = [];
   for (let i = 0; i < n; i++) out.push(0);
   return out;
 };
@@ -329,6 +449,8 @@ export class Analytics {
   /** How many events files were read whole (not served from the size cache). */
   reads = 0;
   private readonly cache = new Map<string, EventCache>();
+  /** When the user last showed each session in home (its key), from Enter on a row. */
+  private readonly seen = new Map<string, number>();
 
   constructor(records: Records, limits: Limits, lightcodes: LiveLightcode[]) {
     this.records = records;
@@ -767,6 +889,191 @@ export class Analytics {
       return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
     });
     return rows;
+  }
+
+  /** Note that the user showed `key` in home now, so the board no longer calls it for review. */
+  markSeen(key: string, at: number = Date.now()): void {
+    this.seen.set(key, at);
+  }
+
+  /** When the user last showed `key` in home (0 when never). */
+  seenAt(key: string): number {
+    const at = this.seen.get(key);
+    return at !== undefined ? at : 0;
+  }
+
+  /** Read a session's events for the board: its running turn, its changes, its open request and its day. */
+  private scan(events: Ev[], now: number, since: number): BoardScan {
+    const s = new BoardScan();
+    const answered = new Set<string>();
+    for (const e of events) if (e.kind === REQUEST_ANSWER && e.id.length > 0) answered.add(e.id);
+    for (const e of events) {
+      if (e.at > s.lastEventMs) s.lastEventMs = e.at;
+      if (e.kind === REQUEST_OPEN && e.id.length > 0 && !answered.has(e.id)) {
+        if (s.openAt < 0 || e.at < s.openAt) s.openAt = e.at;
+      } else if (e.kind === TURN_START) {
+        s.turnStartAt = e.at;
+        s.turnStartText = e.text;
+        if (e.from === "user") s.lastUserAt = e.at;
+        s.lastActivityKind = e.kind;
+        s.lastActivityAt = e.at;
+      } else if (e.kind === TURN_END) {
+        s.turnStartAt = -1;
+        s.lastEnd = e;
+        s.outcomes.push(e.outcome);
+        if (s.outcomes.length > 3) s.outcomes.shift();
+        if (e.at >= since && e.at <= now) {
+          s.costToday += e.costUsd;
+          s.tokensToday += e.tokensIn + e.tokensOut + e.cacheRead + e.cacheWrite;
+          s.turnsToday += 1;
+          s.durationMs += e.ms;
+        }
+      } else if (e.kind === FILES) {
+        if (e.at >= since && e.at <= now) {
+          for (const path of e.paths) if (s.filesToday.indexOf(path) < 0) s.filesToday.push(path);
+        }
+        if (e.at > s.lastChangeAt) s.lastChangeAt = e.at;
+        s.lastActivityKind = e.kind;
+        s.lastActivityAt = e.at;
+      } else if (e.kind === COMMIT) {
+        if (e.at >= since && e.at <= now) s.commitsToday.push(e.subject);
+        if (e.at > s.lastChangeAt) s.lastChangeAt = e.at;
+        s.lastActivityKind = e.kind;
+        s.lastActivityAt = e.at;
+      } else if (e.kind === NOTE && e.text.length > 0) {
+        s.notes.push(e.text);
+        if (s.notes.length > 4) s.notes.shift();
+        s.lastActivityKind = e.kind;
+        s.lastActivityAt = e.at;
+      } else if (e.kind === SUMMARY && e.scope === "session" && e.text.length > 0) {
+        s.summary = e.text;
+      } else if ((e.kind === "skill" || e.kind === "todos" || e.kind === "subagent.start" || e.kind === "subagent.end") && e.at >= s.lastActivityAt) {
+        s.lastActivityKind = e.kind;
+        s.lastActivityAt = e.at;
+      }
+    }
+    return s;
+  }
+
+  /** The running sessions as the Sessions board lists them: what each does now and its flags. */
+  board(now: number = Date.now()): BoardRow[] {
+    const todayStart = startOfDay(now);
+    const names = this.projectNames();
+    const rows: BoardRow[] = [];
+    const seenKeys = new Set<string>();
+    for (const l of this.lightcodes) {
+      if (l.session.length === 0) continue;
+      const key = l.key();
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const meta = this.records.readMeta(l.agent, l.session);
+      const row = new BoardRow();
+      row.key = key;
+      row.project = l.project.length > 0 ? l.project : meta !== null ? meta.project : "";
+      row.projectName = names.get(row.project) ?? row.project;
+      row.title = l.title.length > 0 ? l.title : meta !== null ? meta.title : "";
+      row.state = l.state;
+      row.updatedMs = meta !== null ? meta.updatedMs : 0;
+      const events = this.events(l.agent, l.session);
+      const s = this.scan(events, now, todayStart);
+      row.lastEventMs = s.lastEventMs;
+      row.contextFill = s.lastEnd !== null && s.lastEnd.contextSize > 0 ? s.lastEnd.context / s.lastEnd.contextSize : -1;
+      row.outcome = s.lastEnd !== null ? s.lastEnd.outcome : "";
+      row.summary = meta !== null && meta.summary.length > 0 ? meta.summary : s.summary;
+      row.transcript = meta !== null ? meta.transcript : "";
+      for (const note of s.notes) row.notes.push(note);
+      for (const path of s.filesToday) row.filesToday.push(path);
+      for (const subject of s.commitsToday) row.commitsToday.push(subject);
+      row.costToday = s.costToday;
+      row.tokensToday = s.tokensToday;
+      row.turnsToday = s.turnsToday;
+      if (s.openAt >= 0) {
+        row.waiting = true;
+        row.waitingMs = now - s.openAt;
+      }
+      let failures = 0;
+      for (const outcome of s.outcomes) if (outcome !== "" && outcome !== "ok") failures += 1;
+      const stalled = row.state === WORKING && s.lastEventMs > 0 && now - s.lastEventMs > 10 * 60000;
+      row.stuck = stalled || (s.outcomes.length >= 3 && failures === s.outcomes.length) || row.state === LIMITED;
+      row.context = row.contextFill > 0.85;
+      const seenAt = this.seenAt(key);
+      row.review = row.state === IDLE && s.lastChangeAt > 0 && s.lastChangeAt >= s.lastUserAt && s.lastChangeAt > seenAt;
+      if (s.turnStartAt >= 0) {
+        row.turnAgeMs = now - s.turnStartAt;
+        row.activityMs = row.turnAgeMs;
+        row.activity = activityLabel(s.lastActivityKind);
+      } else {
+        row.activity = row.summary.length > 0 ? row.summary : s.turnStartText;
+      }
+      rows.push(row);
+    }
+    rows.sort((a: BoardRow, b: BoardRow): number => {
+      const ar = boardRank(a);
+      const br = boardRank(b);
+      if (ar !== br) return ar - br;
+      if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    });
+    return rows;
+  }
+
+  /** The sessions that finished work today or yesterday, newest first, unless already reviewed. */
+  done(now: number = Date.now()): DoneRow[] {
+    const todayStart = startOfDay(now);
+    const yesterdayStart = startOfDay(todayStart - 1);
+    const names = this.projectNames();
+    const live = new Map<string, LiveLightcode>();
+    for (const l of this.lightcodes) if (l.agent.length > 0 || l.session.length > 0) live.set(l.key(), l);
+    const rows: DoneRow[] = [];
+    for (const m of this.records.sessions()) {
+      const key = m.agent + "-" + m.id;
+      const l = live.get(key);
+      const state = l !== undefined ? l.state : m.state;
+      if (state !== IDLE && state !== STOPPED) continue;
+      const events = this.events(m.agent, m.id);
+      const s = this.scan(events, now, yesterdayStart);
+      if (s.lastChangeAt < yesterdayStart || s.lastChangeAt <= this.seenAt(key)) continue;
+      const row = new DoneRow();
+      row.key = key;
+      row.project = m.project;
+      row.projectName = names.get(m.project) ?? m.project;
+      row.title = l !== undefined && l.title.length > 0 ? l.title : m.title;
+      row.state = state;
+      row.summary = m.summary.length > 0 ? m.summary : s.summary;
+      row.changeAt = s.lastChangeAt;
+      row.durationMs = s.durationMs;
+      row.costUsd = s.costToday;
+      for (const path of s.filesToday) row.files.push(path);
+      for (const subject of s.commitsToday) row.commits.push(subject);
+      for (const note of s.notes) row.notes.push(note);
+      rows.push(row);
+    }
+    rows.sort((a: DoneRow, b: DoneRow): number => {
+      if (a.changeAt !== b.changeAt) return b.changeAt - a.changeAt;
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    });
+    return rows;
+  }
+
+  /** The one row above every tab: today's spend, the limits, and the counts of what runs. */
+  status(now: number = Date.now()): StatusLine {
+    const out = new StatusLine();
+    const tiles = this.tiles(now);
+    const live = this.live(now, 60);
+    out.costToday = tiles.length > 0 ? tiles[0].value : 0;
+    out.tokensToday = tiles.length > 4 ? tiles[4].value : 0;
+    out.turnsToday = live.today.turns;
+    out.fiveHourPercent = this.limits.fiveHour.usedPercent;
+    out.fiveHourResetsAt = this.limits.fiveHour.resetsAt * 1000;
+    out.weekPercent = this.limits.sevenDay.usedPercent;
+    out.weekResetsAt = this.limits.sevenDay.resetsAt * 1000;
+    const board = this.board(now);
+    out.running = board.length;
+    for (const row of board) {
+      if (row.waiting) out.waiting += 1;
+      if (row.stuck) out.stuck += 1;
+    }
+    return out;
   }
 
   /** The open requests across every session, longest waiting first. */

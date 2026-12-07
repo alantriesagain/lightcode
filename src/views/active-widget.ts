@@ -5,7 +5,7 @@
 // today's cost, tokens and turns.
 import { Analytics } from "../home/analytics.ts";
 import type { Limits } from "../conversation/session-store.ts";
-import type { SessionRow, TaskRow, WaitingRequest } from "../home/analytics.ts";
+import type { BoardRow, TaskRow, WaitingRequest } from "../home/analytics.ts";
 import { Records } from "../services/records.ts";
 import { HubClient } from "../hub/client.ts";
 import { BandPart, Column, MenuEntry } from "../screen/contributions.ts";
@@ -67,13 +67,21 @@ const taskMark = (state: string): string =>
 
 const taskColor = (state: string): string => (state === "doing" ? TEAL : state === "blocked" ? RED : MUTED);
 
-const sessionWhen = (row: SessionRow): string => {
+const sessionWhen = (row: BoardRow): string => {
   if (row.waitingMs >= 0) return "waited " + durationText(row.waitingMs);
   if (row.turnAgeMs >= 0) return "turn " + durationText(row.turnAgeMs);
   return "-";
 };
 
-const contextText = (row: SessionRow): string => (row.contextFill < 0 ? "    " : barText(row.contextFill * 4, 4));
+const contextText = (row: BoardRow): string => (row.contextFill < 0 ? "    " : barText(row.contextFill * 4, 4));
+
+const flagParts = (row: BoardRow): { text: string; color: string }[] => {
+  const out: { text: string; color: string }[] = [];
+  if (row.stuck) out.push({ text: "stuck", color: RED });
+  if (row.context) out.push({ text: "context", color: AMBER });
+  if (row.review) out.push({ text: "review", color: "#7aa2f7" });
+  return out;
+};
 
 /** The Active column: its rows, the row selected and what Enter on it does. */
 export class ActiveWidget {
@@ -89,7 +97,7 @@ export class ActiveWidget {
   private readonly now: () => number;
   private readonly source: ActiveSource;
   private readonly totals = new LineView();
-  private sessions: SessionRow[] = [];
+  private sessions: BoardRow[] = [];
   private requests: WaitingRequest[] = [];
   private tasks: TaskRow[] = [];
   private selected = 0;
@@ -136,9 +144,7 @@ export class ActiveWidget {
 
   private read(): void {
     const now = this.now();
-    const sessions: SessionRow[] = [];
-    for (const row of this.analytics.sessions(this.analytics.lightcodes, now)) if (!row.key.endsWith("-")) sessions.push(row);
-    this.sessions = sessions;
+    this.sessions = this.analytics.board(now);
     this.requests = this.analytics.openRequests(now);
     this.tasks = this.analytics.tasks("open");
     this.rev += 1;
@@ -200,6 +206,13 @@ export class ActiveWidget {
       line.add(padEnd(sessionWhen(r), 9) + " ", MUTED);
       line.add(contextText(r), TEAL);
       add(line, r.key, true, "s:" + r.key);
+      const flags = flagParts(r);
+      if (flags.length > 0) {
+        const detail = new Line();
+        detail.add("     ", MUTED);
+        for (const flag of flags) detail.add(flag.text + " ", flag.color);
+        add(detail, "", false, "f:" + r.key);
+      }
     }
     add(new Line(), "", false, "b:1");
 

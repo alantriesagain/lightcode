@@ -1,14 +1,13 @@
-// The Overview column's tabs (ASSISTANT.md): the dashboard, then the lists a wide terminal wants
-// beside it: every session across projects, each project's day, the tasks, and the last hour's
-// marks as a feed. The column's top edge names them (ColumnTabHost), Tab moves between them, the
-// arrows move in a list and Enter asks home to show a session. Every line source rebuilds from the
-// Analytics once the view refreshes it, once a second.
-import { Analytics, type SessionRow } from "../home/analytics.ts";
+// The orchestrator column's tabs: the status line, an Inbox another plugin fills, the Sessions board
+// of what runs now, the Tasks, the Done work that awaits review, today's Stats and the Live feed.
+// The column's top edge names them (ColumnTabHost), Tab moves between them, the arrows move in a
+// list, Enter asks home to show a session and `o` marks a Done row reviewed. Every line source
+// rebuilds from the Analytics once the view refreshes it, once a second.
+import { Analytics, type BoardRow } from "../home/analytics.ts";
 import { ColumnTabHost } from "../screen/contributions.ts";
 import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
 import { LinePress, LineView } from "@lightstart/tui/line-view.ts";
 import { type CustomEvent, View, html, signal } from "@lightstart/light/native/tui";
-import { barText } from "@lightstart/light/native/tui/pixels.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 import { clipText } from "@lightstart/tui/text.ts";
 
@@ -29,6 +28,7 @@ const KIND_COLORS = [TEAL, RED, VIOLET, BLUE, AMBER];
 const pad2 = (n: number): string => (n < 10 ? "0" + String(n) : String(n));
 
 const clockText = (at: number): string => {
+  if (at <= 0) return "-";
   const d = new Date(at);
   return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
 };
@@ -66,7 +66,7 @@ const padEnd = (text: string, width: number): string => {
 };
 
 const stateMark = (state: string): string =>
-  state === "waiting" ? "!" : state === "working" ? "\u25cf" : state === "failed" ? "x" : state === "limited" ? "~" : state === "stopped" ? "o" : "\u00b7";
+  state === "waiting" ? "!" : state === "working" ? "\u25cf" : state === "failed" ? "x" : state === "limited" ? "~" : state === "stopped" ? "o" : state === "idle" ? "o" : "\u00b7";
 const stateColor = (state: string): string =>
   state === "waiting" ? VIOLET : state === "working" ? TEAL : state === "failed" || state === "limited" ? RED : MUTED;
 
@@ -74,17 +74,6 @@ const taskMark = (state: string): string =>
   state === "done" ? "\u2713" : state === "doing" ? "\u25cf" : state === "blocked" ? "!" : state === "dropped" ? "x" : "\u00b7";
 const taskColor = (state: string): string =>
   state === "done" ? GREEN : state === "doing" ? TEAL : state === "blocked" ? RED : MUTED;
-
-const sessionWhen = (row: SessionRow): string => {
-  if (row.waitingMs >= 0) return "waited " + durationText(row.waitingMs);
-  if (row.turnAgeMs >= 0) return "turn " + durationText(row.turnAgeMs);
-  return "-";
-};
-
-const contextText = (row: SessionRow): string => {
-  if (row.contextFill < 0) return "      ";
-  return barText(row.contextFill * 6, 6);
-};
 
 const kindIndex = (kind: string): number => {
   if (kind === "turn-ok") return 0;
@@ -100,6 +89,49 @@ const clamp = (value: number, count: number): number => {
   if (value >= count) return count - 1;
   return value;
 };
+
+/** The board's activity: a running turn's tool and age, else the last summary or prompt. */
+const activityText = (row: BoardRow): string => {
+  if (row.activityMs >= 0) return durationText(row.activityMs) + " " + (row.activity.length > 0 ? row.activity : "turn");
+  return row.activity.length > 0 ? row.activity : "-";
+};
+
+/** One flag word and its color, or none. */
+class Flag {
+  text = "";
+  color = MUTED;
+}
+
+const flagsOf = (row: BoardRow): Flag[] => {
+  const out: Flag[] = [];
+  if (row.waiting) {
+    const f = new Flag();
+    f.text = "waiting " + durationText(row.waitingMs);
+    f.color = VIOLET;
+    out.push(f);
+  }
+  if (row.stuck) {
+    const f = new Flag();
+    f.text = "stuck";
+    f.color = RED;
+    out.push(f);
+  }
+  if (row.context) {
+    const f = new Flag();
+    f.text = "context";
+    f.color = AMBER;
+    out.push(f);
+  }
+  if (row.review) {
+    const f = new Flag();
+    f.text = "review";
+    f.color = BLUE;
+    out.push(f);
+  }
+  return out;
+};
+
+const commitsText = (subjects: string[]): string => (subjects.length === 0 ? "-" : subjects.join(", "));
 
 /** A line source built from a builder, rebuilt when the width or the host's revision changes. */
 class BuildSource extends LineSource {
@@ -132,7 +164,7 @@ class BuildSource extends LineSource {
   }
 }
 
-/** One tab of the Overview column: its id, its label, and the view it shows. */
+/** One tab of the orchestrator column: its id, its label, and the view it shows. */
 export class OverviewTab {
   readonly id: string;
   readonly title: string;
@@ -145,7 +177,7 @@ export class OverviewTab {
   }
 }
 
-/** The column's tabs and what each shows: the dashboard's view and four list views over the same Analytics. */
+/** The column's tabs and what each shows, all over the same Analytics. */
 export class OverviewHost extends ColumnTabHost {
   readonly tabs: OverviewTab[] = [];
   readonly shown = signal(0);
@@ -154,28 +186,40 @@ export class OverviewHost extends ColumnTabHost {
   readonly view: View;
   private readonly analytics: Analytics;
   private readonly onShow: (key: string) => void;
+  private readonly statusView = new LineView();
+  private readonly inboxView = new LineView();
   private readonly sessionsView = new LineView();
-  private readonly projectsView = new LineView();
   private readonly tasksView = new LineView();
+  private readonly doneView = new LineView();
   private readonly liveView = new LineView();
   private sessionSelected = 0;
-  private projectSelected = 0;
+  private doneSelected = 0;
+  private doneStarts: number[] = [];
   private taskFilter = 0;
 
-  constructor(analytics: Analytics, overview: View, onShow: (key: string) => void) {
+  constructor(analytics: Analytics, stats: View, onShow: (key: string) => void) {
     super();
     this.analytics = analytics;
     this.onShow = onShow;
+    this.statusView.fit = true;
+    this.statusView.show(new BuildSource((w: number) => this.statusLines(w), () => this.revision.value), false);
+    this.inboxView.show(new BuildSource((w: number) => this.inboxLines(w), () => this.revision.value), false);
     this.sessionsView.show(new BuildSource((w: number) => this.sessionLines(w), () => this.revision.value), false);
-    this.projectsView.show(new BuildSource((w: number) => this.projectLines(w), () => this.revision.value), false);
     this.tasksView.show(new BuildSource((w: number) => this.taskLines(w), () => this.revision.value), false);
+    this.doneView.show(new BuildSource((w: number) => this.doneLines(w), () => this.revision.value), false);
     this.liveView.show(new BuildSource((w: number) => this.liveLines(w), () => this.revision.value), false);
-    this.tabs.push(new OverviewTab("overview", "Overview", overview));
+    this.tabs.push(new OverviewTab("inbox", "Inbox", this.inboxView));
     this.tabs.push(new OverviewTab("sessions", "Sessions", this.sessionsView));
-    this.tabs.push(new OverviewTab("projects", "Projects", this.projectsView));
     this.tabs.push(new OverviewTab("tasks", "Tasks", this.tasksView));
+    this.tabs.push(new OverviewTab("done", "Done", this.doneView));
+    this.tabs.push(new OverviewTab("stats", "Stats", stats));
     this.tabs.push(new OverviewTab("live", "Live", this.liveView));
     this.view = new OverviewHostView(this);
+  }
+
+  /** The status line drawn above every tab's content. */
+  status(): View {
+    return this.statusView;
   }
 
   labels(): string[] {
@@ -203,9 +247,11 @@ export class OverviewHost extends ColumnTabHost {
   /** The data changed: every source rebuilds and every list view draws again. */
   bump(): void {
     this.revision.value = this.revision.peek() + 1;
+    this.statusView.refresh();
+    this.inboxView.refresh();
     this.sessionsView.refresh();
-    this.projectsView.refresh();
     this.tasksView.refresh();
+    this.doneView.refresh();
     this.liveView.refresh();
   }
 
@@ -217,38 +263,59 @@ export class OverviewHost extends ColumnTabHost {
   step(by: number): boolean {
     const id = this.active().id;
     if (id === "sessions") {
-      const n = this.analytics.allSessions(Date.now()).length;
+      const n = this.analytics.board(Date.now()).length;
       this.sessionSelected = clamp(this.sessionSelected + by, n);
       this.bump();
       this.sessionsView.reveal(this.sessionSelected, false);
       return true;
     }
-    if (id === "projects") {
-      const n = this.analytics.projects(Date.now()).length;
-      this.projectSelected = clamp(this.projectSelected + by, n);
+    if (id === "done") {
+      const n = this.analytics.done(Date.now()).length;
+      this.doneSelected = clamp(this.doneSelected + by, n);
       this.bump();
-      this.projectsView.reveal(this.projectSelected, false);
+      this.doneView.reveal(this.doneSelected, false);
       return true;
     }
     return false;
   }
 
-  /** Enter on the row selected: a session (or a project's newest running session) is shown in home. */
+  /** Enter on the row selected: a session, a Done row, shown in home; the Done row is marked reviewed. */
   enter(): boolean {
     const id = this.active().id;
     if (id === "sessions") {
-      const rows = this.analytics.allSessions(Date.now());
+      const rows = this.analytics.board(Date.now());
       const row = rows[clamp(this.sessionSelected, rows.length)];
-      if (row !== undefined) this.onShow(row.key);
+      if (row !== undefined) {
+        this.analytics.markSeen(row.key);
+        this.onShow(row.key);
+        this.bump();
+      }
       return true;
     }
-    if (id === "projects") {
-      const rows = this.analytics.projects(Date.now());
-      const row = rows[clamp(this.projectSelected, rows.length)];
-      if (row !== undefined && row.running.length > 0) this.onShow(row.running[0]);
+    if (id === "done") {
+      const rows = this.analytics.done(Date.now());
+      const row = rows[clamp(this.doneSelected, rows.length)];
+      if (row !== undefined) {
+        this.analytics.markSeen(row.key);
+        this.onShow(row.key);
+        this.bump();
+      }
       return true;
     }
     return false;
+  }
+
+  /** `o` on the Done tab marks its selected row reviewed, the same seen time Enter sets. */
+  markReviewed(): boolean {
+    if (this.active().id !== "done") return false;
+    const rows = this.analytics.done(Date.now());
+    const row = rows[clamp(this.doneSelected, rows.length)];
+    if (row !== undefined) {
+      this.analytics.markSeen(row.key);
+      this.doneSelected = clamp(this.doneSelected, this.analytics.done(Date.now()).length);
+      this.bump();
+    }
+    return true;
   }
 
   /** Cycle the Tasks tab's filter: all, open, done. */
@@ -263,16 +330,20 @@ export class OverviewHost extends ColumnTabHost {
   pressRow(index: number, _column: number): void {
     const id = this.active().id;
     if (id === "sessions") {
-      const n = this.analytics.allSessions(Date.now()).length;
+      const n = this.analytics.board(Date.now()).length;
       if (index >= n) return;
       this.sessionSelected = clamp(index, n);
       this.bump();
       return;
     }
-    if (id === "projects") {
-      const n = this.analytics.projects(Date.now()).length;
-      if (index >= n) return;
-      this.projectSelected = clamp(index, n);
+    if (id === "done") {
+      const n = this.analytics.done(Date.now()).length;
+      if (n === 0) return;
+      let picked = 0;
+      for (let i = 0; i < this.doneStarts.length; i++) {
+        if (this.doneStarts[i] <= index) picked = i;
+      }
+      this.doneSelected = clamp(picked, n);
       this.bump();
     }
   }
@@ -283,15 +354,53 @@ export class OverviewHost extends ColumnTabHost {
     return line;
   }
 
+  private statusLines(_width: number): Line[] {
+    const s = this.analytics.status(Date.now());
+    const line = new Line();
+    const pair = (label: string, value: string, color: string = VALUE): void => {
+      line.add(label, MUTED);
+      line.add(value, color);
+    };
+    const dot = (): void => {
+      line.add(" \u00b7 ", MUTED);
+    };
+    pair("", "$" + s.costToday.toFixed(2));
+    dot();
+    pair("", compact(s.tokensToday) + " tok");
+    dot();
+    pair("", String(s.turnsToday) + " turns");
+    dot();
+    pair("5h ", (s.fiveHourPercent < 0 ? "-" : String(Math.round(s.fiveHourPercent)) + "%") + " @" + clockText(s.fiveHourResetsAt));
+    dot();
+    pair("wk ", s.weekPercent < 0 ? "-" : String(Math.round(s.weekPercent)) + "%");
+    dot();
+    pair("run ", String(s.running));
+    dot();
+    pair("wait ", String(s.waiting));
+    dot();
+    pair("stuck ", String(s.stuck));
+    const out: Line[] = [];
+    out.push(line);
+    return out;
+  }
+
+  private inboxLines(_width: number): Line[] {
+    const out: Line[] = [];
+    out.push(this.headerLine(" Inbox"));
+    out.push(this.headerLine(" nothing here yet"));
+    return out;
+  }
+
   private sessionLines(width: number): Line[] {
-    const rows = this.analytics.allSessions(Date.now());
+    const rows = this.analytics.board(Date.now());
     const out: Line[] = [];
     if (rows.length === 0) {
-      out.push(this.headerLine(" no sessions"));
+      out.push(this.headerLine(" no sessions running"));
       return out;
     }
     this.sessionSelected = clamp(this.sessionSelected, rows.length);
-    const titleWidth = Math.max(6, width - 52);
+    const titleWidth = Math.max(8, Math.floor(width * 0.32));
+    const activityWidth = Math.max(8, width - titleWidth - 42);
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const selected = i === this.sessionSelected;
@@ -299,14 +408,10 @@ export class OverviewHost extends ColumnTabHost {
       if (selected) line.bg = SELECTED;
       line.add(selected ? "\u25b8" : " ", stateColor(r.state));
       line.add(stateMark(r.state) + " ", stateColor(r.state));
-      line.add(padEnd(r.projectName, 10) + " ", MUTED);
+      line.add(padEnd(r.projectName.length > 0 ? r.projectName : r.project, 10) + " ", MUTED);
       line.add(padEnd(r.title.length > 0 ? r.title : r.key, titleWidth) + " ", selected ? VALUE : MUTED);
-      line.add(padEnd(r.state, 7) + " ", stateColor(r.state));
-      line.add(padEnd(sessionWhen(r), 10) + " ", MUTED);
-      line.add(contextText(r) + " ", TEAL);
-      line.add(padEnd("$" + r.costToday.toFixed(2), 7) + " ", MUTED);
-      line.add(padEnd(compact(r.tokensToday), 6) + " ", MUTED);
-      line.add(String(r.turnsToday), MUTED);
+      line.add(padEnd(activityText(r), activityWidth) + " ", r.activityMs >= 0 ? TEAL : MUTED);
+      for (const flag of flagsOf(r)) line.add(flag.text + " ", flag.color);
       out.push(line);
     }
     const sel = rows[this.sessionSelected];
@@ -319,35 +424,9 @@ export class OverviewHost extends ColumnTabHost {
     out.push(this.headerLine(" summary  " + truncate(sel.summary.length > 0 ? sel.summary : "-", Math.max(4, width - 11))));
     const notes = sel.notes.length > 0 ? sel.notes.join(" \u00b7 ") : "-";
     out.push(this.headerLine(" notes    " + truncate(notes, Math.max(4, width - 11))));
+    out.push(this.headerLine(" files    " + truncate(sel.filesToday.length > 0 ? sel.filesToday.join(" \u00b7 ") : "-", Math.max(4, width - 11))));
+    out.push(this.headerLine(" commits  " + truncate(commitsText(sel.commitsToday), Math.max(4, width - 11))));
     out.push(this.headerLine(" transcript " + truncate(sel.transcript.length > 0 ? sel.transcript : "-", Math.max(4, width - 12))));
-    return out;
-  }
-
-  private projectLines(width: number): Line[] {
-    const rows = this.analytics.projects(Date.now());
-    const out: Line[] = [];
-    if (rows.length === 0) {
-      out.push(this.headerLine(" no projects today"));
-      return out;
-    }
-    this.projectSelected = clamp(this.projectSelected, rows.length);
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      const selected = i === this.projectSelected;
-      const line = new Line();
-      if (selected) line.bg = SELECTED;
-      line.add(selected ? "\u25b8" : " ", MUTED);
-      line.add(padEnd(r.name, 10) + " ", VALUE);
-      line.add(padEnd(barText(r.share * 6, 6), 6) + " ", TEAL);
-      line.add(padEnd("$" + r.costUsd.toFixed(2), 7) + " ", MUTED);
-      line.add(padEnd(compact(r.tokensToday), 6) + " ", MUTED);
-      line.add(String(r.turns) + " turns ", MUTED);
-      line.add(String(r.commits) + " commits ", MUTED);
-      line.add("+" + String(r.added) + " -" + String(r.removed) + " ", GREEN + "");
-      const running = r.running.length > 0 ? truncate(r.running.join(", "), Math.max(4, width - 58)) : "-";
-      line.add(running, BLUE);
-      out.push(line);
-    }
     return out;
   }
 
@@ -380,6 +459,41 @@ export class OverviewHost extends ColumnTabHost {
     return out;
   }
 
+  private doneLines(width: number): Line[] {
+    const rows = this.analytics.done(Date.now());
+    const out: Line[] = [];
+    this.doneStarts = [];
+    out.push(this.headerLine(" Done \u00b7 today and yesterday \u00b7 o marks reviewed"));
+    if (rows.length === 0) {
+      out.push(this.headerLine(" nothing waiting for review"));
+      return out;
+    }
+    this.doneSelected = clamp(this.doneSelected, rows.length);
+    const titleWidth = Math.max(8, Math.floor(width * 0.32));
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const selected = i === this.doneSelected;
+      this.doneStarts.push(out.length);
+      const line = new Line();
+      if (selected) line.bg = SELECTED;
+      line.add(selected ? "\u25b8" : " ", MUTED);
+      line.add(stateMark(r.state) + " ", MUTED);
+      line.add(padEnd(r.projectName.length > 0 ? r.projectName : r.project, 10) + " ", MUTED);
+      line.add(padEnd(r.title.length > 0 ? r.title : r.key, titleWidth) + " ", selected ? VALUE : MUTED);
+      line.add(padEnd(durationText(r.durationMs), 6) + " ", MUTED);
+      line.add("$" + r.costUsd.toFixed(2), MUTED);
+      out.push(line);
+      const detail = new Line();
+      detail.add("   ", MUTED);
+      detail.add(truncate(r.summary.length > 0 ? r.summary : "-", Math.max(4, Math.floor(width * 0.28))) + " \u00b7 ", MUTED);
+      detail.add("files: " + truncate(r.files.length > 0 ? r.files.join(", ") : "-", Math.max(4, Math.floor(width * 0.18))) + " \u00b7 ", MUTED);
+      detail.add("commits: " + truncate(commitsText(r.commits), Math.max(4, Math.floor(width * 0.2))) + " \u00b7 ", BLUE);
+      detail.add("notes: " + truncate(r.notes.length > 0 ? r.notes.join(", ") : "-", Math.max(4, Math.floor(width * 0.2))), MUTED);
+      out.push(detail);
+    }
+    return out;
+  }
+
   private liveLines(width: number): Line[] {
     const marks = this.analytics.live(Date.now(), 3600).marks;
     const out: Line[] = [];
@@ -402,7 +516,7 @@ export class OverviewHost extends ColumnTabHost {
   }
 }
 
-/** The column's view: the tab shown, rebuilt when it changes. A press on a list row selects it. */
+/** The column's view: the status line, then the tab shown, rebuilt when it changes. */
 class OverviewHostView extends View {
   private readonly host: OverviewHost;
 
@@ -418,6 +532,6 @@ class OverviewHostView extends View {
     return html`<div flex=1 direction="column" @press=${(e: CustomEvent) => {
       const press = e.detail;
       if (press instanceof LinePress) host.pressRow(press.index, press.column);
-    }}>${host.active().view}</div>`;
+    }}>${host.status()}${host.active().view}</div>`;
   }
 }
