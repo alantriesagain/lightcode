@@ -1,0 +1,46 @@
+# Devices
+
+The machines and phones lightcode can use, for the user and for agents: to run code, build and test
+there. The user adds them; agents use them through tools, each call approved by the user unless a
+grant covers it.
+
+## Kinds
+
+| Kind | What it is | Reached with |
+|---|---|---|
+| `local` | This machine, always listed. | A shell here. |
+| `ssh` | A machine over SSH: a host from `~/.ssh/config`, a paired peer from the peers bridge, or one typed. | `ssh` with the user's key (BatchMode, no password prompts). |
+| `android` | An Android phone, over USB or Wi-Fi (wireless debugging), attached here or to an `ssh` device (`via`). | `adb` (`adb -s <serial> ...`), and `fastboot` for a phone in fastboot mode; over the `via` device's SSH when it is attached there. |
+
+A phone over Wi-Fi is paired once (`adb pair <ip:port> <code>`, from the phone's wireless debugging
+screen) and reached with `adb connect <ip:port>`. lightcode finds phones offering it with
+`adb mdns services`, keeps their addresses, and connects again when a call needs one.
+
+## The registry
+
+`~/.lightcode/devices.json`, the user's alone (the folder lock keeps agents from writing there):
+
+```json
+{
+  "devices": [
+    { "id": "mac", "name": "MacBook", "kind": "ssh", "address": "alanleal@Alans-MacBook-Pro.local", "via": "", "role": "build machine", "trusted": false },
+    { "id": "redmi", "name": "Redmi", "kind": "android", "address": "192.168.15.40:37123", "via": "", "role": "test phone", "trusted": false }
+  ],
+  "grants": [
+    { "device": "mac", "scope": "project", "project": "git-<root commit>", "until": 0 }
+  ]
+}
+```
+
+A grant's `scope` is `session` (kept in memory for that session only, never written), `project` or
+`always` (the device's `trusted`). Status (online, model, OS, state, last seen) is checked when
+the Devices tab is open or a call needs it, at most every 30 seconds, and kept in memory.
+
+## For agents
+
+Every agent has the tools `Devices` (the list), `DeviceRun` (a shell line on a device), `DevicePush`
+and `DevicePull` (copy files) and `DeviceSync` (bring the project's repository to an SSH device
+through the peers bridge). They run outside the session's folder lock, so each opens a request of
+category `device` in the panel: allow once, allow for this session, allow for this project, always
+allow (the device becomes trusted), or deny. The journal records each call (`device.run` and its
+kin: the device, the command or paths, the exit code, the time, who allowed it).

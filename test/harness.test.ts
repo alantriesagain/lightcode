@@ -277,7 +277,7 @@ const main = async (): Promise<void> => {
   eq("run again: nothing written", run3("/harness init"), "the harness is already there: nothing written (/harness shows it)");
   run3("/harness");
   const report3 = chatOf(w3);
-  ok("/harness: trusted, the plugin file and its state, the prompt, the config, the tools", report3.includes("trusted. Plugins: .lightcode/plugins/example.js (example running)") && report3.includes("prompt.md: ") && report3.includes("config.json: plugins, columns") && report3.includes("Tools: RequestAccess, screen, state, log, reload, api, check, config"));
+  ok("/harness: trusted, the plugin file and its state, the prompt, the config, the tools", report3.includes("trusted. Plugins: .lightcode/plugins/example.js (example running)") && report3.includes("prompt.md: ") && report3.includes("config.json: plugins, columns") && report3.includes("Tools: RequestAccess, Devices, DeviceRun, DevicePush, DevicePull, DeviceSync, screen, state, log, reload, api, check, config"));
   closeLightcode(w3);
   rmSync(folder3, { recursive: true, force: true });
 

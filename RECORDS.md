@@ -61,6 +61,9 @@ Every line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`:
 | `process` | `phase` (`start`, `stop`), `why` (a stop's `quit`, `crash`, `restart`, `reset` or `exit <code>`; a start's `new`, `resume` or `restart`), `pid` |
 | `compact` | `context`, `contextSize` (the window's fill when it ran), `auto` (the agent compacted on its own) |
 | `subagent.run` | `id`, `agent`, `model`, `description`, `ms`, `costUsd`, `tokensIn`, `tokensOut`, `cacheRead`, `cacheWrite`, `outcome`: a subagent in a process of its own (lightcode's Task); its cost is in the meta's `subagentCostUsd`, not in the turns' own |
+| `device.run` | `device`, `command`, `code`, `ms`, `allowed` (`once`, `session`, `project`, `always`): a shell line the user allowed on a device |
+| `device.push`, `device.pull` | `device`, `from`, `to`, `code`, `ms`, `allowed`: files copied to or from a device |
+| `device.sync` | `device`, `folder`, `code`, `ms`, `allowed`: the session's project synced to a paired SSH device through the peers bridge |
 
 Notes are what the agent or the user chose to keep (decisions and why, findings, outcomes,
 blockers, things to remember). Summaries are a cheap model's. Together with `turn.start` prompts,

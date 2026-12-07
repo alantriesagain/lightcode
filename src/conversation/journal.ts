@@ -539,6 +539,11 @@ export class Journal {
     this.writeMeta();
   }
 
+  /** A device call the user allowed: its kind (journal-types.ts, device.run and its kin) and fields. */
+  device(kind: string, fields: unknown): void {
+    this.emit(kind, Date.now(), fields);
+  }
+
   /** The conversation stopped: the process ends. */
   stopped(): void {
     this.processStop("quit");

@@ -1,0 +1,570 @@
+// The devices lightcode can use (DEVICES.md): the registry in the store's devices.json and the
+// grants the user gave, discovery of this machine, SSH hosts and paired peers, Android phones over
+// adb, the status each reported when last reached, and the calls that act on one (a shell line,
+// copying files, the peers bridge's sync). Every command is bounded; a status is kept 30 s.
+import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
+import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
+import { DaemonClient, Registry } from "../peers/index.ts";
+
+export class DeviceInfo {
+  id = "";
+  name = "";
+  kind = "local";
+  address = "";
+  via = "";
+  role = "";
+  online = false;
+  model = "";
+  os = "";
+  state = "";
+  lastSeenMs = 0;
+  trusted = false;
+
+  toJson(): unknown {
+    const v: unknown = {
+      id: this.id,
+      name: this.name,
+      kind: this.kind,
+      address: this.address,
+      via: this.via,
+      role: this.role,
+      online: this.online,
+      model: this.model,
+      os: this.os,
+      state: this.state,
+      lastSeenMs: this.lastSeenMs,
+      trusted: this.trusted,
+    };
+    return v;
+  }
+}
+
+export class DeviceGrant {
+  device = "";
+  scope = "";
+  project = "";
+  until = 0;
+
+  static parse(v: unknown): DeviceGrant | null {
+    const r = recordOf(v);
+    if (r === null) return null;
+    const g = new DeviceGrant();
+    g.device = str(r["device"]);
+    g.scope = str(r["scope"]);
+    g.project = str(r["project"]);
+    g.until = num(r["until"], 0);
+    return g.device.length > 0 ? g : null;
+  }
+
+  toJson(): unknown {
+    const v: unknown = { device: this.device, scope: this.scope, project: this.project, until: this.until };
+    return v;
+  }
+}
+
+export class DeviceResult {
+  ok = false;
+  code = -1;
+  out = "";
+  err = "";
+  why = "";
+
+  toJson(): unknown {
+    const v: unknown = { ok: this.ok, code: this.code, out: this.out, err: this.err, why: this.why };
+    return v;
+  }
+}
+
+class RegistryFile {
+  devices: DeviceInfo[] = [];
+  grants: DeviceGrant[] = [];
+}
+
+type Cache = { atMs: number; info: DeviceInfo };
+
+const CACHE_MS = 30000;
+const OUTPUT_MAX = 20000;
+const STATUS_MAX = 200;
+
+const q = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
+
+const cut = (text: string): string => (text.length > OUTPUT_MAX ? text.slice(0, OUTPUT_MAX) + "\n[output cut]" : text);
+
+const run = async (command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number; out: string; err: string }> => {
+  const o = new SpawnOptions();
+  o.timeoutMs = timeoutMs;
+  o.maxBytes = 256 * 1024;
+  if (cwd.length > 0) o.cwd = cwd;
+  const r = await spawnCapped(command, args, o);
+  return { code: r.timedOut ? -1 : r.error.length > 0 ? -1 : r.code, out: r.text, err: r.error.length > 0 ? r.error : r.err };
+};
+
+const hostOf = (address: string): string => {
+  let a = address.trim();
+  const at = a.lastIndexOf("@");
+  if (at >= 0) a = a.slice(at + 1);
+  if (a.startsWith("[")) {
+    const end = a.indexOf("]");
+    return end >= 0 ? a.slice(1, end) : a;
+  }
+  const colon = a.indexOf(":");
+  return colon >= 0 ? a.slice(0, colon) : a;
+};
+
+/** The `Host` names of ~/.ssh/config, wildcards and negations left out. */
+const sshHosts = (home: string): string[] => {
+  const file = join(home, ".ssh", "config");
+  if (!existsSync(file)) return [];
+  const out: string[] = [];
+  let text = "";
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line.length === 0 || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 2 || parts[0].toLowerCase() !== "host") continue;
+    for (let i = 1; i < parts.length; i++) {
+      const name = parts[i];
+      if (name.includes("*") || name.includes("?") || name.startsWith("!") || out.includes(name)) continue;
+      out.push(name);
+    }
+  }
+  return out;
+};
+
+/** The serials `adb devices -l` lists, with their state. */
+const adbDevices = async (via: string): Promise<{ serial: string; state: string; model: string }[]> => {
+  let code = 0;
+  let text = "";
+  if (via.length === 0) {
+    const r = await run("adb", ["devices", "-l"], "", 5000);
+    code = r.code;
+    text = r.out;
+  } else {
+    const r = await run("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", via, "adb devices -l"], "", 8000);
+    code = r.code;
+    text = r.out;
+  }
+  const out: { serial: string; state: string; model: string }[] = [];
+  if (code !== 0) return out;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line.length === 0 || line.startsWith("List of devices") || line.startsWith("*")) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 2) continue;
+    let model = "";
+    for (const p of parts) if (p.startsWith("model:")) model = p.slice(6);
+    out.push({ serial: parts[0], state: parts[1], model: model });
+  }
+  return out;
+};
+
+/** The ip:port addresses `adb mdns services` lists. */
+const adbMdns = async (): Promise<string[]> => {
+  const r = await run("adb", ["mdns", "services"], "", 5000);
+  const out: string[] = [];
+  if (r.code !== 0) return out;
+  for (const raw of r.out.split("\n")) {
+    const m = raw.match(/(\d{1,3}(?:\.\d{1,3}){3}:\d+)/);
+    if (m !== null && !out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+};
+
+/** The serials `fastboot devices` lists. */
+const fastbootSerials = async (): Promise<string[]> => {
+  const r = await run("fastboot", ["devices"], "", 5000);
+  const out: string[] = [];
+  if (r.code !== 0) return out;
+  for (const raw of r.out.split("\n")) {
+    const line = raw.trim();
+    if (line.length === 0) continue;
+    out.push(line.split(/\s+/)[0]);
+  }
+  return out;
+};
+
+export class Devices {
+  readonly root: string;
+  /** Grants the user gave for this session only, kept in memory (DEVICES.md). */
+  private readonly sessionGrants = new Set<string>();
+  private readonly status = new Map<string, Cache>();
+  private discoveredAt = 0;
+
+  constructor(root: string) {
+    this.root = root;
+  }
+
+  get file(): string {
+    return join(this.root, "devices.json");
+  }
+
+  private load(): RegistryFile {
+    const reg = new RegistryFile();
+    const text = readTextOr(this.file, "");
+    if (text.length === 0) return reg;
+    const r = recordOf(parseJson(text));
+    if (r === null) return reg;
+    for (const v of listOf(r["devices"])) {
+      const d = this.recordOf(v);
+      if (d !== null) reg.devices.push(d);
+    }
+    for (const v of listOf(r["grants"])) {
+      const g = DeviceGrant.parse(v);
+      if (g !== null) reg.grants.push(g);
+    }
+    return reg;
+  }
+
+  private recordOf(v: unknown): DeviceInfo | null {
+    const r = recordOf(v);
+    if (r === null) return null;
+    const d = new DeviceInfo();
+    d.id = str(r["id"]);
+    d.name = str(r["name"]);
+    d.kind = str(r["kind"]);
+    d.address = str(r["address"]);
+    d.via = str(r["via"]);
+    d.role = str(r["role"]);
+    d.trusted = r["trusted"] === true;
+    return d.id.length > 0 ? d : null;
+  }
+
+  private save(reg: RegistryFile): void {
+    const devices: unknown[] = [];
+    for (const d of reg.devices) devices.push(d.toJson());
+    const grants: unknown[] = [];
+    for (const g of reg.grants) grants.push(g.toJson());
+    const v: unknown = { devices: devices, grants: grants };
+    writeAtomic(this.file, JSON.stringify(v, null, 2) + "\n");
+  }
+
+  /** Give this session a grant for `device` (not written). */
+  allowForSession(device: string): void {
+    this.sessionGrants.add(device);
+  }
+
+  /** Write a project grant, or make the device trusted, into devices.json. */
+  grant(device: string, scope: string, project: string): void {
+    const reg = this.load();
+    if (scope === "always") {
+      for (const d of reg.devices) if (d.id === device) d.trusted = true;
+      reg.grants = reg.grants.filter((g: DeviceGrant) => !(g.device === device && g.scope === "always"));
+      const g = new DeviceGrant();
+      g.device = device;
+      g.scope = "always";
+      g.project = "";
+      reg.grants.push(g);
+    } else if (scope === "project") {
+      reg.grants = reg.grants.filter((g: DeviceGrant) => !(g.device === device && g.scope === "project" && g.project === project));
+      const g = new DeviceGrant();
+      g.device = device;
+      g.scope = "project";
+      g.project = project;
+      reg.grants.push(g);
+    }
+    this.save(reg);
+  }
+
+  /** The grant covering `device` for `project`: "always", "project", "session" or "". */
+  grantFor(device: string, project: string): string {
+    const reg = this.load();
+    for (const d of reg.devices) if (d.id === device && d.trusted) return "always";
+    for (const g of reg.grants) if (g.device === device && g.scope === "always") return "always";
+    for (const g of reg.grants) if (g.device === device && g.scope === "project" && (g.project === project || g.project.length === 0)) return "project";
+    if (this.sessionGrants.has(device)) return "session";
+    return "";
+  }
+
+  /** The device with id `id` as the registry and discovery have it, or null. */
+  find(id: string): DeviceInfo | null {
+    const reg = this.load();
+    for (const d of reg.devices) if (d.id === id) return d;
+    for (const d of this.candidates(reg)) if (d.id === id) return d;
+    return null;
+  }
+
+  private candidates(reg: RegistryFile): DeviceInfo[] {
+    const out: DeviceInfo[] = [];
+    const seen = new Set<string>();
+    for (const d of reg.devices) {
+      seen.add(d.id);
+      out.push(d);
+    }
+    if (!seen.has("local")) {
+      const local = new DeviceInfo();
+      local.id = "local";
+      local.name = "This machine";
+      local.kind = "local";
+      out.push(local);
+    }
+    const home = homedir();
+    for (const host of sshHosts(home)) {
+      if (seen.has(host)) continue;
+      seen.add(host);
+      const d = new DeviceInfo();
+      d.id = host;
+      d.name = host;
+      d.kind = "ssh";
+      d.address = host;
+      out.push(d);
+    }
+    const peers = new Registry(join(this.root, "peers", "peers.json"));
+    peers.load();
+    for (const p of peers.peers) {
+      const id = "peer-" + p.id;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const d = new DeviceInfo();
+      d.id = id;
+      d.name = p.name.length > 0 ? p.name : p.address;
+      d.kind = "ssh";
+      d.address = p.address;
+      out.push(d);
+    }
+    return out;
+  }
+
+  /** The devices, their status checked at most every 30 s. */
+  async list(): Promise<DeviceInfo[]> {
+    const reg = this.load();
+    const cands = this.candidates(reg);
+    if (Date.now() - this.discoveredAt > CACHE_MS) {
+      this.discoveredAt = Date.now();
+      const here = await adbDevices("");
+      const mdns = await adbMdns();
+      const fast = await fastbootSerials();
+      const known = new Set<string>();
+      for (const c of cands) if (c.kind === "android") known.add(c.address);
+      for (const a of here) {
+        if (known.has(a.serial)) continue;
+        known.add(a.serial);
+        const d = new DeviceInfo();
+        d.id = a.serial;
+        d.name = a.model.length > 0 ? a.model : a.serial;
+        d.kind = "android";
+        d.address = a.serial;
+        cands.push(d);
+      }
+      for (const address of mdns) {
+        if (known.has(address)) continue;
+        known.add(address);
+        const d = new DeviceInfo();
+        d.id = address;
+        d.name = address;
+        d.kind = "android";
+        d.address = address;
+        cands.push(d);
+      }
+      for (const serial of fast) {
+        if (known.has(serial)) continue;
+        known.add(serial);
+        const d = new DeviceInfo();
+        d.id = serial;
+        d.name = serial;
+        d.kind = "android";
+        d.address = serial;
+        d.state = "fastboot";
+        cands.push(d);
+      }
+    }
+    const out: DeviceInfo[] = [];
+    for (const d of cands) {
+      const info = await this.statusOf(d);
+      out.push(info);
+    }
+    return out;
+  }
+
+  private async statusOf(d: DeviceInfo): Promise<DeviceInfo> {
+    const now = Date.now();
+    const cached = this.status.get(d.id);
+    if (cached !== undefined && now - cached.atMs < CACHE_MS) {
+      const copy = this.clone(cached.info);
+      copy.trusted = d.trusted;
+      copy.role = d.role;
+      copy.name = d.name.length > 0 ? d.name : copy.name;
+      return copy;
+    }
+    const info = this.clone(d);
+    info.lastSeenMs = now;
+    if (d.kind === "local") {
+      info.online = true;
+      info.os = process.platform;
+      info.state = "";
+      info.model = "";
+    } else if (d.kind === "ssh") {
+      const r = await run("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", d.address, "uname -sm; sw_vers -productVersion 2>/dev/null || cat /etc/os-release"], "", 8000);
+      info.online = r.code === 0;
+      if (info.online) {
+        const lines = r.out.split("\n").map((l: string) => l.trim()).filter((l: string) => l.length > 0);
+        info.model = lines.length > 0 ? lines[0].slice(0, STATUS_MAX) : "";
+        info.os = lines.length > 1 ? lines[1].slice(0, STATUS_MAX) : "";
+        const osr = r.out.match(/PRETTY_NAME="?([^"\n]+)"?/);
+        if (osr !== null) info.os = osr[1].slice(0, STATUS_MAX);
+      }
+    } else {
+      const listed = await adbDevices(d.via);
+      let state = "";
+      for (const a of listed) if (a.serial === d.address) state = a.state;
+      if (state.length === 0 && d.address.includes(":")) {
+        const via = d.via.length > 0 ? "ssh " + d.via + " " : "";
+        await run("sh", ["-c", via + "adb connect " + q(d.address)], "", 8000);
+        const again = await adbDevices(d.via);
+        for (const a of again) if (a.serial === d.address) state = a.state;
+      }
+      if (state.length === 0) {
+        const fast = await fastbootSerials();
+        if (fast.includes(d.address)) state = "fastboot";
+      }
+      info.state = state;
+      info.online = state.length > 0 && state !== "offline";
+      if (info.online && state !== "fastboot") {
+        const model = await adb(d, ["getprop", "ro.product.model"]);
+        const version = await adb(d, ["getprop", "ro.build.version.release"]);
+        info.model = model.out.trim().slice(0, STATUS_MAX);
+        info.os = version.out.trim();
+      }
+    }
+    info.lastSeenMs = now;
+    const cache = { atMs: now, info: this.clone(info) };
+    this.status.set(d.id, cache);
+    return info;
+  }
+
+  private clone(d: DeviceInfo): DeviceInfo {
+    const c = new DeviceInfo();
+    c.id = d.id;
+    c.name = d.name;
+    c.kind = d.kind;
+    c.address = d.address;
+    c.via = d.via;
+    c.role = d.role;
+    c.online = d.online;
+    c.model = d.model;
+    c.os = d.os;
+    c.state = d.state;
+    c.lastSeenMs = d.lastSeenMs;
+    c.trusted = d.trusted;
+    return c;
+  }
+
+  /** Run a shell line on `d`; "" or why not in `why`. */
+  async runOn(d: DeviceInfo, command: string, cwd: string, timeoutMs: number): Promise<DeviceResult> {
+    const r = new DeviceResult();
+    if (d.kind === "local") {
+      const a = await run("sh", ["-c", command], cwd, timeoutMs);
+      return fill(r, a);
+    }
+    const line = cwd.length > 0 ? "cd " + q(cwd) + " && " + command : command;
+    if (d.kind === "ssh") {
+      const a = await run("ssh", ["-o", "BatchMode=yes", d.address, line], "", timeoutMs);
+      return fill(r, a);
+    }
+    if (d.via.length > 0) {
+      const remote = "adb -s " + q(d.address) + " shell " + line;
+      const a = await run("ssh", ["-o", "BatchMode=yes", d.via, remote], "", timeoutMs);
+      return fill(r, a);
+    }
+    const a = await run("adb", ["-s", d.address, "shell", line], "", timeoutMs);
+    return fill(r, a);
+  }
+
+  /** Copy `from` to `to` on `d` (`push`), or back (`pull`). */
+  async copy(d: DeviceInfo, push: boolean, from: string, to: string): Promise<DeviceResult> {
+    const r = new DeviceResult();
+    if (d.kind === "local") {
+      const a = push ? await run("cp", [from, to], "", 60000) : await run("cp", [from, to], "", 60000);
+      return fill(r, a);
+    }
+    if (d.kind === "android") {
+      if (d.via.length > 0) {
+        const remote = "adb -s " + q(d.address) + " " + (push ? "push " + q(from) + " " + q(to) : "pull " + q(from) + " " + q(to));
+        const a = await run("ssh", ["-o", "BatchMode=yes", d.via, remote], "", 120000);
+        return fill(r, a);
+      }
+      const a = push ? await run("adb", ["-s", d.address, "push", from, to], "", 120000) : await run("adb", ["-s", d.address, "pull", from, to], "", 120000);
+      return fill(r, a);
+    }
+    const a = push ? await run("scp", ["-o", "BatchMode=yes", "-r", from, d.address + ":" + to], "", 120000) : await run("scp", ["-o", "BatchMode=yes", "-r", d.address + ":" + from, to], "", 120000);
+    return fill(r, a);
+  }
+
+  /** Bring the session's project to SSH device `d` through the peers bridge; answers the folder. */
+  async syncTo(d: DeviceInfo, project: string): Promise<DeviceResult> {
+    const r = new DeviceResult();
+    const host = hostOf(d.address);
+    const peers = new Registry(join(this.root, "peers", "peers.json"));
+    peers.load();
+    let peerId = "";
+    for (const p of peers.peers) if (host.length > 0 && hostOf(p.address) === host) peerId = p.id;
+    if (peerId.length === 0) {
+      r.why = "this device is not a paired peer";
+      return r;
+    }
+    const c = new DaemonClient(this.root);
+    if (!(await c.probe())) {
+      r.why = "the peers daemon is not running";
+      return r;
+    }
+    const key = project.startsWith("r/") || project.startsWith("h/") ? project : project.startsWith("git-") ? "r/" + project.slice(4) : "";
+    const body: unknown = { peerId: peerId, key: key };
+    const a = await c.request("POST", "/api/peer/sync", body);
+    if (!a.ok) {
+      r.why = a.status === 0 ? "the peers daemon is not running" : a.text;
+      return r;
+    }
+    let folder = "";
+    let error = "";
+    try {
+      const v = recordOf(parseJson(a.text));
+      const sync = v !== null ? recordOf(v["sync"]) : null;
+      if (sync !== null) {
+        error = str(sync["error"]);
+        for (const rv of listOf(sync["repos"])) {
+          const rr = recordOf(rv);
+          if (rr === null) continue;
+          const rrId = str(rr["repoId"]);
+          if (key.length > 0 && !("r/" + rrId === key)) continue;
+          folder = str(rr["local"]);
+          if (folder.length > 0) break;
+        }
+      }
+    } catch {
+      folder = "";
+    }
+    if (folder.length === 0) {
+      r.why = error.length > 0 ? error : "the project is not synced to this device";
+      return r;
+    }
+    r.ok = true;
+    r.code = 0;
+    r.out = folder;
+    return r;
+  }
+}
+
+const fill = (r: DeviceResult, a: { code: number; out: string; err: string }): DeviceResult => {
+  r.code = a.code;
+  r.out = cut(a.out);
+  r.err = cut(a.err);
+  r.ok = a.code === 0;
+  return r;
+};
+
+/** An adb command for `d`, over its via device's SSH when it is attached there. */
+const adb = async (d: DeviceInfo, args: string[]): Promise<{ code: number; out: string; err: string }> => {
+  if (d.via.length > 0) {
+    const line = "adb -s " + q(d.address) + " " + args.map((a: string) => q(a)).join(" ");
+    return run("ssh", ["-o", "BatchMode=yes", d.via, line], "", 8000);
+  }
+  return run("adb", ["-s", d.address].concat(args), "", 8000);
+};

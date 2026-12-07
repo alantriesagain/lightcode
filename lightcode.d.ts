@@ -312,6 +312,40 @@ declare namespace lightcode {
   }
 
   /** A lightcode running now, as it registered with the hub. */
+  /**
+   * A device lightcode can use (DEVICES.md): this machine ("local"), a machine reached over SSH
+   * ("ssh": the user's key, a host from ~/.ssh/config, a paired peer, or typed), or an Android phone
+   * ("android": adb over USB or Wi-Fi, attached here or to an SSH device named in `via`).
+   */
+  interface Device {
+    id: string;
+    name: string;
+    kind: "local" | "ssh" | "android";
+    /** ssh: user@host[:port]; android: the adb serial (ip:port over Wi-Fi). */
+    address: string;
+    /** The SSH device an android device is attached to ("" for this machine). */
+    via: string;
+    /** What the user says it is for ("test phone", "build machine"). */
+    role: string;
+    online: boolean;
+    /** What it reported when last reached: model, OS and version, and for an android its state (device, fastboot, unauthorized). */
+    model: string;
+    os: string;
+    state: string;
+    lastSeenMs: number;
+    /** It runs without asking (the user's "always allow"). */
+    trusted: boolean;
+  }
+
+  /** What a device call answered: its exit code and output, or why it did not run (not allowed, offline, unknown device). */
+  interface DeviceResult {
+    ok: boolean;
+    code: number;
+    out: string;
+    err: string;
+    why: string;
+  }
+
   interface LiveSession {
     pid: number;
     folder: string;
@@ -1081,6 +1115,23 @@ declare namespace lightcode {
       remoteBranches(remote: string): Promise<{ name: string; ref: string; sha: string; commitMs: number; local: boolean; ahead: number; behind: number }[]>;
     };
     /** The LAN git bridge (the peers plugin): this machine's daemon, started when needed; the daemon keeps every shared checkout fetched from each peer. */
+    /**
+     * The devices lightcode knows (DEVICES.md). Every call that acts on a device runs outside the
+     * session's folder lock, so it opens a request of category "device" for the user (allow once,
+     * for this session, for this project, always, or deny) unless a grant already covers it; a
+     * call the user denied answers ok false with why. Answers come later as promises.
+     */
+    devices: {
+      /** The devices, with their status as last checked (a check runs at most every 30 s). */
+      list(): Promise<Device[]>;
+      /** Run `command` (a shell line) on a device: over SSH, as `adb -s <serial> shell` for an android, or here; in `cwd` when given; killed after `timeoutMs` (60 s when left out). */
+      run(device: string, command: string, cwd?: string, timeoutMs?: number): Promise<DeviceResult>;
+      /** Copy a local file or folder to a device (scp, adb push), or back (scp, adb pull). */
+      push(device: string, from: string, to: string): Promise<DeviceResult>;
+      pull(device: string, from: string, to: string): Promise<DeviceResult>;
+      /** Bring a repository of the session's project to an SSH device through the peers bridge (its synced checkout there), answering the folder it is in. */
+      sync(device: string): Promise<DeviceResult>;
+    };
     peers: {
       /**
        * A daemon answering: the one running, or one the real app starts now (`lightcode --peers-daemon`)

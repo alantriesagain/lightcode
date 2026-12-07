@@ -9,6 +9,7 @@ import { NAMESPACE_FOLDERS, answerFolders } from "../api/folders.ts";
 import { NAMESPACE_FS } from "../api/fs.ts";
 import { NAMESPACE_GIT } from "../api/git.ts";
 import { NAMESPACE_HUB } from "../api/hub.ts";
+import { NAMESPACE_DEVICES } from "../api/devices.ts";
 import { NAMESPACE_PEERS } from "../api/peers.ts";
 import { NAMESPACE_PLUGINS, NAMESPACE_HARNESS } from "../api/plugins.ts";
 import { NAMESPACE_PROCESS } from "../api/process.ts";
@@ -29,6 +30,7 @@ import { answerUi } from "../api/ui.ts";
 import { answerState } from "../api/state.ts";
 import { answerGit } from "../api/git.ts";
 import { answerHub } from "../api/hub.ts";
+import { answerDevices } from "../api/devices.ts";
 import { answerPeers } from "../api/peers.ts";
 import { answerProcess } from "../api/process.ts";
 import { answerFs } from "../api/fs.ts";
@@ -80,6 +82,7 @@ export const PARTS: PreludePart[] = [
   NAMESPACE_GIT,
   NAMESPACE_PEERS,
   NAMESPACE_HUB,
+  NAMESPACE_DEVICES,
   NAMESPACE_RECORDS,
   NAMESPACE_SESSIONS,
   NAMESPACE_STORE,
@@ -110,6 +113,7 @@ export const API_ANSWERS: ApiNamespace[] = [
   new ApiNamespace(["git"], answerGit),
   new ApiNamespace(["peers"], answerPeers),
   new ApiNamespace(["hub"], answerHub),
+  new ApiNamespace(["devices"], answerDevices),
   new ApiNamespace(["records"], answerRecords),
   new ApiNamespace(["process"], answerProcess),
   new ApiNamespace(["scope"], answerScope),

@@ -46,6 +46,10 @@
 //                   cacheRead, cacheWrite, outcome ("done" | "failed" | "stopped"): a subagent that
 //                   ran in a process of its own (lightcode's Task), its cost counted here and in
 //                   the session's subagent totals, not in its turns' own
+//   device.run      device, command, code, ms, allowed ("once" | "session" | "project" | "always")
+//   device.push     device, from, to, code, ms, allowed
+//   device.pull     device, from, to, code, ms, allowed
+//   device.sync     device, folder, code, ms, allowed
 //
 // The account's rate limits have a timeline of their own, records/limits/<agent>.jsonl, appended
 // whenever the agent reports them: {v, at, fiveHour, fiveHourResets, week, weekResets} (percent
@@ -75,6 +79,10 @@ export const SKILL = "skill";
 export const PROCESS = "process";
 export const COMPACT = "compact";
 export const SUBAGENT_RUN = "subagent.run";
+export const DEVICE_RUN = "device.run";
+export const DEVICE_PUSH = "device.push";
+export const DEVICE_PULL = "device.pull";
+export const DEVICE_SYNC = "device.sync";
 
 /** A session's states: a turn runs; a request waits for the user; nothing runs; the last turn failed; a rate limit holds it; its process ended. */
 export const WORKING = "working";
