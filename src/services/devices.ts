@@ -187,6 +187,7 @@ export class Devices {
   private readonly sessionGrants = new Set<string>();
   private readonly status = new Map<string, Cache>();
   private discoveredAt = 0;
+  private discovered: DeviceInfo[] = [];
 
   constructor(root: string) {
     this.root = root;
@@ -333,6 +334,7 @@ export class Devices {
       const fast = await fastbootSerials();
       const known = new Set<string>();
       for (const c of cands) if (c.kind === "android") known.add(c.address);
+      const found: DeviceInfo[] = [];
       for (const a of here) {
         if (known.has(a.serial)) continue;
         known.add(a.serial);
@@ -341,7 +343,7 @@ export class Devices {
         d.name = a.model.length > 0 ? a.model : a.serial;
         d.kind = "android";
         d.address = a.serial;
-        cands.push(d);
+        found.push(d);
       }
       for (const address of mdns) {
         if (known.has(address)) continue;
@@ -351,7 +353,7 @@ export class Devices {
         d.name = address;
         d.kind = "android";
         d.address = address;
-        cands.push(d);
+        found.push(d);
       }
       for (const serial of fast) {
         if (known.has(serial)) continue;
@@ -362,14 +364,120 @@ export class Devices {
         d.kind = "android";
         d.address = serial;
         d.state = "fastboot";
-        cands.push(d);
+        found.push(d);
       }
+      this.discovered = found;
+    }
+    const known = new Set<string>();
+    for (const c of cands) known.add(c.id);
+    for (const d of this.discovered) {
+      if (known.has(d.id)) continue;
+      known.add(d.id);
+      cands.push(d);
     }
     const out: DeviceInfo[] = [];
     for (const d of cands) {
       const info = await this.statusOf(d);
       out.push(info);
     }
+    return out;
+  }
+
+  /** The registry's devices as devices.json holds them, without status or discovery. */
+  registered(): DeviceInfo[] {
+    return this.load().devices;
+  }
+
+  /** Add `d` to devices.json when its id is not there already. */
+  add(d: DeviceInfo): void {
+    const reg = this.load();
+    for (const old of reg.devices) if (old.id === d.id) return;
+    const copy = this.clone(d);
+    reg.devices.push(copy);
+    this.save(reg);
+  }
+
+  /** Remove `id` and its grants from devices.json. */
+  remove(id: string): void {
+    const reg = this.load();
+    reg.devices = reg.devices.filter((d: DeviceInfo) => d.id !== id);
+    reg.grants = reg.grants.filter((g: DeviceGrant) => g.device !== id);
+    this.save(reg);
+  }
+
+  /** Rename the registered device `id`. */
+  rename(id: string, name: string): void {
+    const reg = this.load();
+    for (const d of reg.devices) if (d.id === id) d.name = name;
+    this.save(reg);
+  }
+
+  /** Set the registered device `id`'s role. */
+  setRole(id: string, role: string): void {
+    const reg = this.load();
+    for (const d of reg.devices) if (d.id === id) d.role = role;
+    this.save(reg);
+  }
+
+  /** Mark the registered device `id` trusted or not (always allowed). */
+  setTrusted(id: string, trusted: boolean): void {
+    const reg = this.load();
+    for (const d of reg.devices) if (d.id === id) d.trusted = trusted;
+    const keep: DeviceGrant[] = [];
+    for (const g of reg.grants) {
+      if (g.device === id && g.scope === "always" && !trusted) continue;
+      keep.push(g);
+    }
+    reg.grants = keep;
+    if (trusted) {
+      let has = false;
+      for (const g of reg.grants) if (g.device === id && g.scope === "always") has = true;
+      if (!has) {
+        const g = new DeviceGrant();
+        g.device = id;
+        g.scope = "always";
+        reg.grants.push(g);
+      }
+    }
+    this.save(reg);
+  }
+
+  /** Drop `id`'s cached status so the next check asks again now. */
+  forget(id: string): void {
+    this.status.delete(id);
+  }
+
+  /** Check `d` again now, bypassing the 30 s cache. */
+  async test(d: DeviceInfo): Promise<DeviceInfo> {
+    this.status.delete(d.id);
+    return this.statusOf(d);
+  }
+
+  /** Pair a phone over Wi-Fi: `adb pair <ip:port> <code>`. */
+  async pair(address: string, code: string): Promise<DeviceResult> {
+    const r = new DeviceResult();
+    const a = await run("adb", ["pair", address, code], "", 30000);
+    return fill(r, a);
+  }
+
+  /** Reach a paired phone: `adb connect <ip:port>`. */
+  async connect(address: string): Promise<DeviceResult> {
+    const r = new DeviceResult();
+    const a = await run("adb", ["connect", address], "", 30000);
+    return fill(r, a);
+  }
+
+  /** Every grant written for `id`. */
+  grantsOf(id: string): DeviceGrant[] {
+    const out: DeviceGrant[] = [];
+    for (const g of this.load().grants) if (g.device === id) out.push(g);
+    return out;
+  }
+
+  /** The devices this run was allowed for its session only. */
+  sessionAllowed(): string[] {
+    const out: string[] = [];
+    this.sessionGrants.forEach((id: string) => out.push(id));
     return out;
   }
 

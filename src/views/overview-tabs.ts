@@ -17,6 +17,7 @@ import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } 
 import { HubClient } from "../hub/client.ts";
 import { TASK_STATES, TASK_TODO } from "../conversation/journal-types.ts";
 import { DaemonClient } from "../peers/client.ts";
+import { DeviceInfo, Devices } from "../services/devices.ts";
 
 const MUTED = palette.dim;
 const VALUE = palette.paneText;
@@ -174,6 +175,13 @@ class EditState {
   taskTitle = "";
   sessionKey = "";
   questionIndex = 0;
+  deviceId = "";
+  deviceKind = "";
+  deviceAddress = "";
+  deviceName = "";
+  deviceVia = "";
+  deviceStep = "";
+  pairAddress = "";
 }
 
 /** One repository a paired machine offers, as the daemon last synced it. */
@@ -193,6 +201,16 @@ class DeviceRow {
   lastSeenMs = 0;
   online = false;
   repos: DeviceRepo[] = [];
+}
+
+/** One `device.*` journal event on a device, read from the records. */
+class DeviceEvent {
+  at = 0;
+  session = "";
+  kind = "";
+  text = "";
+  code = -1;
+  allowed = "";
 }
 
 const decodeQuestions = (text: string): InboxQuestion[] => {
@@ -288,12 +306,22 @@ export class OverviewHost extends ColumnTabHost {
   private readonly devicesView = new LineView();
   private readonly detailView = new LineView();
   private readonly peers: DaemonClient | null;
+  private readonly devicesSvc: Devices | null;
   private treeKey = "";
   private devices: DeviceRow[] = [];
+  private machineRows: DeviceInfo[] = [];
+  private candidateRows: DeviceInfo[] = [];
+  private deviceRowsAll: DeviceInfo[] = [];
+  private extraFound: DeviceInfo[] = [];
+  private devicesAtMs = 0;
+  private devicesRead = false;
+  private devicesLoading = false;
+  private deviceTestId = "";
+  private deviceTestText = "";
   private deviceSelected = 0;
+  private deviceStarts: number[] = [];
   private devicesOff = false;
   private devicesPulling = false;
-  private devicesPulled = false;
   private sessionSelected = 0;
   private doneSelected = 0;
   private doneStarts: number[] = [];
@@ -316,6 +344,7 @@ export class OverviewHost extends ColumnTabHost {
     this.hub = hub;
     this.onShow = onShow;
     this.peers = peersRoot.length > 0 ? new DaemonClient(peersRoot) : null;
+    this.devicesSvc = peersRoot.length > 0 ? new Devices(peersRoot) : null;
     this.statusView.fit = true;
     this.statusView.box.flex = 0;
     this.statusView.show(new BuildSource((w: number) => this.statusLines(w), () => this.revision.value), false);
@@ -369,6 +398,7 @@ export class OverviewHost extends ColumnTabHost {
     this.shown.value = index;
     this.treeKey = "";
     this.bump();
+    if (this.active().id === "devices") this.refreshDevices(true);
   }
 
   /** The tree in the Agents column selected `key`: the detail under every list shows that session until a tab's own selection moves. */
@@ -448,9 +478,8 @@ export class OverviewHost extends ColumnTabHost {
       return true;
     }
     if (id === "devices") {
-      this.deviceSelected = clamp(this.deviceSelected + by, this.devices.length);
+      this.deviceSelected = clamp(this.deviceSelected + by, this.deviceRowsAll.length);
       this.bump();
-      this.devicesView.reveal(this.deviceSelected, false);
       return true;
     }
     if (id === "tasks") {
@@ -514,6 +543,10 @@ export class OverviewHost extends ColumnTabHost {
         this.onShow(row.key);
         this.bump();
       }
+      return true;
+    }
+    if (id === "devices") {
+      if (this.selectedDevice() !== null) this.bump();
       return true;
     }
     return false;
@@ -644,9 +677,155 @@ export class OverviewHost extends ColumnTabHost {
     return true;
   }
 
-  /** `o` on the Done tab marks its selected row reviewed, the same seen time Enter sets. */
-  markReviewed(): boolean {
+  private beginEdit(mode: string, prompt: string, buffer: string = ""): void {
+    const edit = new EditState();
+    edit.mode = mode;
+    edit.prompt = prompt;
+    edit.buffer = buffer;
+    this.edit = edit;
+    this.bump();
+  }
+
+  /** `a` on a Found row adds it, asking for a name that defaults to discovery's. */
+  deviceAdd(): boolean {
     if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const d = this.selectedDevice();
+    if (d === null || this.isRegistered(d)) return false;
+    const edit = new EditState();
+    edit.mode = "device-name";
+    edit.prompt = "Name for " + (d.name.length > 0 ? d.name : d.id) + ": ";
+    edit.buffer = d.name.length > 0 ? d.name : d.id;
+    edit.deviceId = d.id;
+    edit.deviceKind = d.kind;
+    edit.deviceAddress = d.address;
+    edit.deviceVia = d.via;
+    this.edit = edit;
+    this.bump();
+    return true;
+  }
+
+  /** `+` adds a device typed by hand: kind, address, name. */
+  deviceAddManual(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    this.beginEdit("device-kind", "Add a device, kind (ssh or android): ");
+    return true;
+  }
+
+  /** `p` pairs a phone over Wi-Fi: pairing address, code, then the connect address. */
+  devicePair(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    this.beginEdit("pair-address", "Pair a phone, pairing ip:port: ");
+    return true;
+  }
+
+  /** `t` tests the selected device now, bypassing the 30 s cache. */
+  deviceTest(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const svc = this.devicesSvc;
+    const d = this.selectedDevice();
+    if (svc === null || d === null) return false;
+    void this.testDevice(svc, d);
+    return true;
+  }
+
+  private async testDevice(svc: Devices, d: DeviceInfo): Promise<void> {
+    const info = await svc.test(d);
+    d.online = info.online;
+    d.state = info.state;
+    d.model = info.model;
+    d.os = info.os;
+    d.lastSeenMs = info.lastSeenMs;
+    this.deviceTestId = d.id;
+    this.deviceTestText = this.deviceState(info) + (info.model.length > 0 ? " " + info.model : "") + (info.os.length > 0 ? " " + info.os : "");
+    this.bump();
+  }
+
+  /** `s` scans the selected SSH device, or this machine, for phones. */
+  deviceScan(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const svc = this.devicesSvc;
+    const d = this.selectedDevice();
+    if (svc === null || d === null) return false;
+    if (d.kind !== "ssh" && d.kind !== "local") return false;
+    void this.scanDevice(svc, d);
+    return true;
+  }
+
+  private async scanDevice(svc: Devices, d: DeviceInfo): Promise<void> {
+    const found = await svc.scan(d);
+    this.mergeExtraFound(found);
+    this.notice = "scan found " + String(found.length) + " phone" + (found.length === 1 ? "" : "s");
+    this.bump();
+  }
+
+  private mergeExtraFound(found: DeviceInfo[]): void {
+    const seen = new Set<string>();
+    for (const d of this.machineRows) seen.add(d.id);
+    for (const d of this.candidateRows) seen.add(d.id);
+    for (const d of this.extraFound) seen.add(d.id);
+    for (const d of found) {
+      if (seen.has(d.id)) continue;
+      seen.add(d.id);
+      this.extraFound.push(d);
+      this.candidateRows.push(d);
+    }
+    this.deviceRowsAll = this.machineRows.concat(this.candidateRows);
+    this.deviceSelected = clamp(this.deviceSelected, this.deviceRowsAll.length);
+  }
+
+  /** `n` renames the selected device. */
+  deviceRename(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const d = this.selectedDevice();
+    if (d === null || !this.isRegistered(d) || d.id === "local") return false;
+    this.beginEdit("device-rename", "Rename " + (d.name.length > 0 ? d.name : d.id) + ": ", d.name);
+    this.edit!.deviceId = d.id;
+    return true;
+  }
+
+  /** `r` sets the selected device's role. */
+  deviceRole(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const d = this.selectedDevice();
+    if (d === null || !this.isRegistered(d) || d.id === "local") return false;
+    this.beginEdit("device-role", "Role for " + (d.name.length > 0 ? d.name : d.id) + ": ", d.role);
+    this.edit!.deviceId = d.id;
+    return true;
+  }
+
+  /** `x` toggles the selected device's trust after a confirmation line. */
+  deviceTrust(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const d = this.selectedDevice();
+    if (d === null || !this.isRegistered(d) || d.id === "local") return false;
+    const name = d.name.length > 0 ? d.name : d.id;
+    this.beginEdit(d.trusted ? "device-untrust" : "device-trust", (d.trusted ? "Stop letting agents use " + name + " without asking? y/n " : "Let agents use " + name + " without asking? y/n "));
+    this.edit!.deviceId = d.id;
+    return true;
+  }
+
+  /** `d` removes the selected device and its grants after a confirmation line. */
+  deviceRemove(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const d = this.selectedDevice();
+    if (d === null || !this.isRegistered(d) || d.id === "local") return false;
+    const name = d.name.length > 0 ? d.name : d.id;
+    this.beginEdit("device-remove", "Remove " + name + "? y/n ");
+    this.edit!.deviceId = d.id;
+    return true;
+  }
+
+  /** `o` on the Done tab marks its selected row reviewed, the same seen time Enter sets. */
+  markReviewed(): boolean {    if (this.edit !== null) return false;
     if (this.active().id !== "done") return false;
     const rows = this.analytics.done(Date.now());
     const row = rows[clamp(this.doneSelected, rows.length)];
@@ -709,18 +888,97 @@ export class OverviewHost extends ColumnTabHost {
       return;
     }
     if (id === "devices") {
-      if (this.devices.length === 0) return;
-      this.deviceSelected = clamp(index, this.devices.length);
+      if (this.deviceRowsAll.length === 0) return;
+      let picked = -1;
+      for (let i = 0; i < this.deviceStarts.length; i++) if (this.deviceStarts[i] <= index) picked = i;
+      if (picked < 0) return;
+      this.deviceSelected = clamp(picked, this.deviceRowsAll.length);
       this.bump();
     }
   }
 
-  /** Read the peers daemon's state into the Devices tab, at most once at a time. */
-  refreshDevices(): void {
-    void this.pullDevices();
+  /** Read the devices and the peers daemon's state into the Devices tab, at most every 30 s unless forced. */
+  refreshDevices(force: boolean = false): void {
+    const now = Date.now();
+    if (!force && now - this.devicesAtMs < 30000) return;
+    this.devicesAtMs = now;
+    if (!this.devicesPulling) void this.pullPeers();
+    if (!this.devicesLoading) void this.pullDeviceList();
   }
 
-  private async pullDevices(): Promise<void> {
+  private async pullDeviceList(): Promise<void> {
+    const svc = this.devicesSvc;
+    if (svc === null) {
+      this.devicesRead = true;
+      this.bump();
+      return;
+    }
+    this.devicesLoading = true;
+    try {
+      const all = await svc.list();
+      const byId = new Map<string, DeviceInfo>();
+      for (const d of all) byId.set(d.id, d);
+      const reg = svc.registered();
+      const regIds = new Set<string>();
+      for (const d of reg) regIds.add(d.id);
+      const machine: DeviceInfo[] = [];
+      const local = byId.get("local");
+      if (local !== undefined) machine.push(local);
+      else {
+        const d = new DeviceInfo();
+        d.id = "local";
+        d.name = "This machine";
+        d.kind = "local";
+        d.online = true;
+        machine.push(d);
+      }
+      for (const r of reg) {
+        const d = byId.get(r.id);
+        if (d !== undefined) machine.push(d);
+      }
+      const cand: DeviceInfo[] = [];
+      const seen = new Set<string>();
+      seen.add("local");
+      for (const id of regIds) seen.add(id);
+      for (const d of all) {
+        if (d.id === "local" || regIds.has(d.id)) continue;
+        seen.add(d.id);
+        cand.push(d);
+      }
+      for (const d of this.extraFound) {
+        if (seen.has(d.id)) continue;
+        seen.add(d.id);
+        cand.push(d);
+      }
+      this.machineRows = machine;
+      this.candidateRows = cand;
+      this.deviceRowsAll = machine.concat(cand);
+      this.deviceSelected = clamp(this.deviceSelected, this.deviceRowsAll.length);
+      this.devicesRead = true;
+    } catch {
+      this.machineRows = [];
+      this.candidateRows = [];
+      this.deviceRowsAll = this.extraFound;
+    } finally {
+      this.devicesLoading = false;
+      this.bump();
+    }
+  }
+
+  private selectedDevice(): DeviceInfo | null {
+    if (this.deviceRowsAll.length === 0) return null;
+    return this.deviceRowsAll[clamp(this.deviceSelected, this.deviceRowsAll.length)];
+  }
+
+  /** False for a row discovery found but the registry does not hold. */
+  private isRegistered(d: DeviceInfo): boolean {
+    const svc = this.devicesSvc;
+    if (svc === null || d.id === "local") return true;
+    for (const r of svc.registered()) if (r.id === d.id) return true;
+    return false;
+  }
+
+  private async pullPeers(): Promise<void> {
     const peers = this.peers;
     if (peers === null) {
       this.devicesOff = true;
@@ -733,7 +991,6 @@ export class OverviewHost extends ColumnTabHost {
       if (!ok) {
         this.devicesOff = true;
         this.devices.length = 0;
-        this.deviceSelected = 0;
       } else {
         const answer = await peers.request("GET", "/api/state", null);
         const state = recordOf(parseJson(answer.text));
@@ -779,9 +1036,7 @@ export class OverviewHost extends ColumnTabHost {
         });
         this.devices = rows;
         this.devicesOff = false;
-        this.deviceSelected = clamp(this.deviceSelected, rows.length);
       }
-      this.devicesPulled = true;
     } catch {
       this.devicesOff = true;
       this.devices.length = 0;
@@ -791,36 +1046,77 @@ export class OverviewHost extends ColumnTabHost {
     }
   }
 
-  private deviceLines(_width: number): Line[] {
+  private deviceLines(width: number): Line[] {
     const out: Line[] = [];
-    out.push(this.headerLine(" Devices \u00b7 paired machines and their repositories"));
-    if (this.devicesOff || this.peers === null) {
-      out.push(this.headerLine(" The peers bridge is off"));
-      out.push(this.headerLine(" Start it with /peers"));
+    this.deviceStarts = [];
+    out.push(this.headerLine(" Devices \u00b7 a add \u00b7 + type \u00b7 p pair \u00b7 t test \u00b7 s scan \u00b7 n rename \u00b7 r role \u00b7 x trust \u00b7 d remove"));
+    if (this.devicesSvc === null) {
+      out.push(this.headerLine(" the devices store is off"));
       return out;
     }
-    if (!this.devicesPulled) {
-      out.push(this.headerLine(" reading the peers daemon..."));
+    if (!this.devicesRead) {
+      out.push(this.headerLine(" reading devices..."));
       return out;
     }
-    if (this.devices.length === 0) {
-      out.push(this.headerLine(" no paired machines"));
-      return out;
+    this.deviceSelected = clamp(this.deviceSelected, this.deviceRowsAll.length);
+    const now = Date.now();
+    let index = 0;
+    out.push(this.headerLine(" This machine"));
+    for (const d of this.machineRows) {
+      this.deviceStarts.push(out.length);
+      this.pushDevice(out, d, index === this.deviceSelected, false, now, width);
+      index++;
     }
-    this.deviceSelected = clamp(this.deviceSelected, this.devices.length);
-    for (let i = 0; i < this.devices.length; i++) {
-      const r = this.devices[i];
-      const selected = i === this.deviceSelected;
-      const line = new Line();
-      if (selected) line.bg = SELECTED;
-      line.add(selected ? "\u25b8" : " ", MUTED);
-      line.add((r.online ? "\u25cf" : "o") + " ", r.online ? TEAL : MUTED);
-      line.add(padEnd(r.name.length > 0 ? r.name : r.id, 16) + " ", selected ? VALUE : MUTED);
-      line.add(padEnd(r.address.length > 0 ? r.address + (r.port > 0 ? ":" + String(r.port) : "") : "-", 18) + " ", MUTED);
-      line.add(r.online ? "online" : agoText(Date.now() - r.lastSeenMs), r.online ? TEAL : MUTED);
-      out.push(line);
+    out.push(this.headerLine(" Found \u00b7 discovered, not added"));
+    if (this.candidateRows.length === 0) {
+      out.push(this.headerLine("   none"));
+    } else {
+      for (const d of this.candidateRows) {
+        this.deviceStarts.push(out.length);
+        this.pushDevice(out, d, index === this.deviceSelected, true, now, width);
+        index++;
+      }
     }
+    if (this.devicesOff && this.peers !== null) out.push(this.headerLine(" note: the peers bridge is off"));
+    if (this.edit !== null) out.push(this.editLine(width));
     return out;
+  }
+
+  private pushDevice(out: Line[], d: DeviceInfo, selected: boolean, found: boolean, now: number, width: number): void {
+    const mark = d.state === "unauthorized" || d.state === "fastboot" ? "!" : d.online ? "\u25cf" : "\u25cb";
+    const color = d.state === "unauthorized" || d.state === "fastboot" ? AMBER : d.online ? GREEN : MUTED;
+    const main = new Line();
+    if (selected) main.bg = SELECTED;
+    main.add(selected ? "\u25b8 " : "  ", selected ? VALUE : MUTED);
+    main.add(mark + " ", found ? MUTED : color);
+    main.add(padEnd(d.name.length > 0 ? d.name : d.id, 16) + " ", selected ? VALUE : found ? MUTED : VALUE);
+    main.add(padEnd(d.kind, 7) + " ", MUTED);
+    main.add(truncate(d.address.length > 0 ? d.address : "-", Math.max(4, width - 28)), MUTED);
+    out.push(main);
+    const parts: string[] = [];
+    if (d.via.length > 0) parts.push("via " + d.via);
+    if (d.role.length > 0) parts.push(d.role);
+    if (d.model.length > 0) parts.push(d.model);
+    if (d.os.length > 0) parts.push(d.os);
+    if (d.state.length > 0) parts.push(d.state);
+    if (d.online) parts.push("online");
+    else if (d.lastSeenMs > 0) parts.push("seen " + agoText(now - d.lastSeenMs));
+    if (d.trusted) parts.push("trusted");
+    if (found) parts.push(this.foundSource(d));
+    const sub = new Line();
+    sub.add("    " + truncate(parts.join(" \u00b7 "), Math.max(4, width - 4)), MUTED);
+    out.push(sub);
+  }
+
+  private foundSource(d: DeviceInfo): string {
+    if (d.kind === "ssh") return d.id.startsWith("peer-") ? "paired peer" : "ssh config";
+    if (d.kind === "android") {
+      if (d.via.length > 0) return "adb on " + d.via;
+      if (d.state === "fastboot") return "fastboot";
+      if (d.address.includes(":")) return "adb mdns";
+      return "adb";
+    }
+    return "discovered";
   }
 
   /** The detail under the list: the tree's session when it selected one, else the shown tab's own selection. */
@@ -907,25 +1203,119 @@ export class OverviewHost extends ColumnTabHost {
 
   private deviceDetailLines(width: number): Line[] {
     const out: Line[] = [];
-    if (this.devicesOff || this.peers === null || this.devices.length === 0) return out;
-    const row = this.devices[clamp(this.deviceSelected, this.devices.length)];
-    if (row === undefined) return out;
+    const d = this.selectedDevice();
+    if (d === null) return out;
     out.push(this.headerLine(" details"));
-    out.push(this.headerLine(" " + (row.name.length > 0 ? row.name : row.id)));
-    out.push(this.headerLine(" state    " + (row.online ? "online" : "offline")));
-    out.push(this.headerLine(" address  " + (row.address.length > 0 ? row.address + (row.port > 0 ? ":" + String(row.port) : "") : "-")));
-    out.push(this.headerLine(" seen     " + (row.lastSeenMs > 0 ? agoText(Date.now() - row.lastSeenMs) : "-")));
+    const title = new Line();
+    title.add(" " + truncate(d.name.length > 0 ? d.name : d.id, Math.max(4, width - 2)), VALUE);
+    if (title.runs.length > 0) title.runs[0].bold = true;
+    out.push(title);
+    out.push(this.headerLine(" kind     " + d.kind + " \u00b7 " + this.deviceState(d)));
+    out.push(this.headerLine(" address  " + truncate(d.address.length > 0 ? d.address : "-", Math.max(4, width - 11))));
+    out.push(this.headerLine(" via      " + (d.via.length > 0 ? d.via : "-")));
+    out.push(this.headerLine(" role     " + (d.role.length > 0 ? d.role : "-")));
+    out.push(this.headerLine(" model    " + (d.model.length > 0 ? d.model : "-")));
+    out.push(this.headerLine(" os       " + (d.os.length > 0 ? d.os : "-")));
+    out.push(this.headerLine(" seen     " + (d.lastSeenMs > 0 ? agoText(Date.now() - d.lastSeenMs) : d.online ? "now" : "-")));
+    out.push(this.headerLine(" trusted  " + (d.trusted ? "yes" : "no")));
+    if (this.deviceTestId === d.id && this.deviceTestText.length > 0) out.push(this.headerLine(" test     " + truncate(this.deviceTestText, Math.max(4, width - 11))));
+    this.pushGrants(out, d);
+    this.pushDeviceEvents(out, d, width);
+    this.pushPeerRepos(out, d, width);
+    return out;
+  }
+
+  private deviceState(d: DeviceInfo): string {
+    if (d.state.length > 0) return d.state;
+    return d.online ? "online" : "offline";
+  }
+
+  private pushGrants(out: Line[], d: DeviceInfo): void {
+    const svc = this.devicesSvc;
+    out.push(this.headerLine(" grants"));
+    let any = false;
+    if (svc !== null) {
+      for (const g of svc.grantsOf(d.id)) {
+        any = true;
+        const scope = g.scope === "project" ? "project " + (g.project.length > 0 ? g.project : "any") : g.scope;
+        out.push(this.headerLine("   " + scope));
+      }
+      for (const id of svc.sessionAllowed()) {
+        if (id !== d.id) continue;
+        any = true;
+        out.push(this.headerLine("   session (this run)"));
+      }
+    }
+    if (d.trusted) {
+      any = true;
+      out.push(this.headerLine("   always (trusted)"));
+    }
+    if (!any) out.push(this.headerLine("   none"));
+  }
+
+  private pushDeviceEvents(out: Line[], d: DeviceInfo, width: number): void {
+    const events = this.deviceEvents(d.id);
+    if (events.length === 0) return;
+    out.push(this.headerLine(" journal"));
+    for (const e of events) {
+      const line = new Line();
+      line.add("   " + clockText(e.at) + " ", MUTED);
+      line.add(padEnd(e.session, 12) + " ", BLUE);
+      line.add(padEnd(e.kind, 11) + " ", MUTED);
+      line.add(truncate(e.text, Math.max(8, width - 44)) + " ", MUTED);
+      if (e.code >= 0) line.add("exit " + String(e.code), e.code === 0 ? GREEN : RED);
+      if (e.allowed.length > 0) line.add(" \u00b7 " + e.allowed, MUTED);
+      out.push(line);
+    }
+  }
+
+  private deviceEvents(id: string): DeviceEvent[] {
+    const records = this.analytics.records;
+    const all: DeviceEvent[] = [];
+    for (const m of records.sessions()) {
+      for (const line of records.events(m.agent, m.id, 0)) {
+        const r = recordOf(parseJson(line));
+        if (r === null) continue;
+        const kind = str(r["kind"]);
+        if (!kind.startsWith("device.")) continue;
+        if (str(r["device"]) !== id) continue;
+        const e = new DeviceEvent();
+        e.at = num(r["at"], 0);
+        e.session = m.id;
+        e.kind = kind;
+        e.code = num(r["code"], -1);
+        e.allowed = str(r["allowed"]);
+        if (kind === "device.run") e.text = str(r["command"]);
+        else if (kind === "device.sync") e.text = str(r["folder"]);
+        else e.text = str(r["from"]) + " \u2192 " + str(r["to"]);
+        all.push(e);
+      }
+    }
+    all.sort((a: DeviceEvent, b: DeviceEvent): number => b.at - a.at);
+    const out: DeviceEvent[] = [];
+    for (let i = 0; i < all.length && i < 5; i++) out.push(all[i]);
+    return out;
+  }
+
+  private pushPeerRepos(out: Line[], d: DeviceInfo, width: number): void {
+    if (d.kind !== "ssh") return;
+    let row: DeviceRow | null = null;
+    for (const r of this.devices) {
+      if (r.address === d.address) row = r;
+      if (d.id === "peer-" + r.id) row = r;
+    }
+    if (row === null) return;
     if (row.repos.length === 0) {
       out.push(this.headerLine(" repos    none synced"));
-      return out;
+      return;
     }
+    out.push(this.headerLine(" repos"));
     for (const repo of row.repos) {
       let text = repo.mode.length > 0 ? repo.mode : "repo";
       if (repo.ahead >= 0) text += " " + String(repo.ahead) + " ahead";
       if (repo.behind >= 0) text += " " + String(repo.behind) + " behind";
-      out.push(this.headerLine(" " + truncate(repo.name.length > 0 ? repo.name : "-", Math.max(4, width - 2)) + "  " + text));
+      out.push(this.headerLine("   " + truncate(repo.name.length > 0 ? repo.name : "-", Math.max(4, width - 8)) + "  " + text));
     }
-    return out;
   }
 
   private headerLine(text: string): Line {
@@ -1140,6 +1530,124 @@ export class OverviewHost extends ColumnTabHost {
     if (edit === null) return;
     const text = edit.buffer.trim();
     this.edit = null;
+    if (edit.mode === "device-name") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      const d = new DeviceInfo();
+      d.id = edit.deviceId;
+      d.name = text.length > 0 ? text : edit.deviceId;
+      d.kind = edit.deviceKind;
+      d.address = edit.deviceAddress;
+      d.via = edit.deviceVia;
+      svc.add(d);
+      this.notice = "added " + d.name;
+      void this.pullDeviceList();
+      return;
+    }
+    if (edit.mode === "device-kind") {
+      const kind = text.toLowerCase();
+      if (kind !== "ssh" && kind !== "android") {
+        this.notice = "kind is ssh or android";
+        this.bump();
+        return;
+      }
+      const next = new EditState();
+      next.mode = "device-address";
+      next.deviceKind = kind;
+      next.prompt = kind === "ssh" ? "Address (user@host): " : "Address (ip:port): ";
+      this.edit = next;
+      this.bump();
+      return;
+    }
+    if (edit.mode === "device-address") {
+      if (text.length === 0) {
+        this.notice = "no address";
+        this.bump();
+        return;
+      }
+      const next = new EditState();
+      next.mode = "device-hand-name";
+      next.deviceKind = edit.deviceKind;
+      next.deviceAddress = text;
+      next.prompt = "Name for " + text + ": ";
+      this.edit = next;
+      this.bump();
+      return;
+    }
+    if (edit.mode === "device-hand-name") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      const d = new DeviceInfo();
+      d.id = edit.deviceAddress;
+      d.name = text.length > 0 ? text : edit.deviceAddress;
+      d.kind = edit.deviceKind;
+      d.address = edit.deviceAddress;
+      svc.add(d);
+      this.notice = "added " + d.name;
+      void this.pullDeviceList();
+      return;
+    }
+    if (edit.mode === "pair-address") {
+      if (!text.includes(":")) {
+        this.notice = "pairing address is ip:port";
+        this.bump();
+        return;
+      }
+      const next = new EditState();
+      next.mode = "pair-code";
+      next.pairAddress = text;
+      next.prompt = "Six-digit code: ";
+      this.edit = next;
+      this.bump();
+      return;
+    }
+    if (edit.mode === "pair-code") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      void this.finishPair(svc, edit.pairAddress, text);
+      return;
+    }
+    if (edit.mode === "pair-connect") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      if (text.length === 0) return;
+      void this.finishConnect(svc, text);
+      return;
+    }
+    if (edit.mode === "device-rename") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      if (text.length > 0) svc.rename(edit.deviceId, text);
+      void this.pullDeviceList();
+      return;
+    }
+    if (edit.mode === "device-role") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      svc.setRole(edit.deviceId, text);
+      void this.pullDeviceList();
+      return;
+    }
+    if (edit.mode === "device-trust" || edit.mode === "device-untrust") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      if (text.toLowerCase() === "y") {
+        svc.setTrusted(edit.deviceId, edit.mode === "device-trust");
+        this.notice = edit.mode === "device-trust" ? "trusted" : "untrusted";
+      }
+      void this.pullDeviceList();
+      return;
+    }
+    if (edit.mode === "device-remove") {
+      const svc = this.devicesSvc;
+      if (svc === null) return;
+      if (text.toLowerCase() === "y") {
+        svc.remove(edit.deviceId);
+        this.notice = "removed";
+      }
+      void this.pullDeviceList();
+      return;
+    }
     if (edit.mode === "task-project") {
       const names = this.analytics.projectNameMap();
       let project = "";
@@ -1176,6 +1684,34 @@ export class OverviewHost extends ColumnTabHost {
       this.recordQuestion(edit.questionIndex, [], text);
       return;
     }
+  }
+
+  private async finishPair(svc: Devices, address: string, code: string): Promise<void> {
+    const r = await svc.pair(address, code);
+    this.notice = "pair exit " + String(r.code) + this.resultTail(r);
+    const next = new EditState();
+    next.mode = "pair-connect";
+    next.pairAddress = address;
+    next.prompt = "Connect ip:port on wireless debugging: ";
+    this.edit = next;
+    this.bump();
+  }
+
+  private async finishConnect(svc: Devices, address: string): Promise<void> {
+    const r = await svc.connect(address);
+    const d = new DeviceInfo();
+    d.id = address;
+    d.name = address;
+    d.kind = "android";
+    d.address = address;
+    svc.add(d);
+    this.notice = "connect exit " + String(r.code) + " \u00b7 added " + address + this.resultTail(r);
+    void this.pullDeviceList();
+  }
+
+  private resultTail(r: { out: string; err: string }): string {
+    const text = r.out.trim().length > 0 ? r.out.trim() : r.err.trim();
+    return text.length > 0 ? ": " + text.split("\n")[0] : "";
   }
 
   private async addTask(project: string, title: string): Promise<void> {

@@ -126,6 +126,15 @@ export class OverviewWidget extends AnalyticsView {
     bind.add("overview.state", ["char:s"], "cycle state", (_key: KeyEvent) => host.cycleState());
     bind.add("overview.message", ["char:m"], "message", (_key: KeyEvent) => host.messageSelected());
     bind.add("overview.reviewed", ["char:o"], "mark reviewed", (_key: KeyEvent) => host.markReviewed());
+    bind.add("overview.deviceAdd", ["char:a"], "add a found device", (_key: KeyEvent) => host.deviceAdd());
+    bind.add("overview.deviceType", ["char:+"], "type a device", (_key: KeyEvent) => host.deviceAddManual());
+    bind.add("overview.devicePair", ["char:p"], "pair a phone", (_key: KeyEvent) => host.devicePair());
+    bind.add("overview.deviceTest", ["char:t"], "test a device", (_key: KeyEvent) => host.deviceTest());
+    bind.add("overview.deviceScan", ["char:s"], "scan for phones", (_key: KeyEvent) => host.deviceScan());
+    bind.add("overview.deviceRename", ["char:n"], "rename a device", (_key: KeyEvent) => host.deviceRename());
+    bind.add("overview.deviceRole", ["char:r"], "set a device role", (_key: KeyEvent) => host.deviceRole());
+    bind.add("overview.deviceTrust", ["char:x"], "toggle trust", (_key: KeyEvent) => host.deviceTrust());
+    bind.add("overview.deviceRemove", ["char:d"], "remove a device", (_key: KeyEvent) => host.deviceRemove());
     this.refresh();
   }
 }
