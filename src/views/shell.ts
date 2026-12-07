@@ -256,9 +256,9 @@ export class Shell extends View {
     return at >= 0 ? this.widths()[at] : -1;
   }
 
-  /** Where column `id` starts: the widths of the columns left of it (-1 for none). */
+  /** Where column `id` starts: the widths of the columns left of it as drawn (-1 for none). */
   xOf(id: string): number {
-    const widths = this.widths();
+    const widths = this.shownWidths();
     let x = 0;
     for (let i = 0; i < this.screen.columns.length; i++) {
       if (this.screen.columns[i].id === id) return x;

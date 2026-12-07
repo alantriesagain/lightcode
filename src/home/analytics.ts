@@ -109,6 +109,11 @@ class Ev {
   from = "";
   scope = "";
   paths: string[] = [];
+  agentType = "";
+  description = "";
+  status = "";
+  model = "";
+  agent = "";
 }
 
 /** Parse event lines into `Ev`s, skipping a line that does not parse. */
@@ -145,6 +150,11 @@ const eventsOf = (lines: string[]): Ev[] => {
     e.from = str(r["from"]);
     e.scope = str(r["scope"]);
     e.paths = strs(r["paths"]);
+    e.agentType = str(r["agentType"]);
+    e.description = str(r["description"]);
+    e.status = str(r["status"]);
+    e.model = str(r["model"]);
+    e.agent = str(r["agent"]);
     out.push(e);
   }
   return out;
@@ -314,6 +324,34 @@ export class DoneRow {
   files: string[] = [];
   commits: string[] = [];
   notes: string[] = [];
+}
+
+/** One subagent of a session, as its subagent.start, subagent.end and subagent.run events tell it. */
+export class SubagentRow {
+  id = "";
+  description = "";
+  agentType = "";
+  /** The end's status or the run's outcome ("" while it runs). */
+  status = "";
+  summary = "";
+  running = false;
+  startedMs = 0;
+  endedMs = 0;
+}
+
+/** A session's detail: what the right column shows under a list when it is the selection. */
+export class SessionDetail {
+  key = "";
+  project = "";
+  projectName = "";
+  title = "";
+  state = "";
+  summary = "";
+  transcript = "";
+  files: string[] = [];
+  commits: string[] = [];
+  notes: string[] = [];
+  subagents: SubagentRow[] = [];
 }
 
 /** The column's status line: today's spend, the limits, and the counts of what runs. */
@@ -1054,6 +1092,79 @@ export class Analytics {
       return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
     });
     return rows;
+  }
+
+  /** A session's subagents, oldest first, from its start, end and run events. */
+  subagents(agent: string, id: string): SubagentRow[] {
+    const rows: SubagentRow[] = [];
+    const byId = new Map<string, SubagentRow>();
+    const rowOf = (callId: string): SubagentRow => {
+      let row = byId.get(callId);
+      if (row === undefined) {
+        row = new SubagentRow();
+        row.id = callId;
+        byId.set(callId, row);
+        rows.push(row);
+      }
+      return row;
+    };
+    for (const e of this.events(agent, id)) {
+      if (e.id.length === 0) continue;
+      if (e.kind === "subagent.start") {
+        const row = rowOf(e.id);
+        row.description = e.description;
+        row.agentType = e.agentType;
+        row.startedMs = e.at;
+        row.running = true;
+      } else if (e.kind === "subagent.end") {
+        const row = rowOf(e.id);
+        row.status = e.status;
+        row.summary = e.summary;
+        row.endedMs = e.at;
+        row.running = false;
+      } else if (e.kind === "subagent.run") {
+        const row = rowOf(e.id);
+        if (row.description.length === 0) row.description = e.description;
+        if (row.agentType.length === 0) row.agentType = e.agent;
+        row.status = e.outcome;
+        row.endedMs = e.at;
+        row.running = false;
+      }
+    }
+    for (const row of rows) if (row.description.length === 0) row.description = row.id;
+    return rows;
+  }
+
+  /** Session `key`'s subagents, oldest first. */
+  subagentsOf(key: string): SubagentRow[] {
+    for (const m of this.records.sessions()) if (m.agent + "-" + m.id === key) return this.subagents(m.agent, m.id);
+    return [];
+  }
+
+  /** Session `key`'s detail, or null when the records do not know it. */
+  sessionDetail(key: string, now: number = Date.now()): SessionDetail | null {
+    const live = new Map<string, LiveLightcode>();
+    for (const l of this.lightcodes) if (l.agent.length > 0 || l.session.length > 0) live.set(l.key(), l);
+    const names = this.projectNames();
+    for (const m of this.records.sessions()) {
+      if (m.agent + "-" + m.id !== key) continue;
+      const l = live.get(key);
+      const row = new SessionDetail();
+      row.key = key;
+      row.project = l !== undefined && l.project.length > 0 ? l.project : m.project;
+      row.projectName = names.get(row.project) ?? row.project;
+      row.title = l !== undefined && l.title.length > 0 ? l.title : m.title;
+      row.state = l !== undefined ? l.state : m.state;
+      const s = this.scan(this.eventsOfMeta(m), now, startOfDay(now));
+      row.summary = m.summary.length > 0 ? m.summary : s.summary;
+      row.transcript = m.transcript;
+      for (const path of s.filesToday) row.files.push(path);
+      for (const subject of s.commitsToday) row.commits.push(subject);
+      for (const note of s.notes) row.notes.push(note);
+      for (const sub of this.subagents(m.agent, m.id)) row.subagents.push(sub);
+      return row;
+    }
+    return null;
   }
 
   /** The one row above every tab: today's spend, the limits, and the counts of what runs. */

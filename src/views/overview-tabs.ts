@@ -12,10 +12,11 @@ import { LinePress, LineView } from "@lightstart/tui/line-view.ts";
 import { type CustomEvent, type KeyEvent, View, html, signal } from "@lightstart/light/native/tui";
 import { palette } from "@lightstart/tui/palette.ts";
 import { clipText } from "@lightstart/tui/text.ts";
-import { listOf, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
 import { HubClient } from "../hub/client.ts";
 import { TASK_STATES, TASK_TODO } from "../conversation/journal-types.ts";
+import { DaemonClient } from "../peers/client.ts";
 
 const MUTED = palette.dim;
 const VALUE = palette.paneText;
@@ -31,6 +32,8 @@ const FILTERS = ["all", "open", "done"];
 const KIND_LABELS = ["turn ok", "failed", "request", "commit", "note"];
 const KIND_COLORS = [TEAL, RED, VIOLET, BLUE, AMBER];
 const BOARD_STATES = ["doing", "blocked", "review", "todo"];
+/** A peer seen within this long is online (the peers daemon's rule). */
+const ONLINE_MS = 180000;
 
 const pad2 = (n: number): string => (n < 10 ? "0" + String(n) : String(n));
 
@@ -173,6 +176,25 @@ class EditState {
   questionIndex = 0;
 }
 
+/** One repository a paired machine offers, as the daemon last synced it. */
+class DeviceRepo {
+  name = "";
+  mode = "";
+  ahead = -1;
+  behind = -1;
+}
+
+/** A paired machine of the peers bridge, as its daemon names it. */
+class DeviceRow {
+  id = "";
+  name = "";
+  address = "";
+  port = 0;
+  lastSeenMs = 0;
+  online = false;
+  repos: DeviceRepo[] = [];
+}
+
 const decodeQuestions = (text: string): InboxQuestion[] => {
   const out: InboxQuestion[] = [];
   for (const v of listOf(parseJson(text))) {
@@ -263,6 +285,15 @@ export class OverviewHost extends ColumnTabHost {
   private readonly tasksView = new LineView();
   private readonly doneView = new LineView();
   private readonly liveView = new LineView();
+  private readonly devicesView = new LineView();
+  private readonly detailView = new LineView();
+  private readonly peers: DaemonClient | null;
+  private treeKey = "";
+  private devices: DeviceRow[] = [];
+  private deviceSelected = 0;
+  private devicesOff = false;
+  private devicesPulling = false;
+  private devicesPulled = false;
   private sessionSelected = 0;
   private doneSelected = 0;
   private doneStarts: number[] = [];
@@ -279,11 +310,12 @@ export class OverviewHost extends ColumnTabHost {
   private edit: EditState | null = null;
   private notice = "";
 
-  constructor(analytics: Analytics, stats: View, onShow: (key: string) => void, hub: HubClient | null = null) {
+  constructor(analytics: Analytics, stats: View, onShow: (key: string) => void, hub: HubClient | null = null, peersRoot: string = "") {
     super();
     this.analytics = analytics;
     this.hub = hub;
     this.onShow = onShow;
+    this.peers = peersRoot.length > 0 ? new DaemonClient(peersRoot) : null;
     this.statusView.fit = true;
     this.statusView.box.flex = 0;
     this.statusView.show(new BuildSource((w: number) => this.statusLines(w), () => this.revision.value), false);
@@ -292,18 +324,28 @@ export class OverviewHost extends ColumnTabHost {
     this.tasksView.show(new BuildSource((w: number) => this.taskLines(w), () => this.revision.value), false);
     this.doneView.show(new BuildSource((w: number) => this.doneLines(w), () => this.revision.value), false);
     this.liveView.show(new BuildSource((w: number) => this.liveLines(w), () => this.revision.value), false);
+    this.devicesView.show(new BuildSource((w: number) => this.deviceLines(w), () => this.revision.value), false);
+    this.detailView.fit = true;
+    this.detailView.box.flex = 0;
+    this.detailView.show(new BuildSource((w: number) => this.detailLines(w), () => this.revision.value), false);
     this.tabs.push(new OverviewTab("inbox", "Inbox", this.inboxView));
     this.tabs.push(new OverviewTab("sessions", "Sessions", this.sessionsView));
     this.tabs.push(new OverviewTab("tasks", "Tasks", this.tasksView));
     this.tabs.push(new OverviewTab("done", "Done", this.doneView));
     this.tabs.push(new OverviewTab("stats", "Stats", stats));
     this.tabs.push(new OverviewTab("live", "Live", this.liveView));
+    this.tabs.push(new OverviewTab("devices", "Devices", this.devicesView));
     this.view = new OverviewHostView(this);
   }
 
   /** The status line drawn above every tab's content. */
   status(): View {
     return this.statusView;
+  }
+
+  /** The detail under the shown tab's list (the tree's selection first, else the tab's own). */
+  detail(): View {
+    return this.detailView;
   }
 
   labels(): string[] {
@@ -325,6 +367,13 @@ export class OverviewHost extends ColumnTabHost {
   show(index: number): void {
     if (index < 0 || index >= this.tabs.length) return;
     this.shown.value = index;
+    this.treeKey = "";
+    this.bump();
+  }
+
+  /** The tree in the Agents column selected `key`: the detail under every list shows that session until a tab's own selection moves. */
+  selectTreeSession(key: string): void {
+    this.treeKey = key === "orchestrator" ? "" : key;
     this.bump();
   }
 
@@ -337,6 +386,8 @@ export class OverviewHost extends ColumnTabHost {
     this.tasksView.refresh();
     this.doneView.refresh();
     this.liveView.refresh();
+    this.devicesView.refresh();
+    this.detailView.refresh();
   }
 
   nextTab(): void {
@@ -361,6 +412,7 @@ export class OverviewHost extends ColumnTabHost {
   /** Move the selection of the list shown by `by`; false for a tab with no selection. */
   step(by: number): boolean {
     if (this.edit !== null) return false;
+    this.treeKey = "";
     const id = this.active().id;
     if (id === "sessions") {
       const n = this.analytics.board(Date.now()).length;
@@ -393,6 +445,12 @@ export class OverviewHost extends ColumnTabHost {
         this.inboxCursor = clamp(this.inboxCursor + by, rows);
       }
       this.bump();
+      return true;
+    }
+    if (id === "devices") {
+      this.deviceSelected = clamp(this.deviceSelected + by, this.devices.length);
+      this.bump();
+      this.devicesView.reveal(this.deviceSelected, false);
       return true;
     }
     if (id === "tasks") {
@@ -611,6 +669,7 @@ export class OverviewHost extends ColumnTabHost {
 
   /** A press on line `index` of the tab shown selects the row it is. */
   pressRow(index: number, _column: number): void {
+    this.treeKey = "";
     const id = this.active().id;
     if (id === "sessions") {
       const n = this.analytics.board(Date.now()).length;
@@ -647,7 +706,226 @@ export class OverviewHost extends ColumnTabHost {
       if (n === 0) return;
       this.taskSelected = clamp(index, n);
       this.bump();
+      return;
     }
+    if (id === "devices") {
+      if (this.devices.length === 0) return;
+      this.deviceSelected = clamp(index, this.devices.length);
+      this.bump();
+    }
+  }
+
+  /** Read the peers daemon's state into the Devices tab, at most once at a time. */
+  refreshDevices(): void {
+    void this.pullDevices();
+  }
+
+  private async pullDevices(): Promise<void> {
+    const peers = this.peers;
+    if (peers === null) {
+      this.devicesOff = true;
+      return;
+    }
+    if (this.devicesPulling) return;
+    this.devicesPulling = true;
+    try {
+      const ok = await peers.probe();
+      if (!ok) {
+        this.devicesOff = true;
+        this.devices.length = 0;
+        this.deviceSelected = 0;
+      } else {
+        const answer = await peers.request("GET", "/api/state", null);
+        const state = recordOf(parseJson(answer.text));
+        const now = Date.now();
+        const rows: DeviceRow[] = [];
+        const byId = new Map<string, DeviceRow>();
+        if (state !== null) {
+          for (const v of listOf(state["peers"])) {
+            const r = recordOf(v);
+            if (r === null) continue;
+            const row = new DeviceRow();
+            row.id = str(r["id"]);
+            row.name = str(r["name"]);
+            row.address = str(r["address"]);
+            row.port = num(r["port"], 0);
+            row.lastSeenMs = num(r["lastSeenMs"], 0);
+            row.online = now - row.lastSeenMs < ONLINE_MS;
+            rows.push(row);
+            byId.set(row.id, row);
+          }
+          for (const v of listOf(state["syncs"])) {
+            const r = recordOf(v);
+            if (r === null) continue;
+            const row = byId.get(str(r["peerId"]));
+            const sync = recordOf(r["sync"]);
+            if (row === undefined || sync === null) continue;
+            for (const rv of listOf(sync["repos"])) {
+              const rr = recordOf(rv);
+              if (rr === null) continue;
+              const repo = new DeviceRepo();
+              repo.name = str(rr["name"]);
+              repo.mode = str(rr["mode"]);
+              repo.ahead = num(rr["ahead"], -1);
+              repo.behind = num(rr["behind"], -1);
+              row.repos.push(repo);
+            }
+          }
+        }
+        rows.sort((a: DeviceRow, b: DeviceRow): number => {
+          if (a.online !== b.online) return a.online ? -1 : 1;
+          if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+          return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        });
+        this.devices = rows;
+        this.devicesOff = false;
+        this.deviceSelected = clamp(this.deviceSelected, rows.length);
+      }
+      this.devicesPulled = true;
+    } catch {
+      this.devicesOff = true;
+      this.devices.length = 0;
+    } finally {
+      this.devicesPulling = false;
+      this.bump();
+    }
+  }
+
+  private deviceLines(_width: number): Line[] {
+    const out: Line[] = [];
+    out.push(this.headerLine(" Devices \u00b7 paired machines and their repositories"));
+    if (this.devicesOff || this.peers === null) {
+      out.push(this.headerLine(" The peers bridge is off"));
+      out.push(this.headerLine(" Start it with /peers"));
+      return out;
+    }
+    if (!this.devicesPulled) {
+      out.push(this.headerLine(" reading the peers daemon..."));
+      return out;
+    }
+    if (this.devices.length === 0) {
+      out.push(this.headerLine(" no paired machines"));
+      return out;
+    }
+    this.deviceSelected = clamp(this.deviceSelected, this.devices.length);
+    for (let i = 0; i < this.devices.length; i++) {
+      const r = this.devices[i];
+      const selected = i === this.deviceSelected;
+      const line = new Line();
+      if (selected) line.bg = SELECTED;
+      line.add(selected ? "\u25b8" : " ", MUTED);
+      line.add((r.online ? "\u25cf" : "o") + " ", r.online ? TEAL : MUTED);
+      line.add(padEnd(r.name.length > 0 ? r.name : r.id, 16) + " ", selected ? VALUE : MUTED);
+      line.add(padEnd(r.address.length > 0 ? r.address + (r.port > 0 ? ":" + String(r.port) : "") : "-", 18) + " ", MUTED);
+      line.add(r.online ? "online" : agoText(Date.now() - r.lastSeenMs), r.online ? TEAL : MUTED);
+      out.push(line);
+    }
+    return out;
+  }
+
+  /** The detail under the list: the tree's session when it selected one, else the shown tab's own selection. */
+  private detailLines(width: number): Line[] {
+    if (this.treeKey.length > 0) return this.sessionDetailLines(width, this.treeKey);
+    const id = this.active().id;
+    if (id === "sessions") {
+      const rows = this.analytics.board(Date.now());
+      const row = rows[clamp(this.sessionSelected, rows.length)];
+      return row !== undefined ? this.sessionDetailLines(width, row.key) : [];
+    }
+    if (id === "tasks") return this.taskDetailLines(width);
+    if (id === "done") return this.doneDetailLines(width);
+    if (id === "inbox") return this.inboxDetailLines(width);
+    if (id === "devices") return this.deviceDetailLines(width);
+    return [];
+  }
+
+  private sessionDetailLines(width: number, key: string): Line[] {
+    const out: Line[] = [];
+    const d = this.analytics.sessionDetail(key, Date.now());
+    if (d === null) {
+      out.push(this.headerLine(" details"));
+      out.push(this.headerLine(" no details for " + key));
+      return out;
+    }
+    out.push(this.headerLine(" details"));
+    const title = new Line();
+    title.add(" " + truncate(d.title.length > 0 ? d.title : d.key, Math.max(4, width - 2)), VALUE);
+    title.runs[0].bold = true;
+    out.push(title);
+    out.push(this.headerLine(" project  " + truncate(d.projectName.length > 0 ? d.projectName : d.project, Math.max(4, width - 11))));
+    out.push(this.headerLine(" summary  " + truncate(d.summary.length > 0 ? d.summary : "-", Math.max(4, width - 11))));
+    out.push(this.headerLine(" files    " + truncate(d.files.length > 0 ? d.files.join(" \u00b7 ") : "-", Math.max(4, width - 11))));
+    out.push(this.headerLine(" commits  " + truncate(commitsText(d.commits), Math.max(4, width - 11))));
+    out.push(this.headerLine(" notes    " + truncate(d.notes.length > 0 ? d.notes.join(" \u00b7 ") : "-", Math.max(4, width - 11))));
+    out.push(this.headerLine(" transcript " + truncate(d.transcript.length > 0 ? d.transcript : "-", Math.max(4, width - 12))));
+    for (const sub of d.subagents) {
+      const line = new Line();
+      line.add(" subagent ", MUTED);
+      line.add((sub.running ? "\u25cf" : "\u2713") + " ", sub.running ? TEAL : GREEN);
+      line.add(truncate(sub.description.length > 0 ? sub.description : sub.id, Math.max(4, width - 22)) + " ", MUTED);
+      line.add(sub.status.length > 0 ? sub.status : sub.running ? "running" : "", sub.running ? TEAL : MUTED);
+      out.push(line);
+    }
+    return out;
+  }
+
+  private taskDetailLines(width: number): Line[] {
+    const out: Line[] = [];
+    const row = this.selectedTask();
+    if (row === null) return out;
+    out.push(this.headerLine(" details"));
+    out.push(this.headerLine(" " + truncate(row.title.length > 0 ? row.title : row.id, Math.max(4, width - 2))));
+    out.push(this.headerLine(" state    " + row.state + " \u00b7 " + row.projectName));
+    out.push(this.headerLine(" sessions " + (row.sessions.length > 0 ? row.sessions.join(" \u00b7 ") : "-")));
+    if (row.note.length > 0) out.push(this.headerLine(" note     " + truncate(row.note, Math.max(4, width - 11))));
+    return out;
+  }
+
+  private doneDetailLines(width: number): Line[] {
+    const out: Line[] = [];
+    const rows = this.analytics.done(Date.now());
+    const row = rows[clamp(this.doneSelected, rows.length)];
+    if (row === undefined) return out;
+    out.push(this.headerLine(" details"));
+    out.push(this.headerLine(" " + truncate(row.title.length > 0 ? row.title : row.key, Math.max(4, width - 2))));
+    out.push(this.headerLine(" summary  " + truncate(row.summary.length > 0 ? row.summary : "-", Math.max(4, width - 11))));
+    out.push(this.headerLine(" files    " + truncate(row.files.length > 0 ? row.files.join(" \u00b7 ") : "-", Math.max(4, width - 11))));
+    out.push(this.headerLine(" commits  " + truncate(commitsText(row.commits), Math.max(4, width - 11))));
+    out.push(this.headerLine(" notes    " + truncate(row.notes.length > 0 ? row.notes.join(" \u00b7 ") : "-", Math.max(4, width - 11))));
+    return out;
+  }
+
+  private inboxDetailLines(width: number): Line[] {
+    const out: Line[] = [];
+    const req = this.activeRequest();
+    if (req === null) return out;
+    out.push(this.headerLine(" details"));
+    out.push(this.headerLine(" " + truncate(req.summary.length > 0 ? req.summary : req.name, Math.max(4, width - 2))));
+    out.push(this.headerLine(" session  " + req.session + " \u00b7 " + (req.category.length > 0 ? req.category : req.name)));
+    return out;
+  }
+
+  private deviceDetailLines(width: number): Line[] {
+    const out: Line[] = [];
+    if (this.devicesOff || this.peers === null || this.devices.length === 0) return out;
+    const row = this.devices[clamp(this.deviceSelected, this.devices.length)];
+    if (row === undefined) return out;
+    out.push(this.headerLine(" details"));
+    out.push(this.headerLine(" " + (row.name.length > 0 ? row.name : row.id)));
+    out.push(this.headerLine(" state    " + (row.online ? "online" : "offline")));
+    out.push(this.headerLine(" address  " + (row.address.length > 0 ? row.address + (row.port > 0 ? ":" + String(row.port) : "") : "-")));
+    out.push(this.headerLine(" seen     " + (row.lastSeenMs > 0 ? agoText(Date.now() - row.lastSeenMs) : "-")));
+    if (row.repos.length === 0) {
+      out.push(this.headerLine(" repos    none synced"));
+      return out;
+    }
+    for (const repo of row.repos) {
+      let text = repo.mode.length > 0 ? repo.mode : "repo";
+      if (repo.ahead >= 0) text += " " + String(repo.ahead) + " ahead";
+      if (repo.behind >= 0) text += " " + String(repo.behind) + " behind";
+      out.push(this.headerLine(" " + truncate(repo.name.length > 0 ? repo.name : "-", Math.max(4, width - 2)) + "  " + text));
+    }
+    return out;
   }
 
   private headerLine(text: string): Line {
@@ -658,34 +936,49 @@ export class OverviewHost extends ColumnTabHost {
 
   private statusLines(width: number): Line[] {
     const s = this.analytics.status(Date.now());
+    const out: Line[] = [];
     const line = new Line();
     const pair = (label: string, value: string, color: string = VALUE): void => {
       line.add(label, MUTED);
       line.add(value, color);
     };
-    const dot = (): void => {
-      line.add(" \u00b7 ", MUTED);
+    const dot = (target: Line): void => {
+      target.add(" \u00b7 ", MUTED);
     };
     pair("", "$" + s.costToday.toFixed(2));
-    dot();
+    dot(line);
     pair("", compact(s.tokensToday) + " tok");
-    dot();
+    dot(line);
     pair("", String(s.turnsToday) + " turns");
-    dot();
+    dot(line);
     pair("5h ", (s.fiveHourPercent < 0 ? "-" : String(Math.round(s.fiveHourPercent)) + "%") + " @" + clockText(s.fiveHourResetsAt));
-    dot();
+    dot(line);
     pair("wk ", s.weekPercent < 0 ? "-" : String(Math.round(s.weekPercent)) + "%");
-    dot();
-    pair("run ", String(s.running));
-    dot();
-    pair("wait ", String(s.waiting));
-    dot();
-    pair("stuck ", String(s.stuck));
     if (this.notice.length > 0) {
-      dot();
+      dot(line);
       line.add(truncate(this.notice, Math.max(4, width - 60)), AMBER);
     }
-    const out: Line[] = [];
+    // A narrow column keeps the counts on a line of their own.
+    if (width < 96) {
+      out.push(line);
+      const counts = new Line();
+      counts.add("run ", MUTED);
+      counts.add(String(s.running), VALUE);
+      dot(counts);
+      counts.add("wait ", MUTED);
+      counts.add(String(s.waiting), VALUE);
+      dot(counts);
+      counts.add("stuck ", MUTED);
+      counts.add(String(s.stuck), VALUE);
+      out.push(counts);
+      return out;
+    }
+    dot(line);
+    pair("run ", String(s.running));
+    dot(line);
+    pair("wait ", String(s.waiting));
+    dot(line);
+    pair("stuck ", String(s.stuck));
     out.push(line);
     return out;
   }
@@ -1101,19 +1394,6 @@ export class OverviewHost extends ColumnTabHost {
       for (const flag of flagsOf(r)) line.add(flag.text + " ", flag.color);
       out.push(line);
     }
-    const sel = rows[this.sessionSelected];
-    out.push(new Line());
-    out.push(this.headerLine(" details"));
-    const title = new Line();
-    title.add(" " + truncate(sel.title.length > 0 ? sel.title : sel.key, Math.max(4, width - 2)), VALUE);
-    title.runs[0].bold = true;
-    out.push(title);
-    out.push(this.headerLine(" summary  " + truncate(sel.summary.length > 0 ? sel.summary : "-", Math.max(4, width - 11))));
-    const notes = sel.notes.length > 0 ? sel.notes.join(" \u00b7 ") : "-";
-    out.push(this.headerLine(" notes    " + truncate(notes, Math.max(4, width - 11))));
-    out.push(this.headerLine(" files    " + truncate(sel.filesToday.length > 0 ? sel.filesToday.join(" \u00b7 ") : "-", Math.max(4, width - 11))));
-    out.push(this.headerLine(" commits  " + truncate(commitsText(sel.commitsToday), Math.max(4, width - 11))));
-    out.push(this.headerLine(" transcript " + truncate(sel.transcript.length > 0 ? sel.transcript : "-", Math.max(4, width - 12))));
     return out;
   }
 
@@ -1250,6 +1530,6 @@ class OverviewHostView extends View {
     return html`<div flex=1 direction="column" @press=${(e: CustomEvent) => {
       const press = e.detail;
       if (press instanceof LinePress) host.pressRow(press.index, press.column);
-    }}>${host.status()}${host.active().view}</div>`;
+    }}>${host.status()}${host.active().view}${host.detail()}</div>`;
   }
 }

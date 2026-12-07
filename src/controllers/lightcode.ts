@@ -19,7 +19,8 @@ import { Selftest } from "../selftest.ts";
 import { Store } from "../services/store.ts";
 import { LimitsStore } from "../services/limits.ts";
 import { OverviewWidget } from "../views/overview-widget.ts";
-import { ActiveWidget } from "../views/active-widget.ts";
+import { AgentsWidget } from "../views/agents-widget.ts";
+import { Column } from "../screen/contributions.ts";
 import type { Config } from "../services/store.ts";
 import { ControlServer, HubRegistrar } from "../hub/control.ts";
 import { Controller } from "@lightstart/light/controller/class.ts";
@@ -122,10 +123,21 @@ export class LightcodeController extends Controller {
     const store = settings.current.store;
     const limitsRoot = store !== null ? store.root : run.current.hubRoot;
     const limits = store !== null ? store.limitsStore.limits() : new LimitsStore(limitsRoot).limits();
-    const overview = new OverviewWidget(run.current.recordsRoot, limits, run.current.hubRoot);
-    overview.mount("overview", "Overview", 2, (_cols: number): number => 0);
-    const active = new ActiveWidget(run.current.recordsRoot, limits, run.current.hubRoot);
-    active.mount("active", "Active", 3, (_cols: number): number => 36);
+    // The chat takes what the two other columns leave: the Agents tree left, the board right.
+    const chat = w.host.screen.column("chat");
+    if (chat !== null) {
+      w.host.screen.addColumn(chat.owner, new Column("chat", chat.title, chat.order, chat.view, (_cols: number): number => 0, chat.left, chat.right, chat.input, chat.lines));
+    }
+    const overview = new OverviewWidget(run.current.recordsRoot, limits, run.current.hubRoot, limitsRoot);
+    overview.mount("overview", "Board", 2, (_cols: number): number => 70);
+    const agents = new AgentsWidget(run.current.recordsRoot, limits, run.current.hubRoot);
+    agents.mount("agents", "Agents", -1, (_cols: number): number => 30, (key: string, callId: string) => {
+      w.host.selectedSession.value = key === "orchestrator" ? "" : key;
+      w.host.selectedCall.value = callId;
+      const fn = w.host.onSelectSession;
+      if (fn !== null) fn(key, callId);
+      overview.selectTreeSession(key);
+    });
   }
 
   /** This lightcode's control endpoint, and its registration with the hub `run.current` names (none for a test that does not ask). */

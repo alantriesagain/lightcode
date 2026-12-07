@@ -201,13 +201,13 @@ const main = async (): Promise<void> => {
   const column = w.host.screen.column("overview");
   ok("the assistant has an Overview column", column !== null);
   const host = column !== null ? column.tabHost : null;
-  ok("its column has six tabs", host instanceof OverviewHost);
+  ok("its column has seven tabs", host instanceof OverviewHost);
   if (!(host instanceof OverviewHost)) {
     closeLightcode(w);
     done();
     return;
   }
-  eq("the tabs, left to right", host.labels().join("|"), "Inbox|Sessions|Tasks|Done|Stats|Live");
+  eq("the tabs, left to right", host.labels().join("|"), "Inbox|Sessions|Tasks|Done|Stats|Live|Devices");
 
   const paint = (width: number, height: number): string => {
     const headless = new Headless(w.shell, width, height);
@@ -239,7 +239,10 @@ const main = async (): Promise<void> => {
     const oldBg = parseColor("#0b0d10");
     let wrong = 0;
     let old = 0;
-    for (let y = 0; y < screen.h; y++) {
+    // The menu bar and the column's own tab edge have their own backgrounds.
+    for (let y = 2; y < screen.h; y++) {
+      // A row with no text is outside what the column draws.
+      if (screen.rowText(y, start, end).trim().length === 0) continue;
       for (let x = start; x < end; x++) {
         const bg = screen.bg[y * screen.w + x];
         if (screen.rowText(y, x, x + 1) === " " && bg !== columnBg) wrong += 1;
@@ -309,7 +312,7 @@ const main = async (): Promise<void> => {
   const stats = paint(200, 50);
   for (const label of ["Cost today", "Rate limit", "Waiting on you", "Failed turns", "Tokens today"]) ok("Stats: the tile " + label, stats.includes(label));
   ok("Stats: the activity chart", stats.includes("Activity"));
-  ok("Stats: the projects' numbers", stats.includes("proj-a") && stats.includes("proj-b") && stats.includes("turns") && stats.includes("commits"));
+  ok("Stats: the projects' numbers", stats.includes("proj-a") && stats.includes("proj-b") && stats.includes("$"));
   ok("Stats: the tiles keep the column's one background", stats.includes("Cost today"));
 
   eq("Tab goes to Live", String((tab(), host.activeIndex())), "5");
@@ -318,6 +321,7 @@ const main = async (): Promise<void> => {
   ok("Live: newest first", feed.indexOf("latest note here") < feed.indexOf("fix login"));
   ok("Live: the mark's text", feed.includes("latest note here") && feed.includes("fix login") && feed.includes("s1 prompt"));
 
+  eq("Tab goes to Devices", String((tab(), host.activeIndex())), "6");
   eq("Tab wraps back to Inbox", String((tab(), host.activeIndex())), "0");
 
   closeLightcode(w);

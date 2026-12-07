@@ -24,12 +24,14 @@ export class OverviewWidget extends AnalyticsView {
   /** Set once the constructor's fields exist, so the base constructor's first refresh stays plain. */
   private ready = false;
   private readonly hub: HubClient | null;
+  private readonly peersRoot: string;
   private pulling = false;
   private host: OverviewHost | null = null;
 
-  constructor(recordsRoot: string, limits: Limits, hubRoot: string, now: () => number = (): number => Date.now()) {
+  constructor(recordsRoot: string, limits: Limits, hubRoot: string, peersRoot: string = "", now: () => number = (): number => Date.now()) {
     super(new Analytics(new Records(recordsRoot), limits, []), now);
     this.hub = hubRoot.length > 0 ? new HubClient(hubRoot) : null;
+    this.peersRoot = peersRoot;
     this.ready = true;
     this.mediumHeat = true;
     this.columnLayout = true;
@@ -48,7 +50,10 @@ export class OverviewWidget extends AnalyticsView {
     if (this.hub !== null) void this.pull();
     super.refresh();
     const host = this.host;
-    if (host !== null) host.bump();
+    if (host !== null) {
+      host.bump();
+      host.refreshDevices();
+    }
   }
 
   /** Read the hub's live list into the analytics' `lightcodes`, once at a time. */
@@ -72,6 +77,12 @@ export class OverviewWidget extends AnalyticsView {
     }
   }
 
+  /** The Agents tree selected `key`: the detail under the board's lists shows that session. */
+  selectTreeSession(key: string): void {
+    const host = this.host;
+    if (host !== null) host.selectTreeSession(key);
+  }
+
   /** Ask home to show session `key`, where this lightcode runs inside home. */
   showSession(key: string): void {
     if ((process.env["LIGHTCODE_IN_HOME"] ?? "") !== "1") return;
@@ -83,11 +94,12 @@ export class OverviewWidget extends AnalyticsView {
   mount(owner: string, title: string, order: number, colsAt: (cols: number) => number): void {
     const screen = screenController.current;
     const widget = this;
-    const host = new OverviewHost(this.analytics, this, (key: string) => this.showSession(key), this.hub);
+    const host = new OverviewHost(this.analytics, this, (key: string) => this.showSession(key), this.hub, this.peersRoot);
     this.host = host;
     const column = new Column("overview", title, order, host.view, (cols: number): number => {
-      widget.cols.value = cols;
-      return colsAt(cols);
+      const width = colsAt(cols);
+      widget.cols.value = width > 0 ? width : cols;
+      return width;
     }, 0, 0, null, null);
     column.tabHost = host;
     screen.addColumn(owner, column);

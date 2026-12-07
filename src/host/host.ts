@@ -14,6 +14,7 @@ import { KeymapController } from "./keymaps.ts";
 import { ApprovalController } from "./approval.ts";
 import { afterChange } from "./after-change.ts";
 import { type Emitter } from "@lightstart/light/signals";
+import { signal } from "@lightstart/light/native/tui";
 import { Roles } from "./roles.ts";
 import { buildHooks, hookOf, replayHook, type NamedHook } from "./hooks.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
@@ -54,6 +55,11 @@ export class Host extends ConversationHolder {
   /** Start the app again over another folder (the lightcode controller); set once the app is composed. */
   onOpen: ((folder: string) => Promise<void>) | null = null;
   onDump: (() => void) | null = null;
+  /** The orchestrator tree's selection: a session's key, the call of one of its subagents, or "" for the top. */
+  readonly selectedSession = signal("");
+  readonly selectedCall = signal("");
+  /** Called with the Agents tree's selection ("orchestrator" with "" for its top row). */
+  onSelectSession: ((key: string, callId: string) => void) | null = null;
   /** The last lines of the log, for a plugin's state.log. */
   readonly notes: string[] = [];
   /**
