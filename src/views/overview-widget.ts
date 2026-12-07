@@ -61,6 +61,9 @@ export class OverviewWidget extends AnalyticsView {
       const live = this.analytics.lightcodes;
       live.length = 0;
       for (const l of state.lightcodes) live.push(l);
+      const requests = await hub.requests();
+      const host = this.host;
+      if (host !== null) host.setRequests(requests);
     } catch {
       const live = this.analytics.lightcodes;
       live.length = 0;
@@ -80,7 +83,7 @@ export class OverviewWidget extends AnalyticsView {
   mount(owner: string, title: string, order: number, colsAt: (cols: number) => number): void {
     const screen = screenController.current;
     const widget = this;
-    const host = new OverviewHost(this.analytics, this, (key: string) => this.showSession(key));
+    const host = new OverviewHost(this.analytics, this, (key: string) => this.showSession(key), this.hub);
     this.host = host;
     const column = new Column("overview", title, order, host.view, (cols: number): number => {
       widget.cols.value = cols;
@@ -101,7 +104,15 @@ export class OverviewWidget extends AnalyticsView {
     bind.add("overview.up", ["up"], "move", (_key: KeyEvent) => host.step(-1));
     bind.add("overview.down", ["down"], "move", (_key: KeyEvent) => host.step(1));
     bind.add("overview.enter", ["enter"], "show the session", (_key: KeyEvent) => host.enter());
-    bind.add("overview.filter", ["char:f"], "filter tasks", (_key: KeyEvent) => host.filter());
+    bind.add("overview.escape", ["escape"], "cancel", (_key: KeyEvent) => host.escape());
+    bind.add("overview.left", ["left"], "another question", (_key: KeyEvent) => host.horizontal(-1));
+    bind.add("overview.right", ["right"], "another question", (_key: KeyEvent) => host.horizontal(1));
+    bind.add("overview.backspace", ["backspace", "shift+backspace"], "", (_key: KeyEvent) => host.backspace());
+    bind.add("overview.input", ["*"], "", (key: KeyEvent) => host.inputKey(key));
+    bind.add("overview.newTask", ["char:n"], "new task", (_key: KeyEvent) => host.newTask());
+    bind.add("overview.dispatch", ["char:d"], "dispatch", (_key: KeyEvent) => host.dispatchSelected());
+    bind.add("overview.state", ["char:s"], "cycle state", (_key: KeyEvent) => host.cycleState());
+    bind.add("overview.message", ["char:m"], "message", (_key: KeyEvent) => host.messageSelected());
     bind.add("overview.reviewed", ["char:o"], "mark reviewed", (_key: KeyEvent) => host.markReviewed());
     this.refresh();
   }

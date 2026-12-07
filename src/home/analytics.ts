@@ -401,6 +401,7 @@ export class TaskRow {
   title = "";
   state = "";
   sessions: string[] = [];
+  note = "";
   updatedMs = 0;
 }
 
@@ -1104,6 +1105,20 @@ export class Analytics {
     return out;
   }
 
+  /** Each project's first folder, by project id: where a task's new session starts. */
+  projectFolders(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const p of this.records.projects()) if (p.folders.length > 0) out.set(p.id, p.folders[0]);
+    return out;
+  }
+
+  /** Every project the records know, by id then name. */
+  projectNameMap(): Map<string, string> {
+    const names = new Map<string, string>();
+    for (const p of this.records.projects()) names.set(p.id, p.name);
+    return names;
+  }
+
   /** A project's tasks, grouped later by the view: `filter` is "all", "open" (todo, doing, blocked) or "done". */
   tasks(filter: string): TaskRow[] {
     const none: TaskRow[] = [];
@@ -1121,6 +1136,7 @@ export class Analytics {
       row.title = t.title;
       row.state = t.state;
       for (const s of t.sessions) row.sessions.push(s);
+      row.note = t.note;
       row.updatedMs = t.updatedMs;
       out.push(row);
     }

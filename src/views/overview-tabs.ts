@@ -1,15 +1,21 @@
-// The orchestrator column's tabs: the status line, an Inbox another plugin fills, the Sessions board
-// of what runs now, the Tasks, the Done work that awaits review, today's Stats and the Live feed.
-// The column's top edge names them (ColumnTabHost), Tab moves between them, the arrows move in a
-// list, Enter asks home to show a session and `o` marks a Done row reviewed. Every line source
-// rebuilds from the Analytics once the view refreshes it, once a second.
-import { Analytics, type BoardRow } from "../home/analytics.ts";
+// The orchestrator column's tabs: the status line, the Inbox of every session's open request, the
+// Sessions board of what runs now, the Tasks board grouped by state, the Done work that awaits
+// review, today's Stats and the Live feed. The column's top edge names them (ColumnTabHost), Tab
+// moves between them, the arrows move in a list, Enter asks home to show a session and `o` marks a
+// Done row reviewed. The Inbox answers a request as the session's own panel would, through the hub;
+// only this compiled view calls HubClient.answer. The Tasks board adds, dispatches, cycles and
+// messages a task. Every line source rebuilds from the Analytics once the view refreshes it.
+import { Analytics, type BoardRow, type TaskRow } from "../home/analytics.ts";
 import { ColumnTabHost } from "../screen/contributions.ts";
 import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
 import { LinePress, LineView } from "@lightstart/tui/line-view.ts";
-import { type CustomEvent, View, html, signal } from "@lightstart/light/native/tui";
+import { type CustomEvent, type KeyEvent, View, html, signal } from "@lightstart/light/native/tui";
 import { palette } from "@lightstart/tui/palette.ts";
 import { clipText } from "@lightstart/tui/text.ts";
+import { listOf, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
+import { HubClient } from "../hub/client.ts";
+import { TASK_STATES, TASK_TODO } from "../conversation/journal-types.ts";
 
 const MUTED = palette.dim;
 const VALUE = palette.paneText;
@@ -24,6 +30,7 @@ const TEAL = "#2dd4bf";
 const FILTERS = ["all", "open", "done"];
 const KIND_LABELS = ["turn ok", "failed", "request", "commit", "note"];
 const KIND_COLORS = [TEAL, RED, VIOLET, BLUE, AMBER];
+const BOARD_STATES = ["doing", "blocked", "review", "todo"];
 
 const pad2 = (n: number): string => (n < 10 ? "0" + String(n) : String(n));
 
@@ -71,9 +78,9 @@ const stateColor = (state: string): string =>
   state === "waiting" ? VIOLET : state === "working" ? TEAL : state === "failed" || state === "limited" ? RED : MUTED;
 
 const taskMark = (state: string): string =>
-  state === "done" ? "\u2713" : state === "doing" ? "\u25cf" : state === "blocked" ? "!" : state === "dropped" ? "x" : "\u00b7";
+  state === "done" ? "\u2713" : state === "doing" ? "\u25cf" : state === "blocked" ? "!" : state === "review" ? "\u25cb" : state === "dropped" ? "x" : "\u00b7";
 const taskColor = (state: string): string =>
-  state === "done" ? GREEN : state === "doing" ? TEAL : state === "blocked" ? RED : MUTED;
+  state === "done" ? GREEN : state === "doing" ? TEAL : state === "blocked" ? RED : state === "review" ? BLUE : MUTED;
 
 const kindIndex = (kind: string): number => {
   if (kind === "turn-ok") return 0;
@@ -133,6 +140,69 @@ const flagsOf = (row: BoardRow): Flag[] => {
 
 const commitsText = (subjects: string[]): string => (subjects.length === 0 ? "-" : subjects.join(", "));
 
+/** An option of an inbox question. */
+class InboxOption {
+  label = "";
+}
+
+/** A question of an inbox request, read from its `questions` JSON text. */
+class InboxQuestion {
+  question = "";
+  header = "";
+  multi = false;
+  options: InboxOption[] = [];
+}
+
+/** What the user has done on one inbox question: the labels picked, the text typed, whether it is answered. */
+class InboxDraft {
+  labels: string[] = [];
+  text = "";
+  done = false;
+  marks = new Set<number>();
+}
+
+/** A one-line text entry at the bottom of a tab, and what submitting it does. */
+class EditState {
+  mode = "";
+  buffer = "";
+  prompt = "";
+  project = "";
+  taskId = "";
+  taskTitle = "";
+  sessionKey = "";
+  questionIndex = 0;
+}
+
+const decodeQuestions = (text: string): InboxQuestion[] => {
+  const out: InboxQuestion[] = [];
+  for (const v of listOf(parseJson(text))) {
+    const r = recordOf(v);
+    if (r === null) continue;
+    const q = new InboxQuestion();
+    q.question = str(r["question"]);
+    q.header = str(r["header"]);
+    q.multi = r["multi"] === true;
+    for (const o of listOf(r["options"])) {
+      const or = recordOf(o);
+      const opt = new InboxOption();
+      if (or !== null) opt.label = str(or["label"]);
+      q.options.push(opt);
+    }
+    out.push(q);
+  }
+  return out;
+};
+
+/** The lines of a text detail, at most `max`, each split at a newline. */
+const detailLines = (text: string, max: number): string[] => {
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    out.push(line);
+    if (out.length >= max) break;
+  }
+  return out;
+};
+
 /** A line source built from a builder, rebuilt when the width or the host's revision changes. */
 class BuildSource extends LineSource {
   private rows: Line[] = [];
@@ -185,6 +255,7 @@ export class OverviewHost extends ColumnTabHost {
   readonly revision = signal(0);
   readonly view: View;
   private readonly analytics: Analytics;
+  private readonly hub: HubClient | null;
   private readonly onShow: (key: string) => void;
   private readonly statusView = new LineView();
   private readonly inboxView = new LineView();
@@ -196,12 +267,25 @@ export class OverviewHost extends ColumnTabHost {
   private doneSelected = 0;
   private doneStarts: number[] = [];
   private taskFilter = 0;
+  private inbox: OpenRequest[] = [];
+  private inboxSelected = 0;
+  private inboxCursor = 0;
+  private inboxQuestion = 0;
+  private inboxKey = "";
+  private inboxStarts: number[] = [];
+  private inboxQuestions: InboxQuestion[] = [];
+  private inboxDrafts: InboxDraft[] = [];
+  private taskSelected = 0;
+  private edit: EditState | null = null;
+  private notice = "";
 
-  constructor(analytics: Analytics, stats: View, onShow: (key: string) => void) {
+  constructor(analytics: Analytics, stats: View, onShow: (key: string) => void, hub: HubClient | null = null) {
     super();
     this.analytics = analytics;
+    this.hub = hub;
     this.onShow = onShow;
     this.statusView.fit = true;
+    this.statusView.box.flex = 0;
     this.statusView.show(new BuildSource((w: number) => this.statusLines(w), () => this.revision.value), false);
     this.inboxView.show(new BuildSource((w: number) => this.inboxLines(w), () => this.revision.value), false);
     this.sessionsView.show(new BuildSource((w: number) => this.sessionLines(w), () => this.revision.value), false);
@@ -259,8 +343,24 @@ export class OverviewHost extends ColumnTabHost {
     this.show((this.shown.peek() + 1) % this.tabs.length);
   }
 
+  /** The hub's answer changed the inbox: oldest first, the selection kept when it can be. */
+  setRequests(requests: OpenRequest[]): void {
+    const sorted: OpenRequest[] = [];
+    for (const r of requests) sorted.push(r);
+    sorted.sort((a: OpenRequest, b: OpenRequest): number => {
+      if (a.openedMs !== b.openedMs) return a.openedMs - b.openedMs;
+      const ak = a.session + a.id;
+      const bk = b.session + b.id;
+      return ak < bk ? -1 : ak > bk ? 1 : 0;
+    });
+    this.inbox = sorted;
+    this.inboxSelected = clamp(this.inboxSelected, sorted.length);
+    this.bump();
+  }
+
   /** Move the selection of the list shown by `by`; false for a tab with no selection. */
   step(by: number): boolean {
+    if (this.edit !== null) return false;
     const id = this.active().id;
     if (id === "sessions") {
       const n = this.analytics.board(Date.now()).length;
@@ -276,12 +376,68 @@ export class OverviewHost extends ColumnTabHost {
       this.doneView.reveal(this.doneSelected, false);
       return true;
     }
+    if (id === "inbox") {
+      this.ensureInbox();
+      const rows = this.inboxRowCount();
+      if (by < 0 && this.inboxCursor <= 0) {
+        if (this.inboxSelected > 0) {
+          this.inboxSelected--;
+          this.inboxOpened();
+        }
+      } else if (by > 0 && this.inboxCursor >= rows - 1) {
+        if (this.inboxSelected < this.inbox.length - 1) {
+          this.inboxSelected++;
+          this.inboxOpened();
+        }
+      } else {
+        this.inboxCursor = clamp(this.inboxCursor + by, rows);
+      }
+      this.bump();
+      return true;
+    }
+    if (id === "tasks") {
+      const n = this.actionableTasks().length;
+      this.taskSelected = clamp(this.taskSelected + by, n);
+      this.bump();
+      this.tasksView.reveal(this.taskSelected, false);
+      return true;
+    }
     return false;
   }
 
-  /** Enter on the row selected: a session, a Done row, shown in home; the Done row is marked reviewed. */
+  /** Left or right: another question of an inbox request; false elsewhere. */
+  horizontal(by: number): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "inbox") return false;
+    this.ensureInbox();
+    const req = this.activeRequest();
+    if (req === null || req.category !== "question" || this.inboxQuestions.length <= 1) return false;
+    const n = this.inboxQuestions.length;
+    this.inboxQuestion = ((this.inboxQuestion + by) % n + n) % n;
+    this.inboxCursor = 0;
+    this.bump();
+    return true;
+  }
+
+  /** Enter: submit the text entry, answer the selected request, or show a session/task. */
   enter(): boolean {
+    if (this.edit !== null) {
+      this.submitEdit();
+      return true;
+    }
     const id = this.active().id;
+    if (id === "inbox") {
+      this.chooseInbox();
+      return true;
+    }
+    if (id === "tasks") {
+      const row = this.selectedTask();
+      if (row !== null) {
+        const key = this.runningSessionOf(row);
+        if (key.length > 0) this.onShow(key);
+      }
+      return true;
+    }
     if (id === "sessions") {
       const rows = this.analytics.board(Date.now());
       const row = rows[clamp(this.sessionSelected, rows.length)];
@@ -305,8 +461,134 @@ export class OverviewHost extends ColumnTabHost {
     return false;
   }
 
+  /** Escape: leave a text entry, or cancel the selected inbox request. */
+  escape(): boolean {
+    if (this.edit !== null) {
+      this.edit = null;
+      this.bump();
+      return true;
+    }
+    if (this.active().id !== "inbox") return false;
+    const req = this.activeRequest();
+    if (req === null) return true;
+    const a = new RequestAnswer();
+    a.target = req.session;
+    a.id = req.id;
+    a.state = "cancelled";
+    void this.postAnswer(a);
+    return true;
+  }
+
+  /** A typed character or paste: text in an entry, a number choosing an inbox row otherwise. */
+  inputKey(e: KeyEvent): boolean {
+    if (this.edit !== null) {
+      const text = e.typedText();
+      if (text.length === 0) return false;
+      this.edit.buffer += text;
+      this.bump();
+      return true;
+    }
+    if (this.active().id !== "inbox") return false;
+    const text = e.typedText();
+    const req = this.activeRequest();
+    if (text === " " && req !== null && req.category === "question") {
+      this.ensureInbox();
+      const q = this.inboxQuestions[this.inboxQuestion];
+      const draft = this.inboxDrafts[this.inboxQuestion];
+      if (q === undefined || draft === undefined || !q.multi || this.inboxCursor >= q.options.length) return false;
+      if (draft.marks.has(this.inboxCursor)) draft.marks.delete(this.inboxCursor);
+      else draft.marks.add(this.inboxCursor);
+      this.bump();
+      return true;
+    }
+    if (text.length !== 1 || text < "1" || text > "9") return false;
+    this.ensureInbox();
+    const row = text.charCodeAt(0) - 49;
+    if (row >= this.inboxRowCount()) return false;
+    this.inboxCursor = row;
+    this.chooseInbox();
+    return true;
+  }
+
+  /** Backspace in a text entry. */
+  backspace(): boolean {
+    const edit = this.edit;
+    if (edit === null) return false;
+    if (edit.buffer.length > 0) edit.buffer = edit.buffer.slice(0, edit.buffer.length - 1);
+    this.bump();
+    return true;
+  }
+
+  /** `n`: add a task, asking first for its project when no task is selected. */
+  newTask(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "tasks") return false;
+    const row = this.selectedTask();
+    const edit = new EditState();
+    if (row !== null) {
+      edit.mode = "task-title";
+      edit.project = row.project;
+      edit.prompt = "New task in " + row.projectName + ": ";
+    } else {
+      const names = this.analytics.projectNameMap();
+      const options: string[] = [];
+      names.forEach((name: string, id: string) => options.push(id + " (" + name + ")"));
+      edit.mode = "task-project";
+      edit.prompt = "Project (" + (options.length > 0 ? options.join(", ") : "none") + "): ";
+    }
+    this.edit = edit;
+    this.bump();
+    return true;
+  }
+
+  /** `d`: start a session on the selected task and show it in home. */
+  dispatchSelected(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "tasks") return false;
+    const row = this.selectedTask();
+    if (row === null) return false;
+    void this.dispatchTask(row);
+    return true;
+  }
+
+  /** `s`: cycle the selected task's state through updateTask, by "user". */
+  cycleState(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "tasks") return false;
+    const row = this.selectedTask();
+    if (row === null) return false;
+    const at = TASK_STATES.indexOf(row.state);
+    const state = TASK_STATES[(at + 1 + TASK_STATES.length) % TASK_STATES.length];
+    void this.updateTask(row, state);
+    return true;
+  }
+
+  /** `m`: ask for a message and send it to the selected task's running session. */
+  messageSelected(): boolean {
+    if (this.edit !== null) return false;
+    if (this.active().id !== "tasks") return false;
+    const row = this.selectedTask();
+    if (row === null) return false;
+    const key = this.runningSessionOf(row);
+    if (key.length === 0) {
+      this.notice = "no running session on this task";
+      this.bump();
+      return true;
+    }
+    const edit = new EditState();
+    edit.mode = "task-message";
+    edit.sessionKey = key;
+    edit.taskId = row.id;
+    edit.project = row.project;
+    edit.prompt = "Message " + key + ": ";
+    this.edit = edit;
+    this.bump();
+    return true;
+  }
+
   /** `o` on the Done tab marks its selected row reviewed, the same seen time Enter sets. */
   markReviewed(): boolean {
+    if (this.edit !== null) return false;
     if (this.active().id !== "done") return false;
     const rows = this.analytics.done(Date.now());
     const row = rows[clamp(this.doneSelected, rows.length)];
@@ -318,8 +600,9 @@ export class OverviewHost extends ColumnTabHost {
     return true;
   }
 
-  /** Cycle the Tasks tab's filter: all, open, done. */
+  /** Cycle the Tasks tab's filter: all, open, done (kept for the keys that already bind it). */
   filter(): boolean {
+    if (this.edit !== null) return false;
     if (this.active().id !== "tasks") return false;
     this.taskFilter = (this.taskFilter + 1) % FILTERS.length;
     this.bump();
@@ -345,6 +628,25 @@ export class OverviewHost extends ColumnTabHost {
       }
       this.doneSelected = clamp(picked, n);
       this.bump();
+      return;
+    }
+    if (id === "inbox") {
+      const n = this.inbox.length;
+      if (n === 0) return;
+      let picked = 0;
+      for (let i = 0; i < this.inboxStarts.length; i++) {
+        if (this.inboxStarts[i] <= index) picked = i;
+      }
+      this.inboxSelected = clamp(picked, n);
+      this.inboxOpened();
+      this.bump();
+      return;
+    }
+    if (id === "tasks") {
+      const n = this.actionableTasks().length;
+      if (n === 0) return;
+      this.taskSelected = clamp(index, n);
+      this.bump();
     }
   }
 
@@ -354,7 +656,7 @@ export class OverviewHost extends ColumnTabHost {
     return line;
   }
 
-  private statusLines(_width: number): Line[] {
+  private statusLines(width: number): Line[] {
     const s = this.analytics.status(Date.now());
     const line = new Line();
     const pair = (label: string, value: string, color: string = VALUE): void => {
@@ -379,16 +681,397 @@ export class OverviewHost extends ColumnTabHost {
     pair("wait ", String(s.waiting));
     dot();
     pair("stuck ", String(s.stuck));
+    if (this.notice.length > 0) {
+      dot();
+      line.add(truncate(this.notice, Math.max(4, width - 60)), AMBER);
+    }
     const out: Line[] = [];
     out.push(line);
     return out;
   }
 
-  private inboxLines(_width: number): Line[] {
-    const out: Line[] = [];
-    out.push(this.headerLine(" Inbox"));
-    out.push(this.headerLine(" nothing here yet"));
+  private activeRequest(): OpenRequest | null {
+    return this.inbox.length === 0 ? null : this.inbox[clamp(this.inboxSelected, this.inbox.length)];
+  }
+
+  /** Read the selected request's questions into the drafts when the selection moved to another. */
+  private ensureInbox(): void {
+    const req = this.activeRequest();
+    if (req === null) {
+      this.inboxKey = "";
+      this.inboxQuestions = [];
+      this.inboxDrafts = [];
+      return;
+    }
+    const key = req.session + "|" + req.id;
+    if (key === this.inboxKey) return;
+    this.inboxKey = key;
+    this.inboxCursor = 0;
+    this.inboxQuestion = 0;
+    this.inboxQuestions = decodeQuestions(req.questions);
+    this.inboxDrafts = [];
+    for (let i = 0; i < this.inboxQuestions.length; i++) this.inboxDrafts.push(new InboxDraft());
+  }
+
+  private inboxOpened(): void {
+    this.inboxKey = "";
+    this.ensureInbox();
+  }
+
+  private inboxRowCount(): number {
+    const req = this.activeRequest();
+    if (req === null) return 0;
+    if (req.category === "plan") return 2;
+    if (req.category === "permission") return Math.max(1, req.choices.length);
+    if (req.category === "question") {
+      const q = this.inboxQuestions[this.inboxQuestion];
+      return q === undefined ? 0 : q.options.length + 1;
+    }
+    return 1;
+  }
+
+  private chooseInbox(): void {
+    const req = this.activeRequest();
+    if (req === null) return;
+    const row = clamp(this.inboxCursor, this.inboxRowCount());
+    if (req.category === "permission") {
+      if (row < req.choices.length) this.answerPermission(req, req.choices[row]);
+      return;
+    }
+    if (req.category === "plan") {
+      if (row === 0) this.answerPlan(req, "approve", "");
+      else {
+        const edit = new EditState();
+        edit.mode = "plan-reject";
+        edit.prompt = "Why reject (Enter sends): ";
+        this.edit = edit;
+        this.bump();
+      }
+      return;
+    }
+    if (req.category === "question") {
+      const q = this.inboxQuestions[this.inboxQuestion];
+      if (q === undefined) return;
+      const draft = this.inboxDrafts[this.inboxQuestion];
+      if (draft === undefined) return;
+      if (row >= q.options.length) {
+        const edit = new EditState();
+        edit.mode = "question-text";
+        edit.questionIndex = this.inboxQuestion;
+        edit.prompt = "Your answer: ";
+        this.edit = edit;
+        this.bump();
+        return;
+      }
+      const labels: string[] = [];
+      if (q.multi) {
+        if (draft.marks.size === 0) draft.marks.add(row);
+        for (let i = 0; i < q.options.length; i++) if (draft.marks.has(i)) labels.push(q.options[i].label);
+      } else {
+        labels.push(q.options[row].label);
+      }
+      this.recordQuestion(this.inboxQuestion, labels, "");
+      return;
+    }
+  }
+
+  private recordQuestion(index: number, labels: string[], text: string): void {
+    const draft = this.inboxDrafts[index];
+    if (draft === undefined) return;
+    draft.labels = labels;
+    draft.text = text;
+    draft.done = true;
+    for (let step = 1; step <= this.inboxQuestions.length; step++) {
+      const at = (index + step) % this.inboxQuestions.length;
+      const d = this.inboxDrafts[at];
+      if (d !== undefined && !d.done) {
+        this.inboxQuestion = at;
+        this.inboxCursor = 0;
+        this.bump();
+        return;
+      }
+    }
+    this.sendQuestion();
+  }
+
+  private answerPermission(req: OpenRequest, choice: string): void {
+    const a = new RequestAnswer();
+    a.target = req.session;
+    a.id = req.id;
+    a.choice = choice;
+    void this.postAnswer(a);
+  }
+
+  private answerPlan(req: OpenRequest, choice: string, message: string): void {
+    const a = new RequestAnswer();
+    a.target = req.session;
+    a.id = req.id;
+    a.choice = choice;
+    a.message = message;
+    void this.postAnswer(a);
+  }
+
+  private sendQuestion(): void {
+    const req = this.activeRequest();
+    if (req === null) return;
+    const entries: unknown[] = [];
+    for (let i = 0; i < this.inboxQuestions.length; i++) {
+      const draft = this.inboxDrafts[i];
+      if (draft === undefined) continue;
+      const labels: unknown[] = [];
+      for (const l of draft.labels) labels.push(l);
+      const v: unknown = { question: this.inboxQuestions[i].question, labels, text: draft.text };
+      entries.push(v);
+    }
+    const a = new RequestAnswer();
+    a.target = req.session;
+    a.id = req.id;
+    a.answers = JSON.stringify(entries);
+    void this.postAnswer(a);
+  }
+
+  private async postAnswer(answer: RequestAnswer): Promise<void> {
+    const hub = this.hub;
+    if (hub === null) {
+      this.notice = "no hub";
+      this.bump();
+      return;
+    }
+    const r = await hub.answer(answer);
+    this.notice = r.ok ? "" : r.why.length > 0 ? r.why : "answer failed";
+    this.bump();
+  }
+
+  private submitEdit(): void {
+    const edit = this.edit;
+    if (edit === null) return;
+    const text = edit.buffer.trim();
+    this.edit = null;
+    if (edit.mode === "task-project") {
+      const names = this.analytics.projectNameMap();
+      let project = "";
+      names.forEach((name: string, id: string) => {
+        if (project === "" && (id === text || name === text)) project = id;
+      });
+      if (project === "") {
+        this.notice = "no project " + text;
+        this.bump();
+        return;
+      }
+      const next = new EditState();
+      next.mode = "task-title";
+      next.project = project;
+      next.prompt = "New task in " + (names.get(project) ?? project) + ": ";
+      this.edit = next;
+      this.bump();
+      return;
+    }
+    if (edit.mode === "task-title") {
+      if (text.length > 0) void this.addTask(edit.project, text);
+      return;
+    }
+    if (edit.mode === "task-message") {
+      if (text.length > 0) void this.sendMessage(edit.sessionKey, text);
+      return;
+    }
+    if (edit.mode === "plan-reject") {
+      const req = this.activeRequest();
+      if (req !== null) this.answerPlan(req, "reject", text);
+      return;
+    }
+    if (edit.mode === "question-text") {
+      this.recordQuestion(edit.questionIndex, [], text);
+      return;
+    }
+  }
+
+  private async addTask(project: string, title: string): Promise<void> {
+    const hub = this.hub;
+    if (hub === null) {
+      this.notice = "no hub";
+      this.bump();
+      return;
+    }
+    const change = new TaskChange();
+    change.project = project;
+    change.title = title;
+    change.state = TASK_TODO;
+    change.by = "user";
+    const task = await hub.addTask(change);
+    this.notice = task === null ? "could not add the task" : "task added";
+    this.bump();
+  }
+
+  private async updateTask(row: TaskRow, state: string): Promise<void> {
+    const hub = this.hub;
+    if (hub === null) {
+      this.notice = "no hub";
+      this.bump();
+      return;
+    }
+    const change = new TaskChange();
+    change.project = row.project;
+    change.id = row.id;
+    change.state = state;
+    change.by = "user";
+    const task = await hub.updateTask(change);
+    this.notice = task === null ? "could not update the task" : "task " + state;
+    this.bump();
+  }
+
+  private async dispatchTask(row: TaskRow): Promise<void> {
+    const hub = this.hub;
+    if (hub === null) {
+      this.notice = "no hub";
+      this.bump();
+      return;
+    }
+    const folders = this.analytics.projectFolders();
+    const folder = folders.get(row.project) ?? "";
+    if (folder.length === 0) {
+      this.notice = "no folder for " + row.projectName;
+      this.bump();
+      return;
+    }
+    const request = new DispatchRequest();
+    request.folder = folder;
+    request.task = row.id;
+    request.prompt = "Work on this task: " + row.title;
+    const answer = await hub.dispatch(request);
+    if (!answer.ok) {
+      this.notice = answer.why.length > 0 ? answer.why : "could not dispatch";
+    } else {
+      this.notice = "dispatched";
+      if (answer.pid > 0) this.onShow(String(answer.pid));
+    }
+    this.bump();
+  }
+
+  private async sendMessage(target: string, text: string): Promise<void> {
+    const hub = this.hub;
+    if (hub === null) {
+      this.notice = "no hub";
+      this.bump();
+      return;
+    }
+    const request = new SendRequest();
+    request.target = target;
+    request.text = text;
+    request.from = "user";
+    const answer = await hub.send(request);
+    this.notice = answer.delivered || answer.queued ? "message sent" : answer.why.length > 0 ? answer.why : "could not send";
+    this.bump();
+  }
+
+  /** The tasks in board order, the ones the selection can move through. */
+  private actionableTasks(): TaskRow[] {
+    const all = this.analytics.tasks("all");
+    const out: TaskRow[] = [];
+    for (const state of BOARD_STATES) {
+      for (const row of all) if (row.state === state) out.push(row);
+    }
     return out;
+  }
+
+  private selectedTask(): TaskRow | null {
+    const rows = this.actionableTasks();
+    if (rows.length === 0) return null;
+    return rows[clamp(this.taskSelected, rows.length)];
+  }
+
+  private runningSessionOf(row: TaskRow): string {
+    const live = new Set<string>();
+    for (const b of this.analytics.board(Date.now())) live.add(b.key);
+    for (const key of row.sessions) if (live.has(key)) return key;
+    return "";
+  }
+
+  private inboxLines(width: number): Line[] {
+    const now = Date.now();
+    const out: Line[] = [];
+    this.inboxStarts = [];
+    out.push(this.headerLine(" Inbox \u00b7 " + String(this.inbox.length) + " waiting \u00b7 \u2191\u2193 move \u00b7 Enter answers \u00b7 Esc cancels"));
+    if (this.inbox.length === 0) {
+      out.push(this.headerLine(" Nothing is waiting on you"));
+      return out;
+    }
+    this.inboxSelected = clamp(this.inboxSelected, this.inbox.length);
+    this.ensureInbox();
+    const board = new Map<string, BoardRow>();
+    for (const b of this.analytics.board(now)) board.set(b.key, b);
+    for (let i = 0; i < this.inbox.length; i++) {
+      const req = this.inbox[i];
+      const selected = i === this.inboxSelected;
+      this.inboxStarts.push(out.length);
+      const row = board.get(req.session);
+      const project = row !== undefined ? row.projectName : "";
+      const title = row !== undefined && row.title.length > 0 ? row.title : req.session;
+      const head = new Line();
+      if (selected) head.bg = SELECTED;
+      head.add(selected ? "\u25b8" : " ", selected ? VALUE : MUTED);
+      head.add(padEnd(project, 10) + " ", MUTED);
+      head.add(padEnd(title, Math.max(8, Math.floor(width * 0.34))) + " ", selected ? VALUE : MUTED);
+      head.add((req.category.length > 0 ? req.category : req.name) + " \u00b7 " + agoText(now - req.openedMs), MUTED);
+      out.push(head);
+      out.push(this.headerLine("   " + truncate(req.summary.length > 0 ? req.summary : req.name, Math.max(4, width - 3))));
+      if (req.category === "permission") {
+        out.push(this.headerLine("   tool " + req.name));
+        for (const line of detailLines(req.detail, 4)) out.push(this.headerLine("   " + truncate(line, Math.max(4, width - 3))));
+        for (let c = 0; c < req.choices.length; c++) {
+          out.push(this.answerRow(selected, this.inboxCursor, c, req.choices[c], ""));
+        }
+      } else if (req.category === "plan") {
+        for (const line of detailLines(req.detail, 6)) out.push(this.headerLine("   " + truncate(line, Math.max(4, width - 3))));
+        out.push(this.answerRow(selected, this.inboxCursor, 0, "Approve", ""));
+        out.push(this.answerRow(selected, this.inboxCursor, 1, "Reject", "Enter asks for a message"));
+      } else if (req.category === "question") {
+        const qs = decodeQuestions(req.questions);
+        let rowAt = 0;
+        for (let qi = 0; qi < qs.length; qi++) {
+          const q = qs[qi];
+          out.push(this.headerLine("   " + (q.header.length > 0 ? q.header + ": " : "") + q.question));
+          const draft = selected ? this.inboxDrafts[qi] : undefined;
+          for (let oi = 0; oi < q.options.length; oi++) {
+            let mark = "";
+            if (q.multi && draft !== undefined) mark = draft.marks.has(oi) ? "[x] " : "[ ] ";
+            if (selected && qi === this.inboxQuestion) {
+              out.push(this.answerRow(true, this.inboxCursor, rowAt, q.options[oi].label, mark));
+            } else {
+              out.push(this.headerLine("     " + mark + q.options[oi].label));
+            }
+            rowAt++;
+          }
+          if (selected && qi === this.inboxQuestion) {
+            out.push(this.answerRow(true, this.inboxCursor, rowAt, "Something else", "type it"));
+          } else {
+            out.push(this.headerLine("     Something else"));
+          }
+          rowAt++;
+        }
+      }
+    }
+    if (this.edit !== null) out.push(this.editLine(width));
+    return out;
+  }
+
+  private answerRow(selected: boolean, cursor: number, index: number, label: string, detail: string): Line {
+    const line = new Line();
+    const on = selected && cursor === index;
+    if (on) line.bg = SELECTED;
+    line.add(on ? "\u203a " : "  ", on ? AMBER : MUTED);
+    line.add(String(index + 1) + ". ", on ? AMBER : MUTED);
+    line.add((on ? "\u25b8 " : "") + label, on ? VALUE : MUTED);
+    if (detail.length > 0) line.add("  " + detail, MUTED);
+    return line;
+  }
+
+  private editLine(width: number): Line {
+    const edit = this.edit;
+    const line = new Line();
+    if (edit === null) return line;
+    line.add(truncate(edit.prompt, Math.max(4, width - 2)), MUTED);
+    line.add(edit.buffer, VALUE);
+    return line;
   }
 
   private sessionLines(width: number): Line[] {
@@ -399,18 +1082,22 @@ export class OverviewHost extends ColumnTabHost {
       return out;
     }
     this.sessionSelected = clamp(this.sessionSelected, rows.length);
-    const titleWidth = Math.max(8, Math.floor(width * 0.32));
-    const activityWidth = Math.max(8, width - titleWidth - 42);
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const selected = i === this.sessionSelected;
       const line = new Line();
       if (selected) line.bg = SELECTED;
+      let flagsText = "";
+      for (const flag of flagsOf(r)) flagsText += (flagsText.length > 0 ? " " : "") + flag.text;
+      const flagsW = flagsText.length > 0 ? flagsText.length + 1 : 0;
+      const avail = Math.max(16, width - 16 - flagsW);
+      const titleW = Math.min(Math.max(12, Math.floor(avail * 0.36)), Math.max(12, avail - 12));
+      const activityW = Math.max(4, avail - titleW);
       line.add(selected ? "\u25b8" : " ", stateColor(r.state));
       line.add(stateMark(r.state) + " ", stateColor(r.state));
       line.add(padEnd(r.projectName.length > 0 ? r.projectName : r.project, 10) + " ", MUTED);
-      line.add(padEnd(r.title.length > 0 ? r.title : r.key, titleWidth) + " ", selected ? VALUE : MUTED);
-      line.add(padEnd(activityText(r), activityWidth) + " ", r.activityMs >= 0 ? TEAL : MUTED);
+      line.add(padEnd(r.title.length > 0 ? r.title : r.key, titleW) + " ", selected ? VALUE : MUTED);
+      line.add(padEnd(activityText(r), activityW) + " ", r.activityMs >= 0 ? TEAL : MUTED);
       for (const flag of flagsOf(r)) line.add(flag.text + " ", flag.color);
       out.push(line);
     }
@@ -431,30 +1118,58 @@ export class OverviewHost extends ColumnTabHost {
   }
 
   private taskLines(width: number): Line[] {
-    const filter = FILTERS[this.taskFilter];
-    const rows = this.analytics.tasks(filter);
+    const all = this.analytics.tasks("all");
+    const states = new Map<string, string>();
+    for (const b of this.analytics.board(Date.now())) states.set(b.key, b.state);
     const out: Line[] = [];
-    out.push(this.headerLine(" Tasks \u00b7 " + filter + " \u00b7 f changes the filter"));
-    if (rows.length === 0) {
-      out.push(this.headerLine(" no tasks"));
-      return out;
-    }
-    let project = "";
-    for (const r of rows) {
-      if (r.projectName !== project) {
-        project = r.projectName;
-        const head = new Line();
-        head.add(" " + project, VALUE);
-        head.runs[0].bold = true;
-        out.push(head);
+    out.push(this.headerLine(" Tasks \u00b7 n new \u00b7 d dispatch \u00b7 s state \u00b7 m message \u00b7 Enter shows the session"));
+    const actionable: TaskRow[] = [];
+    for (const state of BOARD_STATES) {
+      const rows: TaskRow[] = [];
+      for (const row of all) if (row.state === state) rows.push(row);
+      const head = new Line();
+      head.add(" " + state + " (" + String(rows.length) + ")", taskColor(state));
+      head.runs[0].bold = true;
+      out.push(head);
+      if (rows.length === 0) {
+        out.push(this.headerLine("   none"));
+        continue;
       }
-      const line = new Line();
-      line.add("   " + taskMark(r.state) + " ", taskColor(r.state));
-      line.add(padEnd(r.state, 7) + " ", taskColor(r.state));
-      line.add(padEnd(r.title.length > 0 ? r.title : r.id, Math.max(6, width - 38)) + " ", VALUE);
-      line.add(padEnd(r.sessions.length > 0 ? r.sessions.join(",") : "-", 12) + " ", MUTED);
-      line.add(agoText(Date.now() - r.updatedMs), MUTED);
-      out.push(line);
+      for (const row of rows) {
+        const selected = actionable.length === this.taskSelected;
+        actionable.push(row);
+        const line = new Line();
+        if (selected) line.bg = SELECTED;
+        line.add(selected ? "\u25b8 " : "  ", selected ? VALUE : MUTED);
+        line.add(taskMark(row.state) + " ", taskColor(row.state));
+        const sessionsText = this.sessionsText(row, states);
+        const fixed = 4 + 11 + sessionsText.length + 1;
+        const titleW = Math.max(10, Math.min(width - fixed, Math.max(14, Math.floor(width * 0.4))));
+        line.add(padEnd(row.title.length > 0 ? row.title : row.id, titleW) + " ", selected ? VALUE : MUTED);
+        line.add(padEnd(row.projectName, 10) + " ", MUTED);
+        line.add(sessionsText.length > 0 ? sessionsText + " " : "", MUTED);
+        const used = 4 + titleW + 11 + sessionsText.length + 1;
+        if (row.note.length > 0 && used < width) line.add(truncate(row.note, Math.max(4, width - used)), MUTED);
+        out.push(line);
+      }
+    }
+    let done = 0;
+    let dropped = 0;
+    for (const row of all) {
+      if (row.state === "done") done++;
+      else if (row.state === "dropped") dropped++;
+    }
+    out.push(this.headerLine(" done (" + String(done) + ") \u00b7 dropped (" + String(dropped) + ") " + (done + dropped > 0 ? "\u00b7 collapsed" : "")));
+    if (this.edit !== null) out.push(this.editLine(width));
+    this.taskSelected = clamp(this.taskSelected, actionable.length);
+    return out;
+  }
+
+  private sessionsText(row: TaskRow, states: Map<string, string>): string {
+    let out = "";
+    for (const key of row.sessions) {
+      const state = states.get(key) ?? "";
+      out += (out.length > 0 ? " " : "") + stateMark(state) + key;
     }
     return out;
   }
@@ -469,27 +1184,30 @@ export class OverviewHost extends ColumnTabHost {
       return out;
     }
     this.doneSelected = clamp(this.doneSelected, rows.length);
-    const titleWidth = Math.max(8, Math.floor(width * 0.32));
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const selected = i === this.doneSelected;
       this.doneStarts.push(out.length);
       const line = new Line();
       if (selected) line.bg = SELECTED;
+      const tail = durationText(r.durationMs) + " $" + r.costUsd.toFixed(2);
+      const avail = Math.max(16, width - 14 - tail.length - 1);
+      const titleW = Math.min(Math.max(12, Math.floor(avail * 0.42)), Math.max(12, avail - 8));
       line.add(selected ? "\u25b8" : " ", MUTED);
       line.add(stateMark(r.state) + " ", MUTED);
       line.add(padEnd(r.projectName.length > 0 ? r.projectName : r.project, 10) + " ", MUTED);
-      line.add(padEnd(r.title.length > 0 ? r.title : r.key, titleWidth) + " ", selected ? VALUE : MUTED);
-      line.add(padEnd(durationText(r.durationMs), 6) + " ", MUTED);
+      line.add(padEnd(r.title.length > 0 ? r.title : r.key, titleW) + " ", selected ? VALUE : MUTED);
+      line.add(durationText(r.durationMs) + " ", MUTED);
       line.add("$" + r.costUsd.toFixed(2), MUTED);
       out.push(line);
       const detail = new Line();
-      detail.add("   ", MUTED);
-      detail.add(truncate(r.summary.length > 0 ? r.summary : "-", Math.max(4, Math.floor(width * 0.28))) + " \u00b7 ", MUTED);
-      detail.add("files: " + truncate(r.files.length > 0 ? r.files.join(", ") : "-", Math.max(4, Math.floor(width * 0.18))) + " \u00b7 ", MUTED);
-      detail.add("commits: " + truncate(commitsText(r.commits), Math.max(4, Math.floor(width * 0.2))) + " \u00b7 ", BLUE);
-      detail.add("notes: " + truncate(r.notes.length > 0 ? r.notes.join(", ") : "-", Math.max(4, Math.floor(width * 0.2))), MUTED);
+      detail.add("   " + truncate(r.summary.length > 0 ? r.summary : "-", Math.max(4, width - 3)), MUTED);
       out.push(detail);
+      const facts = new Line();
+      facts.add("   files: " + (r.files.length > 0 ? r.files.join(", ") : "-") + " \u00b7 ", MUTED);
+      facts.add("commits: " + commitsText(r.commits) + " \u00b7 ", BLUE);
+      facts.add("notes: " + (r.notes.length > 0 ? r.notes.join(", ") : "-"), MUTED);
+      out.push(facts);
     }
     return out;
   }
@@ -509,7 +1227,7 @@ export class OverviewHost extends ColumnTabHost {
       line.add(" " + clockText(m.at) + "  ", MUTED);
       line.add(padEnd(m.session, 16) + " ", BLUE);
       line.add(padEnd(KIND_LABELS[kind], 8) + " ", KIND_COLORS[kind]);
-      line.add(truncate(m.text, Math.max(4, width - 30)), MUTED);
+      line.add(truncate(m.text, Math.max(4, width - 35)), MUTED);
       out.push(line);
     }
     return out;

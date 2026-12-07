@@ -6,6 +6,7 @@
 // node and natively.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KeyEvent, Screen, parseColor } from "@lightstart/light/native/tui";
@@ -13,6 +14,7 @@ import { palette } from "@lightstart/tui/palette.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
+import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { SessionRecordMeta, TaskRecord } from "../src/conversation/journal-types.ts";
 import { LiveLightcode } from "../src/hub/protocol.ts";
 import { Records } from "../src/services/records.ts";
@@ -287,16 +289,11 @@ const main = async (): Promise<void> => {
   eq("Enter on the waiting session writes home's OSC", written, "\x1b]7737;show;claude-s2\x07");
 
   eq("Tab goes to Tasks", String((tab(), host.activeIndex())), "2");
-  let tasks = paint(200, 50);
-  ok("Tasks: grouped by project", tasks.includes("proj-a") && tasks.includes("proj-b") && tasks.includes("Set up auth") && tasks.includes("Write guide"));
-  ok("Tasks: the filter line", tasks.includes("all \u00b7 f changes the filter"));
-  key("char", "f");
-  tasks = paint(200, 50);
-  ok("Tasks: open hides done", tasks.includes("Set up auth") && tasks.includes("Handle errors") && !tasks.includes("Write guide"));
-  key("char", "f");
-  tasks = paint(200, 50);
-  ok("Tasks: done shows only done", tasks.includes("Write guide") && !tasks.includes("Set up auth"));
-  key("char", "f");
+  const tasks = paint(200, 50);
+  ok("Tasks: grouped by state", tasks.includes("doing (1)") && tasks.includes("todo (1)") && tasks.indexOf("doing (1)") < tasks.indexOf("todo (1)"));
+  ok("Tasks: its title and project", tasks.includes("Handle errors") && tasks.includes("Set up auth") && tasks.includes("proj-a"));
+  ok("Tasks: the task's running session with its mark", tasks.includes("\u25cfclaude-s1"));
+  ok("Tasks: done and dropped collapsed to a count", tasks.includes("done (1)") && tasks.includes("dropped (0)") && !tasks.includes("Write guide"));
 
   eq("Tab goes to Done", String((tab(), host.activeIndex())), "3");
   let worked = paint(200, 50);
@@ -331,6 +328,269 @@ const main = async (): Promise<void> => {
   const plain = await openLightcode({ folder: plainFolder, recordsRoot: "" });
   ok("a lightcode that is not the assistant has no Overview column", plain.host.screen.column("overview") === null);
   closeLightcode(plain);
+
+  // The Inbox and the Tasks actions against a fake hub: it answers /api/state, /api/requests and
+  // records every /api/answer, /api/dispatch, /api/send, /api/tasks/add and /api/tasks/update.
+  const projAId = new Records(recordsRoot).project(folderA).id;
+  const answers: unknown[] = [];
+  const dispatches: unknown[] = [];
+  const sends: unknown[] = [];
+  const adds: unknown[] = [];
+  const updates: unknown[] = [];
+  let openRequests: unknown[] = [];
+  const stateLive: LiveLightcode[] = [];
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    stateLive.push(live(processes[i].pid, 1100 + i, "t" + String(i), "proj-a", folderA, s.agent, s.id, s.state, s.title));
+  }
+  const reply = (res: ServerResponse, value: unknown): void => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(value));
+  };
+  const bodyOf = (req: IncomingMessage): Promise<string> =>
+    new Promise((resolve) => {
+      let text = "";
+      req.on("data", (chunk: Buffer) => {
+        text += chunk.toString();
+      });
+      req.on("end", () => resolve(text));
+    });
+  const fake = createServer((req, res) => {
+    const url = req.url ?? "/";
+    if (req.method === "GET" && url === "/api/state") {
+      const lightcodes: unknown[] = [];
+      for (const l of stateLive) lightcodes.push(l.toJson());
+      const v: unknown = { pid: process.pid, startedMs: 0, build: "", lightcodes };
+      reply(res, v);
+      return;
+    }
+    if (req.method === "GET" && url === "/api/requests") {
+      const v: unknown = { requests: openRequests };
+      reply(res, v);
+      return;
+    }
+    if (req.method !== "POST") {
+      reply(res, {});
+      return;
+    }
+    void bodyOf(req).then((text) => {
+      const body = recordOf(parseJson(text));
+      const path = url;
+      if (path === "/api/answer") {
+        answers.push(body);
+        const target = body !== null ? str(body["target"]) : "";
+        const id = body !== null ? str(body["id"]) : "";
+        openRequests = openRequests.filter((v): boolean => {
+          const r = recordOf(v);
+          return !(r !== null && str(r["session"]) === target && str(r["id"]) === id);
+        });
+        const out: unknown = { ok: true, why: "" };
+        reply(res, out);
+        return;
+      }
+      if (path === "/api/dispatch") {
+        dispatches.push(body);
+        const out: unknown = { ok: true, pid: 4242, why: "" };
+        reply(res, out);
+        return;
+      }
+      if (path === "/api/send") {
+        sends.push(body);
+        const out: unknown = { delivered: true, queued: false, why: "" };
+        reply(res, out);
+        return;
+      }
+      if (path === "/api/tasks/add") {
+        adds.push(body);
+        const out: unknown = { id: "t-new", rev: 1, project: body !== null ? str(body["project"]) : "", title: body !== null ? str(body["title"]) : "", state: "todo", sessions: [], by: "user", note: "", createdMs: 0, updatedMs: 0 };
+        reply(res, out);
+        return;
+      }
+      if (path === "/api/tasks/update") {
+        updates.push(body);
+        const out: unknown = { id: body !== null ? str(body["id"]) : "", rev: 2, project: body !== null ? str(body["project"]) : "", title: "Handle errors", state: body !== null ? str(body["state"]) : "", sessions: ["claude-s1"], by: "user", note: "", createdMs: 0, updatedMs: 0 };
+        reply(res, out);
+        return;
+      }
+      const out: unknown = { ok: true, why: "" };
+      reply(res, out);
+    });
+  });
+  const fakePort = await new Promise<number>((resolve) => {
+    fake.listen(0, "127.0.0.1", () => {
+      const address = fake.address();
+      resolve(typeof address === "object" && address !== null ? address.port : 0);
+    });
+  });
+  const fakeStore = join(base, "fake-store");
+  mkdirSync(join(fakeStore, "hub"), { recursive: true });
+  writeFileSync(join(fakeStore, "hub", "hub.json"), JSON.stringify({ pid: process.pid, port: fakePort, token: "fake-token", startedMs: 0, build: "" }));
+  const fakeFolder = join(base, "fake");
+  mkdirSync(fakeFolder);
+  process.env["LIGHTCODE_IN_HOME"] = "1";
+  const fakeW = await openLightcode({ folder: fakeFolder, assistant: true, recordsRoot, hubRoot: fakeStore, plugins: { assistant: { enabled: true } } });
+  const fakeColumn = fakeW.host.screen.column("overview");
+  const fakeHost = fakeColumn !== null ? fakeColumn.tabHost : null;
+  ok("the fake-hub assistant has an Overview column", fakeHost instanceof OverviewHost);
+  if (!(fakeHost instanceof OverviewHost)) {
+    closeLightcode(fakeW);
+    fake.close();
+    done();
+    return;
+  }
+  const fakePaint = (width: number, height: number): string => {
+    const headless = new Headless(fakeW.shell, width, height);
+    fakeW.shell.resize(width);
+    const text = fakeW.shell.screenText(headless.paint(), ["overview"]);
+    headless.unmount();
+    return text;
+  };
+  const fakeKey = (name: string, text: string): boolean => fakeW.shell.handleKey(new KeyEvent(name, text, false, false, false));
+  const fakeUntil = async (needle: string): Promise<string> => {
+    const stop = Date.now() + 20000;
+    let out = fakePaint(200, 50);
+    while (Date.now() < stop && !out.includes(needle)) {
+      await wait(200);
+      out = fakePaint(200, 50);
+    }
+    return out;
+  };
+  const fakeGone = async (needle: string): Promise<string> => {
+    const stop = Date.now() + 20000;
+    let out = fakePaint(200, 50);
+    while (Date.now() < stop && out.includes(needle)) {
+      await wait(200);
+      out = fakePaint(200, 50);
+    }
+    return out;
+  };
+  fakeW.host.screen.focus("overview");
+  const empty = await fakeUntil("Nothing is waiting on you");
+  ok("Inbox: an empty inbox says nothing is waiting", empty.includes("Nothing is waiting on you"));
+
+  const questions = JSON.stringify([{ question: "Which database?", header: "DB", multi: false, options: [{ label: "Postgres" }, { label: "SQLite" }] }]);
+  const permission: unknown = { session: "claude-s2", id: "r-perm", category: "permission", name: "Bash", summary: "Run the tests", detail: '{"command":"npm test"}', questions: "[]", choices: ["allow once", "allow for the session", "deny"], openedMs: now - 300000 };
+  const question: unknown = { session: "claude-s1", id: "r-q", category: "question", name: "", summary: "Which database?", detail: "", questions, choices: [], openedMs: now - 120000 };
+  const plan: unknown = { session: "claude-s3", id: "r-plan", category: "plan", name: "", summary: "Implement login", detail: "Step one\nStep two\nStep three", questions: "[]", choices: [], openedMs: now - 60000 };
+  const cancel: unknown = { session: "claude-s4", id: "r-cancel", category: "permission", name: "Write", summary: "Edit the config", detail: '{"file":"config.json"}', questions: "[]", choices: ["allow once", "deny"], openedMs: now - 30000 };
+  openRequests = [permission, question, plan];
+  const inboxNow = await fakeUntil("Run the tests");
+  ok("Inbox: a permission's tool, input and choices", inboxNow.includes("permission") && inboxNow.includes("Bash") && inboxNow.includes("npm test") && inboxNow.includes("allow once") && inboxNow.includes("deny"));
+  ok("Inbox: a question's questions and options", inboxNow.includes("Which database?") && inboxNow.includes("Postgres") && inboxNow.includes("SQLite"));
+  ok("Inbox: a plan's text", inboxNow.includes("Implement login") && inboxNow.includes("Step two"));
+  ok("Inbox: oldest first", inboxNow.indexOf("Run the tests") < inboxNow.indexOf("Which database?") && inboxNow.indexOf("Which database?") < inboxNow.indexOf("Implement login"));
+  openRequests = [permission, question, plan, cancel];
+  await fakeUntil("Edit the config");
+
+  fakeKey("char", "1");
+  await fakeGone("Run the tests");
+  eq("Inbox: the permission answer posts its choice", String(answers.length), "1");
+  {
+    const a = recordOf(answers[0]);
+    eq("Inbox: the permission's target", a !== null ? str(a["target"]) : "", "claude-s2");
+    eq("Inbox: the permission's id", a !== null ? str(a["id"]) : "", "r-perm");
+    eq("Inbox: the permission's state", a !== null ? str(a["state"]) : "", "answered");
+    eq("Inbox: the permission's choice", a !== null ? str(a["choice"]) : "", "allow once");
+  }
+  const afterPermission = await fakeUntil("Which database?");
+  ok("Inbox: the answered row is gone on the next refresh", !afterPermission.includes("Run the tests"));
+
+  fakeKey("char", "1");
+  await fakeGone("Which database?");
+  eq("Inbox: the question answer posts its labels", String(answers.length), "2");
+  {
+    const a = recordOf(answers[1]);
+    eq("Inbox: the question's target", a !== null ? str(a["target"]) : "", "claude-s1");
+    eq("Inbox: the question's answers", String(a !== null && str(a["answers"]).includes("Postgres")), "true");
+  }
+
+  const afterQuestion = await fakeUntil("Implement login");
+  ok("Inbox: the question row is gone on the next refresh", !afterQuestion.includes("Which database?"));
+  fakeKey("char", "1");
+  await fakeGone("Implement login");
+  eq("Inbox: the plan answer posts approve", String(answers.length), "3");
+  {
+    const a = recordOf(answers[2]);
+    eq("Inbox: the plan's target", a !== null ? str(a["target"]) : "", "claude-s3");
+    eq("Inbox: the plan's choice", a !== null ? str(a["choice"]) : "", "approve");
+  }
+
+  const afterPlan = await fakeUntil("Edit the config");
+  ok("Inbox: the plan row is gone on the next refresh", !afterPlan.includes("Implement login"));
+  fakeKey("escape", "");
+  await fakeGone("Edit the config");
+  eq("Inbox: Escape cancels the selected request", String(answers.length), "4");
+  {
+    const a = recordOf(answers[3]);
+    eq("Inbox: the cancelled target", a !== null ? str(a["target"]) : "", "claude-s4");
+    eq("Inbox: the cancelled state", a !== null ? str(a["state"]) : "", "cancelled");
+  }
+
+  fakeKey("tab", "");
+  fakeKey("tab", "");
+  eq("Inbox: two tabs reach Tasks", String(fakeHost.activeIndex()), "2");
+  const fakeTasks = fakePaint(200, 50);
+  ok("Inbox: the fake hub's Tasks board is grouped by state", fakeTasks.includes("doing (1)") && fakeTasks.includes("todo (1)") && fakeTasks.includes("Handle errors"));
+
+  fakeKey("char", "s");
+  {
+    const stop = Date.now() + 5000;
+    while (Date.now() < stop && updates.length === 0) await wait(100);
+  }
+  eq("Tasks: s posts the next state's revision", String(updates.length), "1");
+  {
+    const c = recordOf(updates[0]);
+    eq("Tasks: s names the task", c !== null ? str(c["id"]) : "", "t2");
+    eq("Tasks: s names the project", c !== null ? str(c["project"]) : "", projAId);
+    eq("Tasks: s cycles doing to blocked", c !== null ? str(c["state"]) : "", "blocked");
+    eq("Tasks: s changes it as the user", c !== null ? str(c["by"]) : "", "user");
+  }
+
+  fakeKey("char", "n");
+  for (const ch of "New thing") fakeKey("char", ch);
+  fakeKey("enter", "");
+  {
+    const stop = Date.now() + 5000;
+    while (Date.now() < stop && adds.length === 0) await wait(100);
+  }
+  eq("Tasks: n adds a task", String(adds.length), "1");
+  {
+    const c = recordOf(adds[0]);
+    eq("Tasks: n names the selected task's project", c !== null ? str(c["project"]) : "", projAId);
+    eq("Tasks: n adds the typed title", c !== null ? str(c["title"]) : "", "New thing");
+  }
+
+  fakeKey("char", "d");
+  {
+    const stop = Date.now() + 5000;
+    while (Date.now() < stop && dispatches.length === 0) await wait(100);
+  }
+  eq("Tasks: d dispatches on the selected task", String(dispatches.length), "1");
+  {
+    const c = recordOf(dispatches[0]);
+    eq("Tasks: the dispatch carries the task", c !== null ? str(c["task"]) : "", "t2");
+    eq("Tasks: the dispatch's first message names the task", c !== null ? str(c["prompt"]) : "", "Work on this task: Handle errors");
+    ok("Tasks: the dispatch names its folder", c !== null && str(c["folder"]).endsWith("proj-a"));
+  }
+
+  fakeKey("char", "m");
+  for (const ch of "go on") fakeKey("char", ch);
+  fakeKey("enter", "");
+  {
+    const stop = Date.now() + 5000;
+    while (Date.now() < stop && sends.length === 0) await wait(100);
+  }
+  eq("Tasks: m sends a message to the running session", String(sends.length), "1");
+  {
+    const c = recordOf(sends[0]);
+    eq("Tasks: the message's target", c !== null ? str(c["target"]) : "", "claude-s1");
+    eq("Tasks: the message's text", c !== null ? str(c["text"]) : "", "go on");
+    eq("Tasks: the message is from the user", c !== null ? str(c["from"]) : "", "user");
+  }
+
+  closeLightcode(fakeW);
+  delete process.env["LIGHTCODE_IN_HOME"];
+  await new Promise<void>((resolve) => fake.close(() => resolve()));
 
   await client.stop();
   await wait(100);
