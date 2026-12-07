@@ -28,6 +28,9 @@
 //   GET  /api/requests         -> { requests: [OpenRequest] } across every live session (each tagged
 //                              with its session's key), for the orchestrator's inbox
 //   POST /api/answer           RequestAnswer -> { ok, why }, forwarded to the target's /control/answer
+//   GET  /api/events?target=&since=
+//                              the target session's /control/events stream, passed through
+//   POST /api/user             UserMessage -> SendAnswer, forwarded to the target's /control/user
 //   POST /api/access           AccessAnswer -> { ok, why }: the assistant's answer to a session's
 //                              request for write access to a folder, forwarded to that session
 // A lightcode's control API also takes:
@@ -37,6 +40,19 @@
 //                              compiled core: it is never a plugin call nor an agent's tool, so no agent
 //                              can answer for the user. It carries the hub's token as well as the
 //                              session's (`hubToken`), which a session checks against the hub's state file.
+//   GET  /control/events?since=<seq>
+//                              a stream (chunked, one JSON line each) of the conversation's event
+//                              batches as the agent's plugin applied them, numbered: first the ones
+//                              the session still keeps after `since` (it keeps the latest, bounded,
+//                              from its start, a resumed session's history included), then each new
+//                              one as it comes, so a viewer replays them into a chat of its own; a
+//                              line {"seq":n,"reset":true} says the conversation started over (a new
+//                              session, /new) and the viewer clears its chat
+//   POST /control/user         UserMessage -> SendAnswer: the user's message, typed in the
+//                              orchestrator's chat while it shows this session, sent as if typed in
+//                              this session's composer. Like /control/answer, only the orchestrator's
+//                              compiled view sends it, with the hub's token checked against its state
+//                              file; no plugin call or agent tool reaches it.
 //   POST /control/access       AccessAnswer (target ignored) -> { ok, why }: answers the open access
 //                              request for that path, from the assistant alone (`from` "assistant");
 //                              any other request in the panel is never answered this way
@@ -445,5 +461,50 @@ export class RequestAnswer {
     a.message = str(r["message"]);
     a.hubToken = str(r["hubToken"]);
     return a;
+  }
+}
+
+/** The user's message for a session, from the orchestrator's chat while it shows that session. */
+export class UserMessage {
+  target = "";
+  text = "";
+  /** The hub's token, filled by the hub when it forwards; the session checks it against the hub's state file. */
+  hubToken = "";
+
+  toJson(): unknown {
+    const v: unknown = { target: this.target, text: this.text, hubToken: this.hubToken };
+    return v;
+  }
+
+  static of(value: unknown): UserMessage {
+    const r = recordOf(value);
+    const m = new UserMessage();
+    if (r === null) return m;
+    m.target = str(r["target"]);
+    m.text = str(r["text"]);
+    m.hubToken = str(r["hubToken"]);
+    return m;
+  }
+}
+
+/** One line of a session's /control/events stream: its number, and the batch of conversation events (JSON text of the array the plugin applied), or a reset. */
+export class EventBatch {
+  seq = 0;
+  events = "[]";
+  reset = false;
+
+  toJson(): unknown {
+    const v: unknown = { seq: this.seq, events: this.events, reset: this.reset };
+    return v;
+  }
+
+  static of(value: unknown): EventBatch | null {
+    const r = recordOf(value);
+    if (r === null) return null;
+    const b = new EventBatch();
+    b.seq = num(r["seq"], 0);
+    b.events = str(r["events"]).length > 0 ? str(r["events"]) : "[]";
+    b.reset = r["reset"] === true;
+    return b.seq > 0 ? b : null;
   }
 }
