@@ -297,6 +297,62 @@ const main = async (): Promise<void> => {
   const lines = readFileSync(join(records, "projects", "p1", "tasks.jsonl"), "utf8").split("\n").filter((l: string) => l.length > 0);
   eq("the file holds one line per revision", String(lines.length), "2");
 
+  // A session follows its task: its key joins, its states move it, only actual changes write a
+  // revision, done is never moved, and review goes back to doing when the session works again.
+  const trackedChange = new TaskChange();
+  trackedChange.project = "p1";
+  trackedChange.title = "Tracked work";
+  trackedChange.by = "user";
+  const tracked = await client.addTask(trackedChange);
+  if (tracked === null) throw new Error("no tracked task");
+  const follower = lightcode(process.pid, a.port, "token-a", "tracked");
+  follower.project = "p1";
+  follower.task = tracked.id;
+  const latest = async () => {
+    const all = await client.tasks("p1");
+    for (const t of all) if (t.id === tracked.id) return t;
+    return null;
+  };
+  const register = async (state: string, turns: number, outcome = "") => {
+    follower.state = state;
+    follower.turns = turns;
+    follower.outcome = outcome;
+    ok("register the follower in " + state, await client.register(follower));
+    return latest();
+  };
+  let t = await register("idle", 0);
+  eq("starting on a task adds its session", t !== null ? String(t.rev) + " " + t.state + " " + t.sessions.join(",") : "none", "2 todo " + follower.key());
+  t = await register("idle", 0);
+  eq("registering again with nothing changed writes no revision", t !== null ? String(t.rev) : "none", "2");
+  t = await register("working", 0);
+  eq("working moves it to doing", t !== null ? String(t.rev) + " " + t.state : "none", "3 doing");
+  t = await register("working", 0);
+  eq("working again writes no revision", t !== null ? String(t.rev) : "none", "3");
+  t = await register("waiting", 0);
+  eq("waiting blocks it", t !== null ? String(t.rev) + " " + t.state + " " + t.note : "none", "4 blocked waiting on the user");
+  t = await register("idle", 1);
+  eq("idle after a turn moves it to review", t !== null ? String(t.rev) + " " + t.state : "none", "5 review");
+  t = await register("idle", 1);
+  eq("staying idle in review writes no revision", t !== null ? String(t.rev) : "none", "5");
+  t = await register("working", 1);
+  eq("working again moves review back to doing", t !== null ? String(t.rev) + " " + t.state : "none", "6 doing");
+  t = await register("idle", 1);
+  eq("then idle moves it to review again", t !== null ? String(t.rev) + " " + t.state : "none", "7 review");
+  t = await register("failed", 1, "error");
+  eq("failed blocks it with its outcome", t !== null ? String(t.rev) + " " + t.state + " " + t.note : "none", "8 blocked error");
+  t = await register("limited", 1);
+  eq("limited blocks it", t !== null ? String(t.rev) + " " + t.state + " " + t.note : "none", "9 blocked rate limited");
+
+  const finish = new TaskChange();
+  finish.project = "p1";
+  finish.id = tracked.id;
+  finish.state = "done";
+  finish.by = "user";
+  const finished = await client.updateTask(finish);
+  ok("the task is marked done", finished !== null && finished.state === "done");
+  t = await register("working", 2);
+  eq("done is never moved by its session", t !== null ? String(t.rev) + " " + t.state : "none", "10 done");
+
   ok("stop is answered", await client.stop());
   for (let i = 0; i < 100 && existsSync(statePath); i++) await wait(20);
   ok("stop removes the state file", !existsSync(statePath));

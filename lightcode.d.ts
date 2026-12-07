@@ -895,9 +895,10 @@ declare namespace lightcode {
        * own, with `prompt` as its first message (none when ""), on `agent` (the folder's default when
        * left out), resuming `resume` when given. It shows in `live()` once it starts; the user sees it
        * with `lightcode --attach <key or pid>`. An untrusted folder asks the user to trust it there
-       * first. Answers the new lightcode's pid, or why there is none.
+       * first. With `task`, the session works on that task (a task id in the folder's project) and the
+       * task follows its state. Answers the new lightcode's pid, or why there is none.
        */
-      dispatch(folder: string, prompt: string, agent?: string, resume?: string): Promise<{ ok: boolean; pid: number; why: string }>;
+      dispatch(folder: string, prompt: string, agent?: string, resume?: string, task?: string): Promise<{ ok: boolean; pid: number; why: string }>;
       /**
        * The assistant's answer to session `target`'s request for write access to `path` (the
        * assistant's alone: from any other session it is refused). Answers whether the session took it.

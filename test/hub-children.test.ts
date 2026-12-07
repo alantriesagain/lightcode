@@ -59,6 +59,7 @@ const main = async (): Promise<void> => {
 
   const request = new DispatchRequest();
   request.folder = folder;
+  request.task = "t-abc";
   request.cols = 100;
   request.rows = 40;
   const answer = await client.dispatch(request);
@@ -112,6 +113,11 @@ const main = async (): Promise<void> => {
   while (Date.now() < echoUntil && !transcript.includes("got:size")) await wait(10);
   ok("the line is echoed through the stream", transcript.includes("got:size"));
   eq("the child has the attach's size", lastSize(transcript), "40 100");
+
+  ok("input is taken for the arguments", await client.input(String(pid), "args\n"));
+  const argsUntil = Date.now() + 4000;
+  while (Date.now() < argsUntil && !transcript.includes("args:")) await wait(10);
+  ok("a dispatched task reaches the child as --task", transcript.includes("--task t-abc"));
 
   ok("a resize is taken", await client.resize(String(pid), 120, 50));
   await client.input(String(pid), "again\n");

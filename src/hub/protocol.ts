@@ -110,6 +110,10 @@ export class LiveLightcode {
   /** The session's state as its meta says it (journal-types.ts: working, waiting, idle, failed, limited, stopped). */
   state = "";
   title = "";
+  /** The task the session works on (a task id in its project; "" for none), its turn count and last outcome. */
+  task = "";
+  turns = 0;
+  outcome = "";
   registeredMs = 0;
   /** It is the user's assistant (`lightcode --assistant`). */
   assistant = false;
@@ -130,6 +134,9 @@ export class LiveLightcode {
       session: this.session,
       state: this.state,
       title: this.title,
+      task: this.task,
+      turns: this.turns,
+      outcome: this.outcome,
       registeredMs: this.registeredMs,
       assistant: this.assistant,
     };
@@ -149,6 +156,9 @@ export class LiveLightcode {
     l.session = str(r["session"]);
     l.state = str(r["state"]);
     l.title = str(r["title"]);
+    l.task = str(r["task"]);
+    l.turns = num(r["turns"], 0);
+    l.outcome = str(r["outcome"]);
     l.registeredMs = num(r["registeredMs"], 0);
     l.assistant = r["assistant"] === true;
     if (l.pid <= 0 || l.port <= 0 || l.token.length === 0) return null;

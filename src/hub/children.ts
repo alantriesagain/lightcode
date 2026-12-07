@@ -169,6 +169,7 @@ export class HubChildren {
     else argv.push("--dir", folder);
     if (request.agent.length > 0) argv.push("--agent", request.agent);
     if (request.resume.length > 0) argv.push("--resume", request.resume);
+    if (request.task.length > 0) argv.push("--task", request.task);
     if (request.prompt.length > 0) argv.push("--prompt", request.prompt);
     const env: string[] = [];
     for (const k of Object.keys(process.env)) {

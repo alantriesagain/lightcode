@@ -85,6 +85,12 @@ export class TaskBook {
     appendFileSync(path, lineOf(t));
   }
 
+  /** The latest revision of task `id` in `project`, or null when there is none. */
+  get(project: string, id: string): TaskRecord | null {
+    const t = this.load(project).get(id);
+    return t === undefined ? null : t;
+  }
+
   /** A new task (rev 1, todo unless `change.state` names another). Its record, or why not. */
   add(change: TaskChange, nowMs: number): TaskRecord | string {
     if (change.project.length === 0) return "a project is needed";

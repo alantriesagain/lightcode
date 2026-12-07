@@ -120,13 +120,14 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
     }
     case "hub.dispatch": {
       const owner = str(a[0]);
-      const fn = Number(a[5]);
+      const fn = Number(a[6]);
       if (client === null) return rt.settled(owner, fn, Promise.resolve(dispatchWhy("no hub")));
       const req = new DispatchRequest();
       req.folder = str(a[1]);
       req.prompt = str(a[2]);
       req.agent = str(a[3]);
       req.resume = str(a[4]);
+      req.task = str(a[5]);
       return rt.settled(
         owner,
         fn,
@@ -172,7 +173,7 @@ export const NAMESPACE_HUB = new PreludePart("hub", `        ensure: (start) => 
         live: () => later("hub.live", id),
         send: (target, text) => later("hub.send", id, String(target), String(text)),
         answerAccess: (target, path, grant, reason) => later("hub.answerAccess", id, String(target), String(path), grant === true, String(reason)),
-        dispatch: (folder, prompt, agent, resume) => later("hub.dispatch", id, String(folder), String(prompt), String(agent ?? ""), String(resume ?? "")),
+        dispatch: (folder, prompt, agent, resume, task) => later("hub.dispatch", id, String(folder), String(prompt), String(agent ?? ""), String(resume ?? ""), String(task ?? "")),
         addTask: (task) => later("hub.addTask", id, task),
         updateTask: (task) => later("hub.updateTask", id, task),
 `);

@@ -139,8 +139,8 @@ const main = async (): Promise<void> => {
   const projects = listProjects(records);
   eqn("every project.json listed", projects.length, 2);
   eq("projects by name", projects[0].id + "," + projects[1].id, "proj-a,proj-b");
-  eq("project a counts", countsOf(projectById(projects, "proj-a").taskCounts), "todo=0,doing=0,blocked=1,done=1,dropped=0");
-  eq("project b counts", countsOf(projectById(projects, "proj-b").taskCounts), "todo=0,doing=1,blocked=0,done=0,dropped=0");
+  eq("project a counts", countsOf(projectById(projects, "proj-a").taskCounts), "todo=0,doing=0,blocked=1,review=0,done=1,dropped=0");
+  eq("project b counts", countsOf(projectById(projects, "proj-b").taskCounts), "todo=0,doing=1,blocked=0,review=0,done=0,dropped=0");
 
   const lines: string[] = [];
   const capture = (line: string): void => {
@@ -177,7 +177,7 @@ const main = async (): Promise<void> => {
   eqn("mode projects json lines", lines.length, 2);
   const projJson = JSON.parse(lines[0]) as { id?: unknown; taskCounts?: unknown };
   eq("mode projects json id", String(projJson.id), "proj-a");
-  ok("mode projects json counts", Array.isArray(projJson.taskCounts) && (projJson.taskCounts as unknown[]).length === 5);
+  ok("mode projects json counts", Array.isArray(projJson.taskCounts) && (projJson.taskCounts as unknown[]).length === 6);
 
   rmSync(base, { recursive: true, force: true });
   done();

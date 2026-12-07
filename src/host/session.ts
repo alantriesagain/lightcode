@@ -181,7 +181,7 @@ export class SessionController extends Controller {
     this.conversation.store = kept;
     if (store !== null && this.recordsRoot.length > 0) historyDir = records.historyPath(record.id);
     const realFolder = realPath(folder);
-    const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realFolder]);
+    const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realFolder], app.args.string("task") ?? "");
     this.journal = journal;
     const config = store !== null ? store.readConfig() : null;
     journal.summaries = config !== null ? config.summaries : "session";
@@ -288,6 +288,9 @@ export class SessionController extends Controller {
       l.agent = j.meta.agent.length > 0 ? j.meta.agent : l.agent;
       l.session = j.meta.id.length > 0 ? j.meta.id : l.session;
       l.state = j.meta.state;
+      l.task = j.meta.task;
+      l.turns = j.meta.turns;
+      l.outcome = j.meta.outcome;
       if (l.title.length === 0) l.title = j.meta.title;
     }
     return l;

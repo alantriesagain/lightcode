@@ -20,6 +20,7 @@ interface Meta {
   costUsd?: unknown;
   turns?: unknown;
   model?: unknown;
+  task?: unknown;
 }
 
 const main = async (): Promise<void> => {
@@ -36,7 +37,7 @@ const main = async (): Promise<void> => {
 
   const plugins: unknown = { claude: { projects } };
   const store = new Store(home);
-  const w = await openLightcode({ folder, recordsRoot: root, plugins });
+  const w = await openLightcode({ folder, recordsRoot: root, plugins, task: "t-42" });
   await w.host.session.useStore(store);
   const c = w.host.conversation;
   const feed = (value: unknown): void => c.receive(JSON.stringify(value));
@@ -63,6 +64,7 @@ const main = async (): Promise<void> => {
   feed(resultRecord(0.5));
   ok("a turn writes its meta.json and events.jsonl", existsSync(metaPath) && existsSync(eventsPath));
   eq("the journal wrote the cost and the turn", String(meta().costUsd) + " " + String(meta().turns), "0.5 1");
+  eq("the --task flag is kept in the meta", String(meta().task ?? ""), "t-42");
   ok("the events hold the turn", readFileSync(eventsPath, "utf8").includes('"kind":"turn.start"') && readFileSync(eventsPath, "utf8").includes('"kind":"turn.end"'));
 
   // The session store renames it, then the journal writes another turn: both fields survive.

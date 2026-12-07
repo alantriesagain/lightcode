@@ -180,6 +180,7 @@ const DISPATCH = {
     prompt: { type: "string", description: "Its first message, sent once the app is up." },
     agent: { type: "string", description: "The agent to use; left out, the folder's default." },
     resume: { type: "string", description: "A session to resume; left out, a new one." },
+    task: { type: "string", description: "The task it works on, a task id in the folder's project; left out, none." },
   },
   required: ["folder", "prompt"],
 };
@@ -451,14 +452,14 @@ lightcode.plugin({
       name: "Dispatch",
       category: "assistant",
       description:
-        "Start a new session in a folder, run by the hub, with the prompt as its first message; the user watches or takes it over with lightcode --attach <key or pid>. Dispatch only when the user asked for it or agreed.",
+        "Start a new session in a folder, run by the hub, with the prompt as its first message and, when given, the task it works on; the user watches or takes it over with lightcode --attach <key or pid>. Dispatch only when the user asked for it or agreed.",
       input: DISPATCH,
       call: async (args) => {
         const folder = str(args.folder).trim();
         const prompt = str(args.prompt);
         if (folder.length === 0) return "Not dispatched: it needs a folder.";
         if (prompt.trim().length === 0) return "Not dispatched: it needs a prompt.";
-        const answer = await api.hub.dispatch(folder, prompt, str(args.agent), str(args.resume));
+        const answer = await api.hub.dispatch(folder, prompt, str(args.agent), str(args.resume), str(args.task));
         if (!answer.ok || answer.pid <= 0) {
           const why = answer.why === "no hub" ? "no hub answers; start one with lightcode --hub" : answer.why.length > 0 ? answer.why : "the hub refused it";
           return "Not dispatched to " + folder + ": " + why + ".";
@@ -471,7 +472,7 @@ lightcode.plugin({
       name: "AddTask",
       category: "assistant",
       description:
-        "Add a task to a project (an id or a folder), with a title, optional state, note and session keys. Use it when the user wants work tracked; it answers the task as it is now, or why not.",
+        "Add a task to a project (an id or a folder), with a title, optional state, note and session keys. Use it when the user wants work tracked; it answers the task (its id included) as it is now, or why not.",
       input: ADD_TASK,
       call: async (args) => {
         const project = str(args.project).trim();

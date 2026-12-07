@@ -287,9 +287,9 @@ const main = async (): Promise<void> => {
   eqn("the projects", projects.length, 1);
   const proj = recordOf(projects[0]);
   eq("a project's id and folders", str(proj?.["id"]) + " " + String(list(proj?.["folders"]).length), projectId + " 1");
-  eq("its tasks counted by state", countsOf(proj), "todo=1,doing=0,blocked=0,done=1,dropped=0");
+  eq("its tasks counted by state", countsOf(proj), "todo=1,doing=0,blocked=0,review=0,done=1,dropped=0");
   const of = recordOf(call("records.projectOf", [folder]));
-  eq("a folder's project", str(of?.["id"]) + " " + countsOf(of), projectId + " todo=1,doing=0,blocked=0,done=1,dropped=0");
+  eq("a folder's project", str(of?.["id"]) + " " + countsOf(of), projectId + " todo=1,doing=0,blocked=0,review=0,done=1,dropped=0");
 
   eq("tasks at their latest revision", idsOf(list(call("records.tasks", [])), "id"), "t1,t3,t2");
   eq("tasks by project", idsOf(list(call("records.tasks", [{ project: projectId }])), "id"), "t1,t2");

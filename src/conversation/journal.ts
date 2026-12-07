@@ -320,11 +320,12 @@ export class Journal {
   lastSummaryTurns = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(sink: JournalSink, conversation: Conversation, agent: string, project: string, folders: string[]) {
+  constructor(sink: JournalSink, conversation: Conversation, agent: string, project: string, folders: string[], task = "") {
     this.sink = sink;
     this.conversation = conversation;
     this.meta.agent = agent;
     this.meta.project = project;
+    this.meta.task = task;
     this.meta.folder = conversation.folder;
     for (const f of folders) this.meta.folders.push(f);
     this.meta.state = IDLE;

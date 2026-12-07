@@ -257,7 +257,7 @@ const main = async (): Promise<void> => {
   ok("Outcomes filters by project", !(await call("Outcomes", { project: pA })).text.includes("acp-s2"));
 
   const projects = await call("Projects", {});
-  ok("Projects lists a project's folders and task counts", projects.text.includes(pA + " alpha folders=" + realpathSync(folderA) + " tasks=todo=1,doing=1,blocked=0,done=0,dropped=0"));
+  ok("Projects lists a project's folders and task counts", projects.text.includes(pA + " alpha folders=" + realpathSync(folderA) + " tasks=todo=1,doing=1,blocked=0,review=0,done=0,dropped=0"));
   ok("Projects lists the other project", projects.text.includes(pB + " beta") && projects.text.includes("done=1"));
 
   const tasks = await call("Tasks", { project: pA });

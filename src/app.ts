@@ -19,6 +19,7 @@ export default defineApp({
     model: { description: "The model for new sessions (default: the models plugin's first, opus[1m])" },
     effort: { description: "The effort level" },
     resume: { description: "Open a session of this folder" },
+    task: { description: "The task this session works on (a task id in the folder's project)" },
     open: { description: "A file to show at start, relative to the folder" },
     prompt: { description: "A message to send as the session's first, once the folder is trusted" },
     log: { description: "The log's file (default: one of this run's own in ~/.lightcode/logs, as config.json's \"log\" says)" },

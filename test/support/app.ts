@@ -24,6 +24,8 @@ export interface OpenOptions {
   folder: string;
   /** The message `--prompt` would give it. */
   prompt?: string;
+  /** The task `--task` would name. */
+  task?: string;
   /** Where the records store lives; "" (the default) keeps sessions in memory and writes nothing. */
   recordsRoot?: string;
   /** Where the hub's state file is read; "" (the default) registers with no hub. */
@@ -74,6 +76,7 @@ export const openLightcode = async (options: OpenOptions): Promise<Lightcode> =>
   // The folder is the app's --dir too, so its main store is that folder's .lightcode, as JSONL files as in the app.
   const args: Record<string, string> = { dir: options.folder };
   if (options.prompt !== undefined) args["prompt"] = options.prompt;
+  if (options.task !== undefined) args["task"] = options.task;
   opened = await openApp(manifest, { args, adapters: [new JsonlAdapterType()] });
   return lightcode.w;
 };

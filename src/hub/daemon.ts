@@ -15,6 +15,7 @@ import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
 import { BUILD_ID } from "../build.ts";
 import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange } from "./protocol.ts";
+import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "../conversation/journal-types.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
 
@@ -157,6 +158,71 @@ export class Hub {
   private register(l: LiveLightcode): void {
     this.lightcodes.set(l.pid, l);
     this.note("registered " + l.key() + " (pid " + String(l.pid) + ")");
+    this.followTask(l);
+  }
+
+  /** The state a task takes from its session's state, and the note it takes with it; null leaves it. */
+  private taskStateFor(l: LiveLightcode, current: string): TaskRecord | null {
+    if (l.state === "working") {
+      const t = new TaskRecord();
+      t.state = TASK_DOING;
+      return t;
+    }
+    if (l.state === "waiting") {
+      const t = new TaskRecord();
+      t.state = TASK_BLOCKED;
+      t.note = "waiting on the user";
+      return t;
+    }
+    if (l.state === "failed") {
+      const t = new TaskRecord();
+      t.state = TASK_BLOCKED;
+      t.note = l.outcome.length > 0 ? l.outcome : "failed";
+      return t;
+    }
+    if (l.state === "limited") {
+      const t = new TaskRecord();
+      t.state = TASK_BLOCKED;
+      t.note = "rate limited";
+      return t;
+    }
+    if (l.state === "idle" && l.turns >= 1 && (current === TASK_DOING || current === TASK_BLOCKED)) {
+      const t = new TaskRecord();
+      t.state = TASK_REVIEW;
+      return t;
+    }
+    return null;
+  }
+
+  /**
+   * A registered session follows its task (ASSISTANT.md, Tasks): its key joins the task's sessions, and
+   * its state moves the task as the table in the protocol says, one revision per actual change. A task
+   * that is done or dropped is never moved.
+   */
+  private followTask(l: LiveLightcode): void {
+    if (l.task.length === 0 || l.project.length === 0 || l.session.length === 0) return;
+    const current = this.tasks.get(l.project, l.task);
+    if (current === null) return;
+    if (current.state === TASK_DONE || current.state === TASK_DROPPED) return;
+    const key = l.key();
+    const sessions = current.sessions.slice();
+    const hadSession = sessions.includes(key);
+    if (!hadSession) sessions.push(key);
+    const next = this.taskStateFor(l, current.state);
+    const state = next !== null ? next.state : current.state;
+    const note = next !== null && next.note.length > 0 ? next.note : current.note;
+    if (hadSession && state === current.state && note === current.note) return;
+    const change = new TaskChange();
+    change.project = l.project;
+    change.id = l.task;
+    change.state = state;
+    change.note = note;
+    change.by = "lightcode";
+    if (!hadSession) {
+      change.sessions = sessions;
+      change.hasSessions = true;
+    }
+    this.tasks.update(change, Date.now());
   }
 
   /** The pid a session key names among the live lightcodes, 0 when none. */
