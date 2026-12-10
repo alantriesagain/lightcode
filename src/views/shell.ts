@@ -219,6 +219,8 @@ export class Shell extends View {
 
   /** A key from the terminal: true when an action took it. The composer's text before it goes on its undo stack when the key changed it. */
   handleKey(e: KeyEvent): boolean {
+    // The kitty keyboard protocol reports Ctrl+[ as Ctrl with the text "[". Vi users press it for Escape.
+    if (e.ctrl && !e.alt && e.key === "char" && e.text === "[") e = new KeyEvent("escape", "", false, false, false);
     trail.reset();
     const d = trail.enter("key", keyName(e));
     // Any key but Ctrl+C cancels its pending "again to quit".

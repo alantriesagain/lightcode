@@ -12,6 +12,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stringWidth } from "@lightstart/light/native/tui/width.ts";
+import { meterRuns } from "@lightstart/tui/meter.ts";
+import { palette } from "@lightstart/tui/palette.ts";
 import { PluginSource, sourcesIn } from "@lightstart/plugins/sources.ts";
 import { NoStateFile } from "@lightstart/kernel/settings.ts";
 import { Store } from "../src/services/store.ts";
@@ -87,6 +89,9 @@ const main = async (): Promise<void> => {
     const u = lightcode.util;
     api.commands.add({ name: "/util", run: () => api.tell([u.width("日本a"), u.clip("abcdef", 4), u.clip("👨‍👩‍👧👨‍👩‍👧x", 3), u.runsWidth(u.pad([{ text: "ab" }], 5)), [12000, 200000, 8400000, 25 * 86400000].map(u.age).join(" "), u.elapsed(65000), u.tokens(1234567)].join(" ")) });
     api.commands.add({ name: "/widths", run: (list) => api.tell(JSON.stringify(JSON.parse(list).map(u.width))) });
+    api.commands.add({ name: "/meter", run: () => api.tell(JSON.stringify(u.meter(0.42, 8, "#ff0000"))) });
+    api.commands.add({ name: "/seg", run: () => api.tell(JSON.stringify(u.segmented(["All 120", "Changed 3"], 1))) });
+    api.commands.add({ name: "/segat", run: (x) => api.tell(String(u.segmentAt(["All 120", "Changed 3"], Number(x)))) });
   } });`;
   w = await make([new PluginSource("utils.js", utils)], "{}");
   w.host.roles.chat.submit("/util");
@@ -94,6 +99,27 @@ const main = async (): Promise<void> => {
   const samples = ["plain", "日本語", "e\u0301", "👍", "👍🏽", "👨‍👩‍👧", "🇧🇷", "🇧🇷🇺🇸x", "❤️", "☀", "⌚", "│─┌ →●▸⎇↻▰▱", "a\tb", "Ａ", "〿", "🌡", "✅ done", "한국"];
   w.host.roles.chat.submit("/widths " + JSON.stringify(samples));
   eq("widths as the screen counts them", w.host.screen.message.peek(), JSON.stringify(samples.map(stringWidth)));
+  w.host.roles.chat.submit("/meter");
+  const meter = meterRuns(0.42, 8, "#ff0000", palette.track).map((r) => ({ text: r.text, fg: r.fg, bg: r.bg }));
+  eq("the meter is light's meter, cell for cell", w.host.screen.message.peek(), JSON.stringify(meter));
+  w.host.roles.chat.submit("/seg");
+  eq(
+    "the segmented toggle: the active label bold on the selected background",
+    w.host.screen.message.peek(),
+    JSON.stringify([
+      { text: " All 120 ", fg: palette.dim },
+      { text: "│", fg: palette.dim },
+      { text: " Changed 3 ", fg: palette.link, bold: true, bg: palette.selectedBg },
+    ]),
+  );
+  w.host.roles.chat.submit("/segat 1");
+  eq("a press on a segment", w.host.screen.message.peek(), "0");
+  w.host.roles.chat.submit("/segat 9");
+  eq("a press on the separator is no segment", w.host.screen.message.peek(), "-1");
+  w.host.roles.chat.submit("/segat 10");
+  eq("the second segment starts after the separator", w.host.screen.message.peek(), "1");
+  w.host.roles.chat.submit("/segat 21");
+  eq("past the last segment", w.host.screen.message.peek(), "-1");
   w.host.kernel.stop();
 
   const runaway = `lightcode.plugin({ id: "runaway", activate(api) {

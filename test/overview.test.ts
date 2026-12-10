@@ -239,6 +239,7 @@ const main = async (): Promise<void> => {
     const start = w.shell.xOf("overview");
     const end = at >= 0 && at + 1 < ids.length ? w.shell.xOf(ids[at + 1]) : screen.w;
     const columnBg = parseColor(palette.tintOf("overview", false));
+    const trackBg = parseColor(palette.track);
     const oldBg = parseColor("#0b0d10");
     let wrong = 0;
     let old = 0;
@@ -248,7 +249,7 @@ const main = async (): Promise<void> => {
       if (screen.rowText(y, start, end).trim().length === 0) continue;
       for (let x = start; x < end; x++) {
         const bg = screen.bg[y * screen.w + x];
-        if (screen.rowText(y, x, x + 1) === " " && bg !== columnBg) wrong += 1;
+        if (screen.rowText(y, x, x + 1) === " " && bg !== columnBg && bg !== trackBg) wrong += 1;
         if (bg === oldBg) old += 1;
       }
     }
@@ -266,6 +267,7 @@ const main = async (): Promise<void> => {
   ok("Inbox: the placeholder", inbox.includes("Inbox"));
   ok("the status line: today's cost, tokens and turns", inbox.includes("$") && inbox.includes("tok") && inbox.includes("turns"));
   ok("the status line: the 5-hour and week limits with resets", inbox.includes("5h") && inbox.includes("@") && inbox.includes("wk"));
+  ok("the status line: a meter before each percent", inbox.includes("5h ████▎") && inbox.includes(" 42% @") && inbox.includes("wk ███████▏") && inbox.includes(" 71%"));
   ok("the status line: running, waiting and stuck", inbox.includes("run ") && inbox.includes("wait ") && inbox.includes("stuck "));
 
   eq("Tab goes to Sessions", String((tab(), host.activeIndex())), "1");

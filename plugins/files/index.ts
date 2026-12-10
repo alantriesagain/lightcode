@@ -8,8 +8,7 @@
 type Run = lightcode.Run;
 
 const T = lightcode.theme;
-const ALL = " All ";
-const CHANGED = " Changed ";
+const { segmented, segmentAt } = lightcode.util;
 const ON_BG = T.selected;
 const MARK_COLORS = T.marks;
 
@@ -46,6 +45,8 @@ lightcode.plugin({
     /** The open file's row, highlighted, and the row the keyboard is on. */
     let selected = "";
     let cursor = 0;
+    /** The switch's labels: every file, or only the changed ones. */
+    const labels = (): string[] => ["All " + total, "Changed " + String(changed)];
 
     /** The rows again from the tree, the open folders and the switch. */
     const layout = (): void => {
@@ -107,12 +108,11 @@ lightcode.plugin({
       count: () => rows.length,
       rows: (from, count) => rows.slice(from, from + count).map((r) => rowOf(r, selected)),
       badge: () => (changed > 0 ? [{ text: String(changed), fg: T.warn }] : []),
-      info: () => [
-        { text: ALL + total, fg: changedOnly ? T.dim : T.link, bold: !changedOnly, bg: changedOnly ? "" : ON_BG },
-        { text: "│", fg: T.dim },
-        { text: CHANGED + String(changed) + " ", fg: changedOnly ? T.link : T.dim, bold: changedOnly, bg: changedOnly ? ON_BG : "" },
-      ],
-      infoPress: (x) => showChanged(x >= ALL.length + total.length + 1),
+      info: () => segmented(labels(), changedOnly ? 1 : 0),
+      infoPress: (x) => {
+        const at = segmentAt(labels(), x);
+        if (at >= 0) showChanged(at === 1);
+      },
       press: (row) => {
         cursor = row;
         activate(rows[row]);

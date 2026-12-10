@@ -11,6 +11,8 @@ import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
 import { LinePress, LineView } from "@lightstart/tui/line-view.ts";
 import { type CustomEvent, type KeyEvent, View, html, signal } from "@lightstart/light/native/tui";
 import { palette } from "@lightstart/tui/palette.ts";
+import { glyphs } from "@lightstart/tui/glyphs.ts";
+import { levelColor, meterRuns } from "@lightstart/tui/meter.ts";
 import { clipText } from "@lightstart/tui/text.ts";
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
@@ -29,7 +31,6 @@ const BLUE = "#7aa2f7";
 const AMBER = "#fbbf24";
 const TEAL = "#2dd4bf";
 
-const FILTERS = ["all", "open", "done"];
 const KIND_LABELS = ["turn ok", "failed", "request", "commit", "note"];
 const KIND_COLORS = [TEAL, RED, VIOLET, BLUE, AMBER];
 const BOARD_STATES = ["doing", "blocked", "review", "todo"];
@@ -323,12 +324,13 @@ export class OverviewHost extends ColumnTabHost {
   private deviceTestText = "";
   private deviceSelected = 0;
   private deviceStarts: number[] = [];
+  /** The detail line holding the selected device's trust switch (-1 when there is none). */
+  private trustAt = -1;
   private devicesOff = false;
   private devicesPulling = false;
   private sessionSelected = 0;
   private doneSelected = 0;
   private doneStarts: number[] = [];
-  private taskFilter = 0;
   private inbox: OpenRequest[] = [];
   private inboxSelected = 0;
   private inboxCursor = 0;
@@ -803,14 +805,22 @@ export class OverviewHost extends ColumnTabHost {
     return true;
   }
 
-  /** `x` toggles the selected device's trust after a confirmation line. */
+  /** `x`, or a press on the detail's switch: trust the device after a confirmation, or stop at once. */
   deviceTrust(): boolean {
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     const d = this.selectedDevice();
     if (d === null || !this.isRegistered(d) || d.id === "local") return false;
     const name = d.name.length > 0 ? d.name : d.id;
-    this.beginEdit(d.trusted ? "device-untrust" : "device-trust", (d.trusted ? "Stop letting agents use " + name + " without asking? y/n " : "Let agents use " + name + " without asking? y/n "));
+    if (d.trusted) {
+      const svc = this.devicesSvc;
+      if (svc === null) return false;
+      svc.setTrusted(d.id, false);
+      this.notice = "untrusted";
+      void this.pullDeviceList();
+      return true;
+    }
+    this.beginEdit("device-trust", "Let agents use " + name + " without asking? y/n ");
     this.edit!.deviceId = d.id;
     return true;
   }
@@ -837,15 +847,6 @@ export class OverviewHost extends ColumnTabHost {
       this.doneSelected = clamp(this.doneSelected, this.analytics.done(Date.now()).length);
       this.bump();
     }
-    return true;
-  }
-
-  /** Cycle the Tasks tab's filter: all, open, done (kept for the keys that already bind it). */
-  filter(): boolean {
-    if (this.edit !== null) return false;
-    if (this.active().id !== "tasks") return false;
-    this.taskFilter = (this.taskFilter + 1) % FILTERS.length;
-    this.bump();
     return true;
   }
 
@@ -898,6 +899,15 @@ export class OverviewHost extends ColumnTabHost {
       this.deviceSelected = clamp(picked, this.deviceRowsAll.length);
       this.bump();
     }
+  }
+
+  /** A press on a detail line: the Devices tab's trust switch, else the list's own selection. */
+  pressDetail(index: number, column: number): void {
+    if (this.active().id === "devices" && index === this.trustAt) {
+      this.deviceTrust();
+      return;
+    }
+    this.pressRow(index, column);
   }
 
   /** Read the devices and the peers daemon's state into the Devices tab, at most every 30 s unless forced. */
@@ -1236,6 +1246,7 @@ export class OverviewHost extends ColumnTabHost {
 
   private deviceDetailLines(width: number): Line[] {
     const out: Line[] = [];
+    this.trustAt = -1;
     const d = this.selectedDevice();
     if (d === null) return out;
     out.push(this.headerLine(" details"));
@@ -1250,7 +1261,13 @@ export class OverviewHost extends ColumnTabHost {
     out.push(this.headerLine(" model    " + (d.model.length > 0 ? d.model : "-")));
     out.push(this.headerLine(" os       " + (d.os.length > 0 ? d.os : "-")));
     out.push(this.headerLine(" seen     " + (d.lastSeenMs > 0 ? agoText(Date.now() - d.lastSeenMs) : d.online ? "now" : "-")));
-    out.push(this.headerLine(" trusted  " + (d.trusted ? "yes" : "no")));
+    const trust = new Line();
+    const mark = trust.add(" " + (d.trusted ? glyphs.switchOn : glyphs.switchOff), d.trusted ? palette.link : MUTED);
+    mark.bold = d.trusted;
+    const label = trust.add(" trusted", d.trusted ? VALUE : MUTED);
+    label.bold = d.trusted;
+    this.trustAt = out.length;
+    out.push(trust);
     if (this.deviceTestId === d.id && this.deviceTestText.length > 0) out.push(this.headerLine(" test     " + truncate(this.deviceTestText, Math.max(4, width - 11))));
     this.pushGrants(out, d);
     this.pushDeviceEvents(out, d, width);
@@ -1368,22 +1385,41 @@ export class OverviewHost extends ColumnTabHost {
     const dot = (target: Line): void => {
       target.add(" \u00b7 ", MUTED);
     };
+    const meter = (target: Line, fraction: number): void => {
+      const f = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction;
+      for (const run of meterRuns(f, 10, levelColor(f), palette.track)) target.runs.push(run);
+    };
+    const limits = (target: Line): void => {
+      target.add("5h ", MUTED);
+      if (s.fiveHourPercent < 0) target.add("-", VALUE);
+      else {
+        meter(target, s.fiveHourPercent / 100);
+        target.add(" " + String(Math.round(s.fiveHourPercent)) + "%", VALUE);
+      }
+      target.add(" @" + clockText(s.fiveHourResetsAt), VALUE);
+      dot(target);
+      target.add("wk ", MUTED);
+      if (s.weekPercent < 0) target.add("-", VALUE);
+      else {
+        meter(target, s.weekPercent / 100);
+        target.add(" " + String(Math.round(s.weekPercent)) + "%", VALUE);
+      }
+    };
     pair("", "$" + s.costToday.toFixed(2));
     dot(line);
     pair("", compact(s.tokensToday) + " tok");
     dot(line);
     pair("", plural(s.turnsToday, "turn"));
-    dot(line);
-    pair("5h ", (s.fiveHourPercent < 0 ? "-" : String(Math.round(s.fiveHourPercent)) + "%") + " @" + clockText(s.fiveHourResetsAt));
-    dot(line);
-    pair("wk ", s.weekPercent < 0 ? "-" : String(Math.round(s.weekPercent)) + "%");
-    if (this.notice.length > 0) {
-      dot(line);
-      line.add(truncate(this.notice, Math.max(4, width - 60)), AMBER);
-    }
-    // A narrow column keeps the counts on a line of their own.
+    // A narrow column keeps the limits and the counts on lines of their own.
     if (width < 96) {
+      if (this.notice.length > 0) {
+        dot(line);
+        line.add(truncate(this.notice, Math.max(4, width - 60)), AMBER);
+      }
       out.push(line);
+      const rate = new Line();
+      limits(rate);
+      out.push(rate);
       const counts = new Line();
       counts.add("run ", MUTED);
       counts.add(String(s.running), VALUE);
@@ -1395,6 +1431,12 @@ export class OverviewHost extends ColumnTabHost {
       counts.add(String(s.stuck), VALUE);
       out.push(counts);
       return out;
+    }
+    dot(line);
+    limits(line);
+    if (this.notice.length > 0) {
+      dot(line);
+      line.add(truncate(this.notice, Math.max(4, width - 60)), AMBER);
     }
     dot(line);
     pair("run ", String(s.running));
@@ -1661,12 +1703,12 @@ export class OverviewHost extends ColumnTabHost {
       void this.pullDeviceList();
       return;
     }
-    if (edit.mode === "device-trust" || edit.mode === "device-untrust") {
+    if (edit.mode === "device-trust") {
       const svc = this.devicesSvc;
       if (svc === null) return;
       if (text.toLowerCase() === "y") {
-        svc.setTrusted(edit.deviceId, edit.mode === "device-trust");
-        this.notice = edit.mode === "device-trust" ? "trusted" : "untrusted";
+        svc.setTrusted(edit.deviceId, true);
+        this.notice = "trusted";
       }
       void this.pullDeviceList();
       return;
@@ -2096,9 +2138,15 @@ class OverviewHostView extends View {
   override render(): unknown {
     const host = this.host;
     host.shown.value;
-    return html`<div flex=1 direction="column" @press=${(e: CustomEvent) => {
-      const press = e.detail;
-      if (press instanceof LinePress) host.pressRow(press.index, press.column);
-    }}>${host.status()}${host.active().view}${host.detail()}</div>`;
+    return html`<div flex=1 direction="column">
+      <div flex=1 direction="column" @press=${(e: CustomEvent) => {
+        const press = e.detail;
+        if (press instanceof LinePress) host.pressRow(press.index, press.column);
+      }}>${host.status()}${host.active().view}</div>
+      <div @press=${(e: CustomEvent) => {
+        const press = e.detail;
+        if (press instanceof LinePress) host.pressDetail(press.index, press.column);
+      }}>${host.detail()}</div>
+    </div>`;
   }
 }

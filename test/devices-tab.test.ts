@@ -7,7 +7,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeyEvent } from "@lightstart/light/native/tui";
+import { KeyEvent, MouseEvent, hitTest } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
@@ -123,6 +123,32 @@ const main = async (): Promise<void> => {
     while (Date.now() < stop && !fn()) await wait(100);
     return fn();
   };
+  /** A press on the detail's trust switch row, the way a user clicks it. */
+  const pressTrust = (): boolean => {
+    const headless = new Headless(w.shell, 220, 50);
+    w.shell.resize(220);
+    const screen = headless.paint();
+    const x0 = w.shell.xOf("overview");
+    const width = w.shell.widthOf("overview");
+    let pressed = false;
+    for (let y = 0; y < screen.h; y++) {
+      const row = screen.rowText(y, x0, x0 + width);
+      let at = row.indexOf("━━● trusted");
+      if (at < 0) at = row.indexOf("○── trusted");
+      if (at < 0) continue;
+      const col = x0 + at;
+      const target = hitTest(headless.root, col, y);
+      if (target !== null) {
+        target.dispatch(new MouseEvent("mousedown", col, y, 0, false, false, false));
+        target.dispatch(new MouseEvent("mouseup", col, y, 0, false, false, false));
+        pressed = true;
+      }
+      break;
+    }
+    headless.paint();
+    headless.unmount();
+    return pressed;
+  };
 
   w.host.screen.focus("overview");
   for (let i = 0; i < 6; i++) key("tab", "");
@@ -213,6 +239,21 @@ const main = async (): Promise<void> => {
   type("y");
   key("enter", "");
   ok("x makes the device trusted", await untilFile(() => findDevice(store, "buildbox")?.["trusted"] === true));
+  ok("the detail draws the switch on", (await until("━━● trusted")).includes("━━● trusted"));
+
+  key("char", "x");
+  ok("x on a trusted device takes trust away at once", await untilFile(() => findDevice(store, "buildbox")?.["trusted"] === false));
+  const freed = await until("○── trusted");
+  ok("the detail draws the switch off, with no confirmation", freed.includes("○── trusted") && !freed.includes("Stop letting agents use Box2"));
+
+  ok("a press on the switch row asks before trusting", pressTrust() && (await until("Let agents use Box2 without asking")).includes("Let agents use Box2 without asking? y/n"));
+  type("y");
+  key("enter", "");
+  ok("and a y trusts it", await untilFile(() => findDevice(store, "buildbox")?.["trusted"] === true));
+  await until("━━● trusted");
+
+  ok("a press on the switch row takes trust away at once", pressTrust() && (await untilFile(() => findDevice(store, "buildbox")?.["trusted"] === false)));
+  await until("○── trusted");
 
   key("char", "d");
   const removing = await until("Remove Box2");

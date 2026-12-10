@@ -273,8 +273,8 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `clipboard` | `copy(text)`: OSC 52, or xclip/xsel/wl-copy where the terminal does not take it (config.json's `"clipboard"`); `history()`: the texts lightcode copied during this run, newest first, at most 50, in memory only |
 | `every`, `after` | a timer while the plugin runs; once, later |
 | `settings` | `section()` (its part of config.json), `state()` and `setState(value)` (kept in `~/.lightcode/state.json`) |
-| `lightcode.util` | `width`, `clip`, `clipRuns`, `pad`, `runsWidth` in terminal cells as the screen counts them; `age`, `elapsed`, `tokens` |
-| `lightcode.theme` | the colors the core draws with, by what they mean (`dim`, `ok`, `bad`, `warn`, `think`, `link`, `code`, `prompt`, `selected`, `shown`, `fresh`, `band`, `marks` by git mark), and `spinner(now)`: a plugin drawn with them changes with the core's look (src/theme.ts) |
+| `lightcode.util` | `width`, `clip`, `clipRuns`, `pad`, `runsWidth` in terminal cells as the screen counts them; `age`, `elapsed`, `tokens`; `meter(fraction, cells, fg, trackBg?)` a bar of eighth cells on the track, `segmented(labels, active, opts?)` a toggle with the active label bold on the selected background, and `segmentAt(labels, x)` the segment a press hit |
+| `lightcode.theme` | the colors the core draws with, by what they mean (`dim`, `ok`, `bad`, `warn`, `think`, `link`, `code`, `prompt`, `selected`, `track`, `shown`, `fresh`, `band`, `marks` by git mark), and `spinner(now)`: a plugin drawn with them changes with the core's look (src/theme.ts) |
 
 A row the core draws is a string or `{ bg, runs: [{ text, fg, bg, bold, dim, italic, underline }] }`;
 colors are `#rrggbb`, `0` to `255` or a name. A tab draws only the rows its window shows

@@ -63,12 +63,9 @@ const COLOR = /^(#[0-9a-fA-F]{6}|[0-9]{1,3}|default|gray|grey|black|red|green|ye
 const run = (text: string, fg: string, more?: Partial<Run>): Run => ({ text, fg, ...more });
 const safeColor = (c: string): string => (COLOR.test(c) ? c : "");
 
-const { width, runsWidth, clip, clipRuns, tokens, elapsed } = lightcode.util;
+const { width, runsWidth, clip, clipRuns, tokens, elapsed, meter } = lightcode.util;
 const percentColor = (pct: number): string => (pct < 50 ? OK : pct < 80 ? WARN : BAD);
-const bar = (pct: number): Run[] => {
-  const filled = Math.max(0, Math.min(8, Math.round((pct / 100) * 8)));
-  return [run("▰".repeat(filled), percentColor(pct)), run("▱".repeat(8 - filled), DIM)];
-};
+const bar = (pct: number): Run[] => meter(pct / 100, 8, percentColor(pct));
 /** Time until `epochSeconds` as "3h54m", "2d0h" or "12m". */
 const countdown = (epochSeconds: number, now: number): string => {
   const s = Math.max(0, Math.round(epochSeconds - now / 1000));

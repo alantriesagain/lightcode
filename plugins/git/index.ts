@@ -119,14 +119,9 @@ lightcode.plugin({
       const bg = index === selected && r.kind !== "compare" ? SELECTED_BG : "";
       const now = Date.now();
       if (r.kind === "compare") {
-        const runs: Run[] = [{ text: COMPARE, fg: DIM }];
         const kinds = visibleBases();
-        kinds.forEach((b, i) => {
-          const on = b === base;
-          runs.push({ text: " " + BASE_NAMES[BASES.indexOf(b)] + " ", fg: on ? T.link : DIM, bold: on, bg: on ? SELECTED_BG : "" });
-          if (i < kinds.length - 1) runs.push({ text: "│", fg: DIM });
-        });
-        return { runs };
+        const labels = kinds.map((b) => BASE_NAMES[BASES.indexOf(b)]);
+        return { runs: [{ text: COMPARE, fg: DIM }, ...u.segmented(labels, kinds.indexOf(base))] };
       }
       if (r.kind === "note" || r.kind === "empty" || r.kind === "more") return { bg, runs: [{ text: "   " + u.clip(r.text ?? "", Math.max(1, width - 3)), fg: r.kind === "note" ? T.warn : r.kind === "more" ? T.link : DIM }] };
       if (r.kind === "section") {
@@ -311,17 +306,11 @@ lightcode.plugin({
       const r = rows[selected];
       if (r === undefined) return;
       if (r.kind === "compare") {
-        if (x < 0) cycleBase();
-        else {
-          let pick = "";
-          let at = COMPARE.length;
-          for (const b of visibleBases()) {
-            const w = BASE_NAMES[BASES.indexOf(b)].length + 2;
-            if (x >= at && x < at + w) pick = b;
-            at += w + 1;
-          }
-          if (pick.length > 0) void setBase(pick, false);
-        }
+        const kinds = visibleBases();
+        const labels = kinds.map((b) => BASE_NAMES[BASES.indexOf(b)]);
+        const at = x < 0 ? -1 : u.segmentAt(labels, x - COMPARE.length);
+        if (at >= 0) void setBase(kinds[at], false);
+        else if (x < 0) cycleBase();
       } else if (r.kind === "section") {
         const open = !folded.has(r.section ?? "");
         if (how === "enter" || (how === "left") === open) {

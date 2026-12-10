@@ -18,6 +18,7 @@ export const themeJson = (): string => {
     ["code", palette.code],
     ["prompt", palette.promptFg],
     ["selected", palette.selectedBg],
+    ["track", palette.track],
     ["shown", palette.shownBg],
     ["fresh", palette.fresh],
     ["band", palette.bandBg],

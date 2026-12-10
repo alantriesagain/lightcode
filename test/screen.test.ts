@@ -115,7 +115,7 @@ const main = async (): Promise<void> => {
     return shown[1].slice(x, x + app.shell.widthOf(column)).replace(/[▏▕]/g, " ").trim().replace(/\s+/g, " ");
   };
   eq("the tabs on the top edge of the side column, with their badges", tabs(lines), "Files 2 Sessions 2");
-  ok("and the switch: all files, changed ones", has(lines, " All 3│ Changed 2 "));
+  ok("and the switch: all files, changed ones", has(lines, " All 3 │ Changed 2 "));
   ok("the tools column beside the chat: its Tools, Available and Agents tabs on its top edge", app.shell.xOf("tools") === app.shell.widthOf("chat") && tabs(lines, "tools") === "Tools Available Agents");
   ok("the calls' status beside them on the band", has(lines, "R 0 W 0 X 0 A 0"));
   const secondTab = lines[1].indexOf("Available");
@@ -172,11 +172,11 @@ const main = async (): Promise<void> => {
   app.shell.handleKey(key("char", "p"));
   lines = screen();
   ok("p moves back", has(lines, "+ const line3 = 33;"));
-  ok("unwrapped: a long line runs past the edge, the footer's box empty", has(lines, "[ ] wrap lines") && !has(lines, " item19];"));
+  ok("unwrapped: a long line runs past the edge, the footer's switch off", has(lines, "○── wrap lines") && !has(lines, " item19];"));
   app.shell.handleKey(key("char", "w"));
   lines = screen();
   const longRow = rowOf(lines, "  const line11 = [");
-  ok("w wraps: the long line continues on the rows below, at a space", app.code.pane.wrap.peek() && has(lines, "[x] wrap lines") && longRow > 0 && lines[longRow + 1].includes("item") && has(lines, "item19];"));
+  ok("w wraps: the long line continues on the rows below, at a space", app.code.pane.wrap.peek() && has(lines, "━━● wrap lines") && longRow > 0 && lines[longRow + 1].includes("item") && has(lines, "item19];"));
   ok("the column keeps a right margin", lines.every((l) => !l.includes("item19];│")));
   const wrapPos = app.code.pane.position();
   app.shell.handleKey(key("char", "n"));
@@ -184,11 +184,11 @@ const main = async (): Promise<void> => {
   ok("n moves through the changes by code line while wrapped", has(lines, "+ const line50 = 500;") && app.code.pane.position() !== wrapPos);
   app.shell.handleKey(key("char", "p"));
   const footer = rowOf(screen(), "wrap lines");
-  const boxCol = screen()[footer].indexOf("[x]");
+  const boxCol = screen()[footer].indexOf("━━●");
   const box = hitTest(root, boxCol, footer);
   if (box !== null) box.dispatch(new MouseEvent("mousedown", boxCol, footer, 0, false, false, false));
   lines = screen();
-  ok("a press on the box unwraps, the top line kept", !app.code.pane.wrap.peek() && has(lines, "[ ] wrap lines") && has(lines, "+ const line3 = 33;"));
+  ok("a press on the switch unwraps, the top line kept", !app.code.pane.wrap.peek() && has(lines, "○── wrap lines") && has(lines, "+ const line3 = 33;"));
 
   const readme = rowOf(lines, "README.md");
   ok("README.md is in the tree", readme > 0);
@@ -331,7 +331,7 @@ const main = async (): Promise<void> => {
   await openFolder(other);
   app = currentLightcode();
   lines = screen();
-  ok("/open again switches the folder: its files, outside git", has(lines, " All 1│ Changed 0 ") && has(lines, "plain.txt") && !has(lines, "app.js") && app.host.workspace.folder === other);
+  ok("/open again switches the folder: its files, outside git", has(lines, " All 1 │ Changed 0 ") && has(lines, "plain.txt") && !has(lines, "app.js") && app.host.workspace.folder === other);
   ok("and the chat starts over there", has(lines, "A new session in this folder"));
   eq("and the chosen agent talks to the new conversation", app.host.conversation.agent.owner, "claude");
   await openFolder(repo);

@@ -9,7 +9,8 @@ import { palette } from "@lightstart/tui/palette.ts";
 import { ADDED, CodeFile, CodeLine, REMOVED } from "./diff.ts";
 import { languageForPath, TOKEN_COLORS, tokenStyle } from "@lightstart/highlight";
 import { Line, LinePress, LineSource, LineView, Run } from "@lightstart/tui/line-view.ts";
-import { type CustomEvent, type MouseEvent, View, html, signal, sliceCells, stringWidth } from "@lightstart/light/native/tui";
+import { Switch } from "@lightstart/tui/switch.ts";
+import { type CustomEvent, View, html, signal, sliceCells, stringWidth } from "@lightstart/light/native/tui";
 
 
 /** A line's text as runs in its tokens' colors (removed lines a shade dimmer). */
@@ -253,11 +254,17 @@ export class CodePane extends View {
   private fileTop = 0;
   /** What a press on a row does while a subagent's steps or a plugin's rows are shown; null for a file. */
   onPress: ((index: number) => void) | null = null;
+  /** The footer's wrap switch, wired to `wrap` and `toggleWrap`. */
+  readonly wrapSwitch = new Switch();
 
   constructor() {
     super();
     this.box.flex = 1;
     this.view.setSource(this.source);
+    this.wrapSwitch.label.value = "wrap lines";
+    this.wrapSwitch.onChange = (checked: boolean) => {
+      if (checked !== this.wrap.peek()) this.toggleWrap();
+    };
   }
 
   /** Long lines wrapped onto the rows below (the footer's box shows it). */
@@ -274,6 +281,7 @@ export class CodePane extends View {
     this.view.top = s.rowOf(top);
     this.view.follow = false;
     this.wrap.value = s.wrap;
+    this.wrapSwitch.checked.value = s.wrap;
     this.view.refresh();
     const fn = this.onWrap;
     if (fn !== null) fn();
@@ -391,9 +399,7 @@ export class CodePane extends View {
     return html`<div flex=1>
       <p wrap="none" bg=${palette.bandBg}><span bold>${" " + (path.length > 0 ? path : "no file")}</span><span fg=${palette.markColors().get(mark) ?? "default"} bold>${mark.length > 0 ? " " + mark : ""}</span><span fg=${palette.think}>${commit.length > 0 ? " @ " + commit : ""}</span><span fg=${palette.dim}>${header.length > 0 ? "  " + header : ""}${commit.length > 0 ? " · Esc back to the work tree" : ""}</span></p>
       ${this.view}
-      <div direction="row" bg=${palette.bandBg}><div flex=1><p wrap="none"><span fg=${palette.dim}>${this.footer(path)}</span></p></div><div @mousedown=${(e: MouseEvent) => {
-        if (e.button === 0) this.toggleWrap();
-      }}><p wrap="none"><span fg=${this.wrap.value ? palette.link : palette.dim} bold=${this.wrap.value}>${this.wrap.value ? "[x] " : "[ ] "}</span><span fg=${palette.dim}>wrap lines </span></p></div></div>
+      <div direction="row" bg=${palette.bandBg}><div flex=1><p wrap="none"><span fg=${palette.dim}>${this.footer(path)}</span></p></div>${this.wrapSwitch}</div>
     </div>`;
   }
 

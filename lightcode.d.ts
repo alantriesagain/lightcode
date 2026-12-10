@@ -1699,6 +1699,8 @@ declare namespace lightcode {
     fresh: string;
     /** The status band's background. */
     band: string;
+    /** A meter's track, behind its full and empty cells. */
+    track: string;
     /** A file's git mark's color: M, A, U, D, R, !, and • for a folder holding changes. */
     marks: Record<string, string>;
     frames: readonly string[];
@@ -1720,6 +1722,12 @@ declare namespace lightcode {
     elapsed(ms: number): string;
     /** "950", "12k", "1.2M". */
     tokens(n: number): string;
+    /** A bar of `cells` cells for `fraction` (0 to 1): full cells, one eighth-cell partial, the rest spaces, all on `trackBg` (the theme's `track` by default). */
+    meter(fraction: number, cells: number, fg: string, trackBg?: string): Run[];
+    /** A segmented toggle: each label between spaces, separated by "│", the active one bold on `bg` (the theme's `selected`) in `fg` (the theme's `link`), the others dim. */
+    segmented(labels: string[], active: number, opts?: { fg?: string; bg?: string }): Run[];
+    /** The segment of `segmented(labels, …)` at cell `x`, or -1 (a separator is no segment). */
+    segmentAt(labels: string[], x: number): number;
     /** The grapheme clusters of `text`, as the composer's caret counts them. */
     graphemes(text: string): string[];
     /** `v` when it is a string, else "". */

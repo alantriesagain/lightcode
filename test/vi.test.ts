@@ -171,6 +171,7 @@ const main = async (): Promise<void> => {
   eq("x typed", state() + " " + pane.label.peek(), '["abx"] @0:3 You');
   w.host.roles.chat.submit("/keymap vi");
   eq("back to vi: insert mode", pane.label.peek(), "-- INSERT --");
+  ok("Ctrl+[ is Escape: normal mode", press("char", "[", true) && pane.label.peek() === "-- NORMAL --");
 
   closeLightcode(w);
   rmSync(folder, { recursive: true, force: true });
