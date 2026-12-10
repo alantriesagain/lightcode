@@ -15,7 +15,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Item, TEXT, Turn } from "../src/conversation/model.ts";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
 import type { Lightcode } from "../src/compose.ts";
@@ -111,6 +111,10 @@ const main = async (): Promise<void> => {
   eq("a retired plugin's token is refused", await send(url, "/mcp", probeToken, "POST", "{}"), "401 text/plain unauthorized");
   ok("and its config file is gone", !existsSync(probeFile));
   ok("a new ask makes a new token", mcp.tokenFor("probe") !== probeToken);
+  const gone = mcp.configFile("probe");
+  rmSync(dirname(gone), { recursive: true, force: true });
+  const remade = mcp.configFile("probe");
+  ok("a config folder removed under a long run is made again", existsSync(remade) && dirname(remade) !== dirname(gone));
   const forClaude = await send(url, "/mcp", claudeToken, "POST", '{"jsonrpc":"2.0","id":"c","method":"tools/list"}');
   eq("the ask plugin's tools are kept from Claude Code, which has its own", (JSON.parse(forClaude.slice(forClaude.indexOf("{"))) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name).join(","), "RequestAccess,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,echo,boom,hold,ctx,cancel,cancelled");
   ok("and a call of one with its token finds no such tool", (await send(url, "/mcp", claudeToken, "POST", '{"jsonrpc":"2.0","id":"d","method":"tools/call","params":{"name":"AskUser","arguments":{}}}')).includes("lightcode has no tool AskUser"));

@@ -5,10 +5,10 @@
 // PresentPlan); a tool added while the CLI runs (a plugin file saved) is picked up at the turn's end,
 // when the CLI stops and the next message starts it again on the same session. Against the fake
 // CLI replaying a turn that asks a question, so the turn stays open while the plugin is saved.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { openLightcode } from "./support/app.ts";
@@ -92,6 +92,22 @@ const main = async (): Promise<void> => {
   ok("the question answered, the turn ends and the CLI stops to pick the new tool up", await until(() => !c.started, 10000) && logs.some((l) => l.includes("claude stopped to pick up the harness")) && !logs.some((l) => l.includes("Claude exited during the turn")));
   c.send("again", []);
   ok("the next message starts it again on the same session, with the server", await until(() => c.started && readFileSync(args, "utf8").includes("--resume\n" + sid) && readFileSync(args, "utf8").includes("--mcp-config"), 10000));
+
+  /** The argument after --mcp-config the CLI was last started with. */
+  const configArg = (): string => {
+    const a = readFileSync(args, "utf8").split("\n");
+    const i = a.indexOf("--mcp-config");
+    return i >= 0 ? a[i + 1] : "";
+  };
+  // The config file's folder removed under a long run (a /tmp cleaner): the next start names the
+  // config inline, and the one after that has the core's file again.
+  if (file.startsWith("/")) rmSync(dirname(file), { recursive: true, force: true });
+  c.reset();
+  c.send("inline", []);
+  ok("a start with the config file gone names the config inline", await until(() => c.started && configArg().startsWith('{"mcpServers"'), 10000));
+  c.reset();
+  c.send("file", []);
+  ok("the start after that names a file again, which exists", await until(() => c.started && configArg().length > 0 && !configArg().startsWith("{") && existsSync(configArg()), 10000));
 
   c.kill();
   mcp.close();

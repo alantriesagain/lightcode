@@ -10,7 +10,7 @@
 import { randomBytes } from "node:crypto";
 import { isRecord } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -185,7 +185,8 @@ export class McpServer {
   configFile(owner: string, only: string[] = []): string {
     if (this.url.length === 0) return "";
     try {
-      if (this.runDir.length === 0) this.runDir = mkdtempSync(join(tmpdir(), this.name + "-mcp-"));
+      // A folder removed under a long run (a /tmp cleaner) is made again.
+      if (this.runDir.length === 0 || !existsSync(this.runDir)) this.runDir = mkdtempSync(join(tmpdir(), this.name + "-mcp-"));
       const name = only.length > 0 ? owner + "-" + only.join("-").replace(/[^A-Za-z0-9_.-]/g, "_") : owner;
       const path = join(this.runDir, name + ".json");
       writeFileSync(path, '{"mcpServers":{' + JSON.stringify(this.name) + ':{"type":"http","url":' + JSON.stringify(this.url) + ',"headers":{"Authorization":' + JSON.stringify("Bearer " + this.tokenFor(owner, only)) + "}}}}\n", { mode: 0o600 });

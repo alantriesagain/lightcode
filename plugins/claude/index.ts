@@ -627,7 +627,11 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     command.push("--permission-mode", permissionModeOf(approval));
     if (o.effort.length > 0) command.push("--effort", o.effort);
     const s = server;
-    if (s !== null) command.push("--mcp-config", s.file.length > 0 ? s.file : JSON.stringify({ mcpServers: { lightcode: { type: "http", url: s.url, headers: Object.fromEntries(s.headers.map((h) => [h.name, h.value])) } } }));
+    // A file removed since it was written (a /tmp cleaner, over a long run) would stop the CLI at
+    // start: the config goes inline this once, and the core writes the file again for the next.
+    const fileGone = s !== null && s.file.length > 0 && api.fs.stat(s.file) === null;
+    if (fileGone) refreshServer();
+    if (s !== null) command.push("--mcp-config", s.file.length > 0 && !fileGone ? s.file : JSON.stringify({ mcpServers: { lightcode: { type: "http", url: s.url, headers: Object.fromEntries(s.headers.map((h) => [h.name, h.value])) } } }));
     // The acp plugin offers lightcode's Task: /subagents says which subagents run, Claude Code's own,
     // lightcode's Task, or both, and the other's tools step aside.
     const subagents = chosenSubagents();
