@@ -170,7 +170,7 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
     case "ui.band": {
       const owner = str(a[0]);
       const b = new JsBand(rt, str(a[1]), owner, num(a[5]), num(a[6]));
-      rt.views.addBand(b);
+      rt.views.addBand(b as unknown);
       h.screen.addBand(owner, new BandPart(str(a[1]), str(a[2]), str(a[3]), num(a[4]), b));
       return answer(null);
     }

@@ -19,8 +19,8 @@ export class ViewTable {
     this.panelList.push(p);
   }
 
-  addBand(b: JsBand): void {
-    this.bandList.push(b);
+  addBand(b: unknown): void {
+    this.bandList.push(b as JsBand);
   }
 
   codeView(key: string): JsRows | null {
