@@ -9,6 +9,8 @@ import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { ScreenController } from "../screen/screen.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
 import { spawn } from "node:child_process";
+import { readdirSync, statSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { Roles } from "./roles.ts";
 import { SessionController } from "./session.ts";
 
@@ -65,6 +67,41 @@ export class HostChat extends ChatHost {
 
   override history(): PromptHistory {
     return this.session.history;
+  }
+
+  override pasteImage(): string {
+    const store = this.session.store;
+    if (store === null) return "";
+    const dir = join(store.root, "pastes");
+    const clipboard = this.screenController.clipboard;
+    const path = clipboard.readImage(dir);
+    if (clipboard.lastError.length > 0) this.screenController.tell("cannot paste image: " + clipboard.lastError);
+    if (path.length > 0) this.prunePastes(dir);
+    return path;
+  }
+
+  override pasteText(): string {
+    return this.screenController.clipboard.readText();
+  }
+
+  /** Remove pastes in `dir` older than 30 days. */
+  private prunePastes(dir: string): void {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = join(dir, name);
+      try {
+        const st = statSync(path);
+        if (st.isFile() && st.mtimeMs < cutoff) unlinkSync(path);
+      } catch {
+        continue;
+      }
+    }
   }
 
   override openPath(path: string): void {

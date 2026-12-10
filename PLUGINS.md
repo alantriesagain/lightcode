@@ -317,7 +317,8 @@ The composer's editing is the `input` scope's actions, each with the keys light'
 `lineStart` (Home, Ctrl+A), `lineEnd` (End, Ctrl+E), `backspace` (also Ctrl+H), `delete` (also
 Ctrl+D), `killToStart` (Ctrl+U), `killToEnd` (Ctrl+K, to the clipboard too), `deleteWord` (Ctrl+W,
 Alt+Backspace), `yank` (Ctrl+Y, the last kill), `newline` (Alt+Enter, Shift+Enter, Ctrl+J),
-`submit` (Enter), `undo` (Ctrl+_, what Ctrl+/ sends) and `redo` (Alt+_), and `insert` on `*`
+`submit` (Enter), `undo` (Ctrl+_, what Ctrl+/ sends), `redo` (Alt+_) and `pasteImage` (Ctrl+V, the
+clipboard's image as a path chip, else its text), and `insert` on `*`
 (a character or a paste; a key with a modifier that no action takes does nothing). Undo steps are
 the keys that changed the text, a run of typing as one. An action's `run` gets a count (1 from a
 key; a keymap plugin's `api.keys.run(id, count)` repeats a move or a delete).

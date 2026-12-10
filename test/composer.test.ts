@@ -15,17 +15,80 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachImages } from "../src/conversation/attach.ts";
 import { osc52 } from "@lightstart/tui/clipboard.ts";
+import { ChatHost } from "../src/chat/host.ts";
+import { ChatTarget, ToolsTarget } from "../src/chat/roles.ts";
+import { CodeTarget } from "../src/code/target.ts";
+import { Composer } from "../src/chat/composer.ts";
+import { Conversation } from "../src/conversation/conversation.ts";
+import { PromptHistory } from "../src/conversation/history.ts";
+import { ScreenController } from "../src/screen/screen.ts";
+import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { Store } from "../src/services/store.ts";
 import { projectOf } from "../src/services/projects.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
-import { DEFAULT_STYLE, frames, KeyEvent, layout, mount, setValue, TRoot, unmount } from "@lightstart/light/native/tui";
+import { DEFAULT_STYLE, frames, KeyEvent, layout, mount, setValue, TInput, TRoot, unmount } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 /** A key as the terminal delivers it: the shell's actions, the composer's editing among them. */
 const key = (w: Lightcode, name: string, text: string, ctrl: boolean, alt = false): void => {
   w.shell.handleKey(new KeyEvent(name, text, ctrl, alt, false));
 };
+
+/** A chat host whose clipboard is whatever a test says: an image path, some text, or neither. */
+class PasteHost extends ChatHost {
+  image = "";
+  text = "";
+  readonly kernelController = new Kernel();
+  readonly screenController = new ScreenController(this.kernelController, "chat");
+  readonly conversation = new Conversation("");
+
+  override current(): Conversation {
+    return this.conversation;
+  }
+
+  override viewer(): Conversation | null {
+    return null;
+  }
+
+  override screen(): ScreenController {
+    return this.screenController;
+  }
+
+  override kernel(): Kernel {
+    return this.kernelController;
+  }
+
+  override chat(): ChatTarget {
+    return new ChatTarget();
+  }
+
+  override tools(): ToolsTarget {
+    return new ToolsTarget();
+  }
+
+  override code(): CodeTarget {
+    return new CodeTarget();
+  }
+
+  override paths(): string[] {
+    return [];
+  }
+
+  override history(): PromptHistory {
+    return new PromptHistory("");
+  }
+
+  override openPath(_path: string): void {}
+
+  override pasteImage(): string {
+    return this.image;
+  }
+
+  override pasteText(): string {
+    return this.text;
+  }
+}
 
 const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "lightcode-composer-"));
@@ -204,6 +267,31 @@ const main = async (): Promise<void> => {
   key(w, "paste", code, false);
   eq("a pasted non-image becomes a [File #N] chip", input.value(), "[File #1]");
   eq("and goes back to its path on send", w.chat.pane.composer.expand(input.value()), code);
+
+  // Ctrl+V over a host that says what the clipboard holds, without a real clipboard.
+  const fake = new PasteHost();
+  const clipInput = new TInput("textarea");
+  const clipComposer = new Composer(clipInput);
+  clipComposer.addActions(fake, "test");
+  const press = (name: string, text: string, ctrl: boolean): string => fake.kernelController.keys.dispatch(new KeyEvent(name, text, ctrl, false, false), ["input"]);
+  const clipShot = join(folder, "clip.png");
+  writeFileSync(clipShot, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  fake.image = clipShot;
+  press("char", "v", true);
+  eq("Ctrl+V pastes the clipboard's image as an [Image #N] chip", clipInput.value(), "[Image #1]");
+  eq("and expands back to its file", clipComposer.expand(clipInput.value()), clipShot);
+  setValue(clipInput, "");
+  fake.image = "";
+  fake.text = "text from the clipboard";
+  press("char", "v", true);
+  eq("Ctrl+V with no image pastes the clipboard's text", clipInput.value(), "text from the clipboard");
+  setValue(clipInput, "");
+  fake.text = "";
+  const took = press("char", "v", true);
+  eq("Ctrl+V with neither image nor text does nothing", clipInput.value() + "|" + took, "|");
+  fake.image = clipShot;
+  fake.kernelController.keys.dispatch(new KeyEvent("paste", "", false, false, false), ["input"]);
+  eq("an empty terminal paste takes the clipboard's image", clipInput.value(), "[Image #2]");
 
   unmount(w.shell);
   closeLightcode(w);

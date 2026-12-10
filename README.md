@@ -62,7 +62,8 @@ NATIVE_LIVE=1 pnpm light selftest live-acp    # opencode over ACP runs a command
 
 In the app: Enter sends (queued while Claude works; ↑ in an empty composer takes the queued messages
 back to edit), Alt+Enter adds a line, Alt+←/→ (or Alt+b, Alt+f) move by a word, Ctrl+D deletes
-forward, Ctrl+K, Ctrl+U and Ctrl+W kill (Ctrl+Y yanks the last kill back), Ctrl+/ undoes, Esc
+forward, Ctrl+K, Ctrl+U and Ctrl+W kill (Ctrl+Y yanks the last kill back), Ctrl+V pastes the
+clipboard's image (else its text), Ctrl+/ undoes, Esc
 interrupts,
 Shift+Tab toggles plan mode, `@` completes a path (Tab takes it; `@image.png` attaches the image),
 `/resume`, `/new`, `/compact [instructions]`, `/model <name>`, `/effort <level>`, `/plan`
@@ -141,7 +142,9 @@ message being written; Ctrl+K cuts to the line's end and copies what it cut. A d
 the code column or a tab selects, and its release copies the selection (the code column copies the
 file's own text, without line numbers). Copying asks the terminal through OSC 52, or runs xclip,
 xsel or wl-copy where the terminal does not take OSC 52 (VTE's, as Guake and GNOME Terminal);
-config.json's `"clipboard"` (`"auto"`, `"osc52"`, `"xclip"`) decides otherwise.
+config.json's `"clipboard"` (`"auto"`, `"osc52"`, `"xclip"`) decides otherwise. Ctrl+V reads an
+image back through wl-paste (Wayland) or xclip (X11), writes it under the store's `pastes` folder,
+and pastes its path as an `[Image #N]` chip.
 
 The columns' widths follow the terminal's: the chat two fifths, the tools column a seventh (32 to 44
 cells), the files column what its tab asks for (Files 24 to 30, Sessions 24 to 48, Git 34 to 60),

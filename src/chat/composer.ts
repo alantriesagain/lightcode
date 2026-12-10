@@ -1,7 +1,8 @@
 // The composer: the chat's input with its editing as actions in the "input" scope (light's editor
 // operations, each under its name with the keys light's own table gives it, so a keymap can rebind
 // them), undo and redo over snapshots the shell takes around each key, and the last kill, for
-// yank. A kill to the line's end goes to the clipboard too.
+// yank. A kill to the line's end goes to the clipboard too. Ctrl+V pastes the clipboard's image as
+// a file through the same chip a pasted path takes, or its text.
 import { ChatHost } from "./host.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { chipImages, refKind } from "../conversation/attach.ts";
@@ -23,6 +24,7 @@ export class Snapshot {
 /** How many snapshots undo keeps. */
 const UNDO_MAX = 100;
 export const INSERT = "editor.insert";
+export const PASTE_IMAGE = "editor.pasteImage";
 const UNDO = "editor.undo";
 const REDO = "editor.redo";
 
@@ -138,9 +140,28 @@ export class Composer {
     // pasted image path becomes a chip; its reference goes back in when the message is sent.
     bind.add(INSERT, ["*"], "", (key: KeyEvent) => {
       let text = key.typedText();
-      if (text.length === 0) return false;
+      if (text.length === 0) {
+        // Some terminals send an empty paste when the clipboard holds only an image: take it.
+        if (key.key !== "paste") return false;
+        const image = host.pasteImage();
+        if (image.length === 0) return false;
+        insertText(i, this.chip(image));
+        return true;
+      }
       if (key.key === "paste") text = this.chip(text);
       insertText(i, text);
+      return true;
+    });
+    // Ctrl+V takes the clipboard's image as a file path through the chip, else its text; nothing for neither.
+    bind.add(PASTE_IMAGE, ["ctrl+char:v"], "pastes the clipboard", () => {
+      const image = host.pasteImage();
+      if (image.length > 0) {
+        insertText(i, this.chip(image));
+        return true;
+      }
+      const text = host.pasteText();
+      if (text.length === 0) return false;
+      insertText(i, this.chip(text));
       return true;
     });
     bind.add("editor.left", ["left", "shift+left"], "", (_key: KeyEvent, count: number) => times(count, () => moveLeft(i)));

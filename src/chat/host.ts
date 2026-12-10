@@ -24,4 +24,12 @@ export abstract class ChatHost extends ConversationHolder {
   abstract history(): PromptHistory;
   /** Open a file with the system's viewer (a prompt's "[Image #N]" chip pressed). */
   abstract openPath(path: string): void;
+  /** The clipboard's image written to a file, answering its path; "" for none. */
+  pasteImage(): string {
+    return "";
+  }
+  /** The clipboard's text; "" for none. */
+  pasteText(): string {
+    return "";
+  }
 }
