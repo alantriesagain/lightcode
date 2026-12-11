@@ -187,8 +187,19 @@ to move it). For a full test run, set
 run's builds take about 14 GB, and under scriptc's default 4 GB cap each run evicts what the next
 one asks for. A compiler bug found here gets a
 probe in light's `native/probes/`, a one-file program that prints the same lines under node and
-natively, and a row in its `README.md`; prefer fixing scriptc over working around it when the fix is in reach. The
-rules the code follows today:
+natively, and a row in its `README.md`; prefer fixing scriptc over working around it when the fix is in reach.
+
+A static Linux binary for another architecture is a cross build: `light build --target linux-x64-musl`
+or `--target linux-arm64-musl` (light's `packages/native/README.md`, "Cross builds"). scriptc selects
+the target through `SCRIPTC_TARGET` (the compiler triple, `x86_64-linux-musl` or
+`aarch64-linux-musl`, not the target name), needs `SCRIPTC_CC=zigcc` for any cross target, and links
+with `--static`; zig 0.16.0 must be on `PATH`. The LLVM helper is the host's (an x64 helper emits
+aarch64 objects), so no aarch64 helper is needed. The FFI archives are built per target into
+`native/out/<triple>/` from the same `native/build.sh` with `LIGHT_TARGET` set, and the build
+rewrites the app's FFI manifest to name them. A target's binary, plugins and manifest live under
+`dist/<target>/`; `light build` without a target is unchanged.
+
+The rules the code follows today:
 
 - No `any`. Dynamic data is `unknown`, read through interfaces whose fields are all `unknown`
   (`src/conversation`'s `events.ts` `Ev`) or narrowed with `JSON.parse(s) as { ... }`.
