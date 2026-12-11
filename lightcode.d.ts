@@ -813,6 +813,11 @@ declare namespace lightcode {
       write(text: string): void;
       /** A notice in the chat, as /help answers: `text` shown, `detail` when it is opened. */
       notice(text: string, detail?: string): void;
+      /**
+       * A list the user picks one row from, as a Select in the request panel. Answers the chosen
+       * item's `value`, or the text they typed instead; "" when they dismiss it.
+       */
+      choose(options: { title?: string; items: { value: string; label?: string; detail?: string }[] }): Promise<string>;
       /** Move column `id` to `index` among the columns, kept for the next run; false for an unknown id or a position it is already at. */
       moveColumn(id: string, index: number): boolean;
       /** Ring the terminal's bell (BEL), which terminals turn into a sound, a flash or an urgent hint. */

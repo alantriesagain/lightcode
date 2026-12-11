@@ -22,6 +22,7 @@ import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { OK } from "@lightstart/plugins/engine.ts";
 import { JsBand, JsPanel, PANEL_FNS, runsOf } from "../runtime/views.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
+import { Ask } from "../conversation/requests.ts";
 import { str, num, strs, list, json, answer, answerText, objectText, refuse, listText } from "./values.ts";
 
 /** A suggestion as a plugin answers one: a string, or { value, label, detail }; every field `unknown`. */
@@ -58,6 +59,32 @@ const tokenizerFor = (name: string): Tokenize | null => {
   if (name === "html") return (text: string, state: HlState, _peek: Peek): Token[] => streamLine(text, state, htmlToken);
   if (name === "markdown") return (text: string, state: HlState, peek: Peek): Token[] => markdownLine(text, state, fencedLine, peek).tokens;
   return null;
+};
+
+/** The value a choose's reply picks: its first answer's label, its typed text, or "" when it was not answered. */
+const chosenValue = (text: string, labels: string[], values: string[]): string => {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return json("");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return json("");
+  const reply = parsed as { state?: unknown; answers?: unknown };
+  if (str(reply.state) !== "answered") return json("");
+  let picked = "";
+  for (const a of list(reply.answers)) {
+    if (a === null || typeof a !== "object" || Array.isArray(a)) continue;
+    const answer = a as { labels?: unknown; text?: unknown };
+    const chosen = strs(answer.labels);
+    if (chosen.length > 0) {
+      const at = labels.indexOf(chosen[0]);
+      if (at >= 0) picked = values[at];
+    }
+    const typed = str(answer.text);
+    if (picked.length === 0 && typed.length > 0) picked = typed;
+  }
+  return json(picked);
 };
 
 /** A completer's answer (JSON text of an array) as suggestions; strings are their own label. */
@@ -304,6 +331,35 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       const focus = rt.host.screen.terminalFocus;
       return answer(focus < 0 ? null : focus === 1);
     }
+    case "ui.choose": {
+      // A plugin's list for the user: the request panel shows a Select of the items, answering the chosen value ("" when dismissed).
+      const owner = str(a[0]);
+      const fn = num(a[3]);
+      const title = str(a[1]);
+      const labels: string[] = [];
+      const values: string[] = [];
+      const choices: unknown[] = [];
+      for (const v of list(a[2])) {
+        if (v === null || typeof v !== "object" || Array.isArray(v)) continue;
+        const r = v as { value?: unknown; label?: unknown; detail?: unknown };
+        const value = str(r.value);
+        const label = str(r.label).length > 0 ? str(r.label) : value;
+        if (label.length === 0) continue;
+        labels.push(label);
+        values.push(value);
+        const choice: unknown = { label: label, description: str(r.detail) };
+        choices.push(choice);
+      }
+      const question: unknown = { question: title, header: "", options: choices };
+      const request: unknown = { category: "question", name: "choose", questions: [question] };
+      const ask = new Ask();
+      const reply = new Promise<string>((resolve) => {
+        ask.onReplied = (text: string) => resolve(chosenValue(text, labels, values));
+      });
+      rt.settle(owner, fn, reply);
+      h.conversation.ask(ask, request);
+      return answer(null);
+    }
     case "ui.notice":
       // A notice in the chat, as /help answers: idle, after the last turn.
       h.conversation.model.notice(str(a[0]), "info", str(a[1]), "");
@@ -432,6 +488,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
         menus: (menu, rows) => call("ui.menus", id, String(menu), rows ?? []),
         write: (text) => call("ui.write", String(text)),
         notice: (text, detail) => call("ui.notice", String(text), String(detail ?? "")),
+        choose: (options) => later("ui.choose", id, String(options?.title ?? ""), Array.isArray(options?.items) ? options.items : []),
         moveColumn: (column, index) => call("ui.moveColumn", id, String(column), Number(index)),
         bell: () => call("ui.bell"),
         notify: (title, body, protocol) => call("ui.notify", String(title), String(body), String(protocol)),

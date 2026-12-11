@@ -180,9 +180,9 @@ const main = async (): Promise<void> => {
   eq("the added device keeps its kind and address", added !== null ? [str(added["kind"]), str(added["address"])].join(" ") : "", "ssh buildbox");
 
   key("char", "+");
-  await until("kind (ssh or android)");
-  type("android");
-  key("enter", "");
+  const kinds = await until("Add a device, kind");
+  ok("+ opens a kind picker with the known kinds", kinds.includes("ssh") && kinds.includes("android") && kinds.includes("Type another value"));
+  key("char", "2");
   await until("Address (ip:port)");
   type("10.0.0.9:5555");
   key("enter", "");
@@ -228,7 +228,10 @@ const main = async (): Promise<void> => {
   ok("n renames the device", await untilFile(() => (findDevice(store, "buildbox")?.["name"] ?? "") === "Box2"));
 
   key("char", "r");
-  await until("Role for Box2");
+  const rolePick = await until("Role for Box2");
+  ok("r opens a role picker with the roles in use", rolePick.includes("build machine") && rolePick.includes("test phone") && rolePick.includes("Type another value"));
+  key("char", "3");
+  await until("Role for Box2: ");
   type("builder");
   key("enter", "");
   ok("r sets the role", await untilFile(() => (findDevice(store, "buildbox")?.["role"] ?? "") === "builder"));

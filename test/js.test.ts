@@ -20,6 +20,8 @@ import { Store } from "../src/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
+import { until } from "@lightstart/test/headless.ts";
+import { Answer, Reply } from "../src/conversation/requests.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const greeter = `lightcode.plugin({
@@ -72,6 +74,20 @@ const main = async (): Promise<void> => {
   w = await make([new PluginSource("models.js", models)], "{}");
   w.host.roles.chat.submit("/model");
   eq("a plugin with a built-in's id replaces it", w.host.screen.message.peek() + " | " + String(w.host.kernel.started.filter((p) => p.id === "models").length), "the JS models | 1");
+  w.host.kernel.stop();
+
+  const picker = `lightcode.plugin({ id: "picker", activate(api) { api.commands.add({ name: "/pick", help: "pick one", run: () => { api.ui.choose({ title: "Pick one", items: [{ value: "a", label: "Alpha", detail: "first" }, { value: "b", label: "Beta", detail: "second" }] }).then((v) => api.tell("picked " + v)); } }); } });`;
+  w = await make([new PluginSource("picker.js", picker)], "{}");
+  w.host.roles.chat.submit("/pick");
+  ok("a plugin's choose asks in the request panel", await until(() => w.host.conversation.model.openRequests().length === 1));
+  const pickAsk = w.host.conversation.model.openRequests()[0];
+  eq("its rows carry the labels and details", pickAsk.questions[0].options.map((o) => o.label + ":" + o.description).join(","), "Alpha:first,Beta:second");
+  const pickReply = new Reply("answered");
+  const pickAnswer = new Answer(pickAsk.questions[0].question, false);
+  pickAnswer.labels.push("Beta");
+  pickReply.answers.push(pickAnswer);
+  w.host.conversation.respond(pickAsk, pickReply);
+  ok("choose answers the picked value", await until(() => w.host.screen.message.peek() === "picked b"));
   w.host.kernel.stop();
 
   const first = `lightcode.plugin({ id: "twice", activate(api) { api.commands.add({ name: "/which", run: () => api.tell("first") }); } });`;

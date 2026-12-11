@@ -173,7 +173,7 @@ export class AgentsWidget {
         const list = entry[1];
         const head = this.sectionRow("p:" + project, names.get(project) ?? project, true);
         const rows: TreeNode[] = [];
-        for (const r of list) rows.push(...this.sessionRows(r.key, r.state, false, false, r.projectName, r.title, -1, nodes, kids));
+        for (const r of list) rows.push(...this.sessionRows(r.key, r.state, false, false, r.projectName, r.title, -1, nodes, kids, true));
         kids.set(head.id, rows);
         recent.push(head);
       }
@@ -205,9 +205,10 @@ export class AgentsWidget {
   }
 
   /** A session and its latest subagents. */
-  private sessionRows(key: string, state: string, stuck: boolean, running: boolean, projectName: string, title: string, ageMs: number, nodes: Map<string, AgentNode>, kids: Map<string, TreeNode[]>): TreeNode[] {
+  private sessionRows(key: string, state: string, stuck: boolean, running: boolean, projectName: string, title: string, ageMs: number, nodes: Map<string, AgentNode>, kids: Map<string, TreeNode[]>, dim: boolean = false): TreeNode[] {
     const prefix = projectName.length > 0 ? projectName : "?";
     const node = new TreeNode(key, prefix + " \u00b7 " + (title.length > 0 ? title : key), ageMs >= 0 ? durationText(ageMs) : "");
+    node.dim = dim;
     node.mark = this.markOf(state, stuck, running);
     node.markFg = this.colorOf(state, stuck);
     if (!running) node.markFg = MUTED;
@@ -221,6 +222,7 @@ export class AgentsWidget {
     const children: TreeNode[] = [];
     for (const sub of shown) {
       const child = new TreeNode("a:" + key + ":" + sub.id, sub.description.length > 0 ? sub.description : sub.id);
+      child.dim = dim;
       child.mark = sub.running ? "\u25cf" : "\u2713";
       child.markFg = sub.running ? TEAL : GREEN;
       const childInfo = new AgentNode();

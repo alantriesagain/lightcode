@@ -10,6 +10,7 @@ import { KeyEvent } from "@lightstart/light/native/tui";
 import type { Lightcode } from "../src/compose.ts";
 import { Store } from "../src/services/store.ts";
 import { NOTICE } from "../src/conversation/model.ts";
+import { Answer, Reply } from "../src/conversation/requests.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
@@ -90,9 +91,16 @@ const main = async (): Promise<void> => {
   }
   eq("Shift+Tab cycles ask, auto, plan, full, ask", seen.join(","), "ask,auto,plan,full,ask");
   w.host.roles.chat.submit("/mode");
-  eq("/mode says the mode and the cycle", w.host.screen.message.peek(), "mode: ask (Shift+Tab cycles ask, auto, plan, full)");
-  w.host.roles.chat.submit("/mode full");
-  eq("/mode sets one", w.host.approval.approval.peek(), "full");
+  ok("/mode opens a picker of the four modes", await until(() => w.host.conversation.model.openRequests().length === 1));
+  const modeAsk = w.host.conversation.model.openRequests()[0];
+  eq("/mode's picker names the four modes", modeAsk.questions[0].options.map((o) => o.label).join(","), "ask,auto,plan,full");
+  eq("/mode's picker says what each does", modeAsk.questions[0].options.map((o) => o.description).join(" | "), "every permission asks | reads and edits in the folder go through, the rest asks | reads only, nothing changes | nothing asks, subagents included");
+  const modeReply = new Reply("answered");
+  const modeAnswer = new Answer(modeAsk.questions[0].question, false);
+  modeAnswer.labels.push("full");
+  modeReply.answers.push(modeAnswer);
+  w.host.conversation.respond(modeAsk, modeReply);
+  ok("/mode's picker sets one", await until(() => w.host.approval.approval.peek() === "full"));
   w.host.roles.chat.submit("/mode yolo");
   eq("/mode refuses another", w.host.screen.message.peek(), "/mode takes ask, auto, plan or full (now full)");
   w.host.roles.chat.submit("/mode auto");

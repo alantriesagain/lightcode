@@ -570,17 +570,20 @@ const main = async (): Promise<void> => {
   ok("Inbox: the fake hub's Tasks board is grouped by state", fakeTasks.includes("doing (1)") && fakeTasks.includes("todo (1)") && fakeTasks.includes("Handle errors"));
 
   fakeKey("char", "s");
+  const statePick = fakePaint(200, 50);
+  ok("Tasks: s opens a state picker with every state", statePick.includes("State for Handle errors") && statePick.includes("todo") && statePick.includes("blocked") && statePick.includes("dropped"));
+  fakeKey("char", "3");
   {
     const stop = Date.now() + 5000;
     while (Date.now() < stop && updates.length === 0) await wait(100);
   }
-  eq("Tasks: s posts the next state's revision", String(updates.length), "1");
+  eq("Tasks: the state picker posts the chosen revision", String(updates.length), "1");
   {
     const c = recordOf(updates[0]);
-    eq("Tasks: s names the task", c !== null ? str(c["id"]) : "", "t2");
-    eq("Tasks: s names the project", c !== null ? str(c["project"]) : "", projAId);
-    eq("Tasks: s cycles doing to blocked", c !== null ? str(c["state"]) : "", "blocked");
-    eq("Tasks: s changes it as the user", c !== null ? str(c["by"]) : "", "user");
+    eq("Tasks: the pick names the task", c !== null ? str(c["id"]) : "", "t2");
+    eq("Tasks: the pick names the project", c !== null ? str(c["project"]) : "", projAId);
+    eq("Tasks: the pick sets doing to blocked", c !== null ? str(c["state"]) : "", "blocked");
+    eq("Tasks: the pick changes it as the user", c !== null ? str(c["by"]) : "", "user");
   }
 
   fakeKey("char", "n");

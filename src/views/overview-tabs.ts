@@ -3,7 +3,7 @@
 // review, today's Stats and the Live feed. The column's top edge names them (ColumnTabHost), Tab
 // moves between them, the arrows move in a list, Enter asks home to show a session and `o` marks a
 // Done row reviewed. The Inbox answers a request as the session's own panel would, through the hub;
-// only this compiled view calls HubClient.answer. The Tasks board adds, dispatches, cycles and
+// only this compiled view calls HubClient.answer. The Tasks board adds, dispatches, picks a state and
 // messages a task. Every line source rebuilds from the Analytics once the view refreshes it.
 import { Analytics, type BoardRow, type TaskRow } from "../home/analytics.ts";
 import { ColumnTabHost } from "../screen/contributions.ts";
@@ -21,6 +21,7 @@ import { TASK_STATES, TASK_TODO } from "../conversation/journal-types.ts";
 import { DaemonClient } from "../peers/client.ts";
 import { DeviceInfo, Devices } from "../services/devices.ts";
 import { OptionList, choiceItems, drawOptionRow, planItems, questionItems } from "../chat/option-list.ts";
+import { SelectItem } from "@lightstart/tui/select.ts";
 
 const MUTED = palette.dim;
 const VALUE = palette.paneText;
@@ -189,6 +190,15 @@ class EditState {
   pairAddress = "";
 }
 
+/** A picker at the bottom of a tab: a Select's rows and what a chosen value does. */
+class PickState {
+  prompt = "";
+  /** The value of each row, in the Select's order. */
+  values: string[] = [];
+  readonly list = new OptionList();
+  onPick: ((value: string) => void) | null = null;
+}
+
 /** One repository a paired machine offers, as the daemon last synced it. */
 class DeviceRepo {
   name = "";
@@ -344,6 +354,7 @@ export class OverviewHost extends ColumnTabHost {
   private inboxList = new OptionList();
   private taskSelected = 0;
   private edit: EditState | null = null;
+  private pick: PickState | null = null;
   private notice = "";
 
   constructor(analytics: Analytics, stats: View, onShow: (key: string) => void, hub: HubClient | null = null, peersRoot: string = "") {
@@ -450,6 +461,13 @@ export class OverviewHost extends ColumnTabHost {
 
   /** Move the selection of the list shown by `by`; false for a tab with no selection. */
   step(by: number): boolean {
+    if (this.pick !== null) {
+      const list = this.pick.list;
+      list.cursor = clamp(list.cursor + by, this.pick.values.length);
+      list.sync();
+      this.bump();
+      return true;
+    }
     if (this.edit !== null) return false;
     this.treeKey = "";
     const id = this.active().id;
@@ -503,6 +521,7 @@ export class OverviewHost extends ColumnTabHost {
 
   /** Left or right: another question of an inbox request; false elsewhere. */
   horizontal(by: number): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "inbox") return false;
     this.ensureInbox();
@@ -517,6 +536,10 @@ export class OverviewHost extends ColumnTabHost {
 
   /** Enter: submit the text entry, answer the selected request, or show a session/task. */
   enter(): boolean {
+    if (this.pick !== null) {
+      this.choosePick();
+      return true;
+    }
     if (this.edit !== null) {
       this.submitEdit();
       return true;
@@ -563,6 +586,11 @@ export class OverviewHost extends ColumnTabHost {
 
   /** Escape: leave a text entry, or cancel the selected inbox request. */
   escape(): boolean {
+    if (this.pick !== null) {
+      this.pick = null;
+      this.bump();
+      return true;
+    }
     if (this.edit !== null) {
       this.edit = null;
       this.bump();
@@ -581,6 +609,11 @@ export class OverviewHost extends ColumnTabHost {
 
   /** A typed character or paste: text in an entry, a number choosing an inbox row otherwise. */
   inputKey(e: KeyEvent): boolean {
+    if (this.pick !== null) {
+      const pick = this.pick;
+      if (!pick.list.key(e)) return false;
+      return this.pick === null || this.pick === pick;
+    }
     if (this.edit !== null) {
       const text = e.typedText();
       if (text.length === 0) return false;
@@ -614,6 +647,7 @@ export class OverviewHost extends ColumnTabHost {
 
   /** Backspace in a text entry. */
   backspace(): boolean {
+    if (this.pick !== null) return false;
     const edit = this.edit;
     if (edit === null) return false;
     if (edit.buffer.length > 0) edit.buffer = edit.buffer.slice(0, edit.buffer.length - 1);
@@ -623,28 +657,41 @@ export class OverviewHost extends ColumnTabHost {
 
   /** `n`: add a task, asking first for its project when no task is selected. */
   newTask(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "tasks") return false;
     const row = this.selectedTask();
-    const edit = new EditState();
     if (row !== null) {
+      const edit = new EditState();
       edit.mode = "task-title";
       edit.project = row.project;
       edit.prompt = "New task in " + row.projectName + ": ";
-    } else {
-      const names = this.analytics.projectNameMap();
-      const options: string[] = [];
-      names.forEach((name: string, id: string) => options.push(id + " (" + name + ")"));
-      edit.mode = "task-project";
-      edit.prompt = "Project (" + (options.length > 0 ? options.join(", ") : "none") + "): ";
+      this.edit = edit;
+      this.bump();
+      return true;
     }
-    this.edit = edit;
-    this.bump();
+    const names = this.analytics.projectNameMap();
+    const items: SelectItem[] = [];
+    names.forEach((name: string, id: string) => items.push(new SelectItem(id, name, id)));
+    if (items.length === 0) {
+      this.notice = "no projects to add a task to";
+      this.bump();
+      return true;
+    }
+    this.openPick("Project", items, (project: string) => {
+      const next = new EditState();
+      next.mode = "task-title";
+      next.project = project;
+      next.prompt = "New task in " + (names.get(project) ?? project) + ": ";
+      this.edit = next;
+      this.bump();
+    });
     return true;
   }
 
   /** `d`: start a session on the selected task and show it in home. */
   dispatchSelected(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "tasks") return false;
     const row = this.selectedTask();
@@ -653,20 +700,24 @@ export class OverviewHost extends ColumnTabHost {
     return true;
   }
 
-  /** `s`: cycle the selected task's state through updateTask, by "user". */
+  /** `s`: pick the selected task's state from the known ones, by "user". */
   cycleState(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "tasks") return false;
     const row = this.selectedTask();
     if (row === null) return false;
-    const at = TASK_STATES.indexOf(row.state);
-    const state = TASK_STATES[(at + 1 + TASK_STATES.length) % TASK_STATES.length];
-    void this.updateTask(row, state);
+    const items: SelectItem[] = [];
+    for (const state of TASK_STATES) items.push(new SelectItem(state, state, state === row.state ? "now" : ""));
+    this.openPick("State for " + (row.title.length > 0 ? row.title : row.id), items, (state: string) => {
+      void this.updateTask(row, state);
+    });
     return true;
   }
 
   /** `m`: ask for a message and send it to the selected task's running session. */
   messageSelected(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "tasks") return false;
     const row = this.selectedTask();
@@ -697,8 +748,61 @@ export class OverviewHost extends ColumnTabHost {
     this.bump();
   }
 
+  /** Open a Select at the bottom of the tab, its rows the values to pick from. */
+  private openPick(prompt: string, items: SelectItem[], onPick: (value: string) => void): void {
+    const pick = new PickState();
+    pick.prompt = prompt;
+    pick.onPick = onPick;
+    const rows: SelectItem[] = [];
+    for (let i = 0; i < items.length; i++) {
+      pick.values.push(items[i].value);
+      rows.push(new SelectItem(String(i), items[i].label, items[i].detail));
+    }
+    pick.list.setItems(rows, false);
+    pick.list.cursor = 0;
+    pick.list.onChoose = (row: number) => this.pickChosen(pick, row);
+    pick.list.sync();
+    this.pick = pick;
+    this.edit = null;
+    this.bump();
+  }
+
+  /** Choose the picker's row under the cursor, or leave it with no value. */
+  private choosePick(): void {
+    const pick = this.pick;
+    if (pick === null) return;
+    this.pickChosen(pick, pick.list.cursor);
+  }
+
+  private pickChosen(pick: PickState, row: number): void {
+    if (this.pick !== pick) return;
+    this.pick = null;
+    const value = pick.values[row];
+    const onPick = pick.onPick;
+    if (value !== undefined && onPick !== null) onPick(value);
+    this.bump();
+  }
+
+  /** The picker's rows, the prompt above them (none while it is closed). */
+  private pickLines(width: number): Line[] {
+    const pick = this.pick;
+    if (pick === null) return [];
+    const out: Line[] = [];
+    const head = new Line();
+    head.add(truncate(pick.prompt, Math.max(4, width - 2)), MUTED);
+    out.push(head);
+    pick.list.sync();
+    for (let i = 0; i < pick.values.length; i++) {
+      const line = new Line();
+      pick.list.lineInto(line, i, i === pick.list.cursor);
+      out.push(line);
+    }
+    return out;
+  }
+
   /** `a` on a Found row adds it, asking for a name that defaults to discovery's. */
   deviceAdd(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     const d = this.selectedDevice();
@@ -718,14 +822,33 @@ export class OverviewHost extends ColumnTabHost {
 
   /** `+` adds a device typed by hand: kind, address, name. */
   deviceAddManual(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
-    this.beginEdit("device-kind", "Add a device, kind (ssh or android): ");
+    const items: SelectItem[] = [new SelectItem("ssh", "ssh", "a machine over SSH"), new SelectItem("android", "android", "a phone over adb"), new SelectItem("__type__", "Type another value", "")];
+    this.openPick("Add a device, kind", items, (kind: string) => {
+      if (kind === "__type__") {
+        this.beginEdit("device-kind", "Add a device, kind (ssh or android): ");
+        return;
+      }
+      this.beginDeviceAddress(kind);
+    });
     return true;
+  }
+
+  /** The next step after a manual device's kind: its address. */
+  private beginDeviceAddress(kind: string): void {
+    const next = new EditState();
+    next.mode = "device-address";
+    next.deviceKind = kind;
+    next.prompt = kind === "ssh" ? "Address (user@host): " : "Address (ip:port): ";
+    this.edit = next;
+    this.bump();
   }
 
   /** `p` pairs a phone over Wi-Fi: pairing address, code, then the connect address. */
   devicePair(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     this.beginEdit("pair-address", "Pair a phone, pairing ip:port: ");
@@ -734,6 +857,7 @@ export class OverviewHost extends ColumnTabHost {
 
   /** `t` tests the selected device now, bypassing the 30 s cache. */
   deviceTest(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     const svc = this.devicesSvc;
@@ -757,6 +881,7 @@ export class OverviewHost extends ColumnTabHost {
 
   /** `s` scans the selected SSH device, or this machine, for phones. */
   deviceScan(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     const svc = this.devicesSvc;
@@ -791,6 +916,7 @@ export class OverviewHost extends ColumnTabHost {
 
   /** `n` renames the selected device. */
   deviceRename(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     const d = this.selectedDevice();
@@ -800,19 +926,39 @@ export class OverviewHost extends ColumnTabHost {
     return true;
   }
 
-  /** `r` sets the selected device's role. */
+  /** `r` sets the selected device's role, from the roles in use or one typed. */
   deviceRole(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
+    const svc = this.devicesSvc;
     const d = this.selectedDevice();
-    if (d === null || !this.isRegistered(d) || d.id === "local") return false;
-    this.beginEdit("device-role", "Role for " + (d.name.length > 0 ? d.name : d.id) + ": ", d.role);
-    this.edit!.deviceId = d.id;
+    if (svc === null || d === null || !this.isRegistered(d) || d.id === "local") return false;
+    const name = d.name.length > 0 ? d.name : d.id;
+    const roles: string[] = [];
+    for (const other of svc.registered()) {
+      if (other.role.length === 0 || roles.indexOf(other.role) >= 0) continue;
+      roles.push(other.role);
+    }
+    if (d.role.length > 0 && roles.indexOf(d.role) < 0) roles.push(d.role);
+    const items: SelectItem[] = [];
+    for (const role of roles) items.push(new SelectItem(role, role, role === d.role ? "now" : ""));
+    items.push(new SelectItem("__type__", "Type another value", ""));
+    this.openPick("Role for " + name, items, (role: string) => {
+      if (role === "__type__") {
+        this.beginEdit("device-role", "Role for " + name + ": ", d.role);
+        this.edit!.deviceId = d.id;
+        return;
+      }
+      svc.setRole(d.id, role);
+      void this.pullDeviceList();
+    });
     return true;
   }
 
   /** `x`, or a press on the detail's switch: trust the device after a confirmation, or stop at once. */
   deviceTrust(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     const d = this.selectedDevice();
@@ -833,6 +979,7 @@ export class OverviewHost extends ColumnTabHost {
 
   /** `d` removes the selected device and its grants after a confirmation line. */
   deviceRemove(): boolean {
+    if (this.pick !== null) return false;
     if (this.edit !== null) return false;
     if (this.active().id !== "devices") return false;
     const d = this.selectedDevice();
@@ -844,7 +991,8 @@ export class OverviewHost extends ColumnTabHost {
   }
 
   /** `o` on the Done tab marks its selected row reviewed, the same seen time Enter sets. */
-  markReviewed(): boolean {    if (this.edit !== null) return false;
+  markReviewed(): boolean {    if (this.pick !== null) return false;
+    if (this.edit !== null) return false;
     if (this.active().id !== "done") return false;
     const rows = this.analytics.done(Date.now());
     const row = rows[clamp(this.doneSelected, rows.length)];
@@ -1130,6 +1278,7 @@ export class OverviewHost extends ColumnTabHost {
       out.push(this.headerLine(" start it with /peers"));
     }
     if (this.edit !== null) out.push(this.editLine(width));
+    for (const line of this.pickLines(width)) out.push(line);
     return out;
   }
 
@@ -1678,12 +1827,7 @@ export class OverviewHost extends ColumnTabHost {
         this.bump();
         return;
       }
-      const next = new EditState();
-      next.mode = "device-address";
-      next.deviceKind = kind;
-      next.prompt = kind === "ssh" ? "Address (user@host): " : "Address (ip:port): ";
-      this.edit = next;
-      this.bump();
+      this.beginDeviceAddress(kind);
       return;
     }
     if (edit.mode === "device-address") {
@@ -1773,25 +1917,6 @@ export class OverviewHost extends ColumnTabHost {
         this.notice = "removed";
       }
       void this.pullDeviceList();
-      return;
-    }
-    if (edit.mode === "task-project") {
-      const names = this.analytics.projectNameMap();
-      let project = "";
-      names.forEach((name: string, id: string) => {
-        if (project === "" && (id === text || name === text)) project = id;
-      });
-      if (project === "") {
-        this.notice = "no project " + text;
-        this.bump();
-        return;
-      }
-      const next = new EditState();
-      next.mode = "task-title";
-      next.project = project;
-      next.prompt = "New task in " + (names.get(project) ?? project) + ": ";
-      this.edit = next;
-      this.bump();
       return;
     }
     if (edit.mode === "task-title") {
@@ -2097,6 +2222,7 @@ export class OverviewHost extends ColumnTabHost {
     }
     out.push(this.headerLine(" done (" + String(done) + ") \u00b7 dropped (" + String(dropped) + ") " + (done + dropped > 0 ? "\u00b7 collapsed" : "")));
     if (this.edit !== null) out.push(this.editLine(width));
+    for (const line of this.pickLines(width)) out.push(line);
     this.taskSelected = clamp(this.taskSelected, actionable.length);
     return out;
   }

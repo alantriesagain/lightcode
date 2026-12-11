@@ -16,6 +16,8 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { SessionRecordMeta } from "../src/conversation/journal-types.ts";
+import { Limits } from "../src/conversation/session-store.ts";
+import { AgentsWidget } from "../src/views/agents-widget.ts";
 import { HubState, LiveLightcode, RequestAnswer, UserMessage } from "../src/hub/protocol.ts";
 import { Records } from "../src/services/records.ts";
 import { HubClient } from "../src/hub/client.ts";
@@ -98,6 +100,17 @@ const main = async (): Promise<void> => {
   const storeRoot = join(base, "store");
   mkdirSync(storeRoot);
   recordsAt(base, now);
+
+  {
+    const agents = new AgentsWidget(recordsRoot, new Limits(), "");
+    let pastDim = false;
+    for (let i = 0; i < agents.view.visibleCount(); i++) {
+      const line = agents.view.visibleLine(i);
+      for (const run of line.runs) if (run.text.includes("s3 title") && run.dim) pastDim = true;
+    }
+    agents.stop();
+    ok("a past session draws dim", pastDim);
+  }
 
   const hub = await startHub(storeRoot, new HubOptions());
   if (typeof hub === "string") throw new Error(hub);

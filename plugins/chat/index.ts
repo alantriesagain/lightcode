@@ -83,7 +83,20 @@ lightcode.plugin({
     });
     const modeCommand = (mode: string): void => {
       const wanted = mode.trim();
-      if (wanted.length === 0) return api.tell("mode: " + api.agent.approval() + " (Shift+Tab cycles ask, auto, plan, full)");
+      if (wanted.length === 0) {
+        void api.ui.choose({
+          title: "Approval mode",
+          items: [
+            { value: "ask", label: "ask", detail: "every permission asks" },
+            { value: "auto", label: "auto", detail: "reads and edits in the folder go through, the rest asks" },
+            { value: "plan", label: "plan", detail: "reads only, nothing changes" },
+            { value: "full", label: "full", detail: "nothing asks, subagents included" },
+          ],
+        }).then((picked: string) => {
+          if (picked.length > 0 && CYCLE.includes(picked)) applyApproval(picked);
+        });
+        return;
+      }
       if (!CYCLE.includes(wanted)) return api.tell("/mode takes ask, auto, plan or full (now " + api.agent.approval() + ")");
       applyApproval(wanted);
     };
@@ -124,7 +137,7 @@ lightcode.plugin({
     api.commands.add({
       name: "/mode",
       usage: "[ask|auto|plan|full]",
-      help: "what asks for permission (no argument for the mode)",
+      help: "what asks for permission (no argument picks one)",
       run: modeCommand,
     });
     api.commands.add({
