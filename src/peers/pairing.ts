@@ -115,15 +115,15 @@ export const acceptJoin = (registry: Registry, identity: Identity, hostPort: num
 };
 
 /** The joiner's side, once the host answered: the host recorded in `registry` (saved) as a peer. */
-export const recordHost = (registry: Registry, answer: JoinAnswer, tokenTheyPresent: string, address: string, nowMs: number): Peer => {
-  const peer = new Peer(peerIdOf(answer.publicKey), answer.name, answer.publicKey, tokenTheyPresent, answer.tokenForYou, address, answer.port, nowMs);
+export const recordHost = (registry: Registry, answer: JoinAnswer, tokenTheyPresent: string, address: string, nowMs: number, host: string = ""): Peer => {
+  const peer = new Peer(peerIdOf(answer.publicKey), answer.name, answer.publicKey, tokenTheyPresent, answer.tokenForYou, address, answer.port, nowMs, host);
   registry.upsertPeer(peer);
   registry.save();
   return peer;
 };
 
 /** The joiner's whole exchange with the host at `address:port` under `code`: the peer, or why not. */
-export const joinPeer = async (registry: Registry, identity: Identity, myPort: number, address: string, port: number, code: string, nowMs: number): Promise<Peer | string> => {
+export const joinPeer = async (registry: Registry, identity: Identity, myPort: number, address: string, port: number, code: string, nowMs: number, host: string = ""): Promise<Peer | string> => {
   const tokenTheyPresent = newToken();
   const body = new JoinRequest(identity.publicKey, identity.name, myPort, tokenTheyPresent, proofOf(code, identity.publicKey));
   const a = await peerRequest("POST", "http://" + urlHost(address) + ":" + String(port) + "/pair", {}, JSON.stringify(body.toJson()), 15000);
@@ -132,5 +132,5 @@ export const joinPeer = async (registry: Registry, identity: Identity, myPort: n
   if (a.status !== 200) return address + ":" + String(port) + " refused the code" + (text.length > 0 ? ": " + text.trim() : "");
   const answer = JoinAnswer.parse(text);
   if (answer === null) return address + ":" + String(port) + " answered something else";
-  return recordHost(registry, answer, tokenTheyPresent, address, nowMs);
+  return recordHost(registry, answer, tokenTheyPresent, address, nowMs, host);
 };

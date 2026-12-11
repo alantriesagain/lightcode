@@ -16,6 +16,7 @@ import { JournalSink, SessionRecordMeta } from "../src/conversation/journal-type
 import type { Item } from "../src/conversation/model.ts";
 import { Answer, Reply } from "../src/conversation/requests.ts";
 import { Devices } from "../src/services/devices.ts";
+import { AddressLookup, FoundAddress } from "../src/peers/index.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
@@ -59,6 +60,16 @@ const post = (url: string, token: string, body: string): Promise<string> =>
     req.on("error", (e: Error) => resolve("error " + e.message));
     req.end(body);
   });
+
+class FakeLookup extends AddressLookup {
+  calls: string[] = [];
+  answer: FoundAddress | null = null;
+
+  override async find(host: string, name: string): Promise<FoundAddress | null> {
+    this.calls.push(host + "|" + name);
+    return this.answer;
+  }
+}
 
 class Tools {
   private url = "";
@@ -115,7 +126,7 @@ const main = async (): Promise<void> => {
   process.env["LIGHTCODE_HOME"] = store;
   process.env["PATH"] = env.PATH;
   process.env["DEVICE_LOG"] = log;
-  script(bin, "ssh", 'echo "ssh $*" >> "$DEVICE_LOG"\ncase "$*" in *uname*) printf "Linux x86_64\\nMyOS 1.0\\n" ;; *"adb devices -l"*) adb devices -l ;; *"fastboot devices"*) fastboot devices ;; *) echo ssh-ran ;; esac');
+  script(bin, "ssh", 'echo "ssh $*" >> "$DEVICE_LOG"\ncase "$*" in *192.168.15.51*|*192.168.15.60*|*192.168.15.70*) echo "ssh: connect to host $*: No route to host" >&2; exit 255 ;; *Alans-MacBook-Pro.local*) echo peer-recovered ;; *uname*) printf "Linux x86_64\\nMyOS 1.0\\n" ;; *"adb devices -l"*) adb devices -l ;; *"fastboot devices"*) fastboot devices ;; *) echo ssh-ran ;; esac');
   script(bin, "scp", 'echo "scp $*" >> "$DEVICE_LOG"\necho copied');
   script(bin, "rsync", 'echo "rsync $*" >> "$DEVICE_LOG"\nfor a in "$@"; do case "$a" in --files-from=*) cat "${a#--files-from=}" >> "$DEVICE_LOG" ;; esac; done\necho rsync-done');
   script(bin, "git", 'echo "git $*" >> "$DEVICE_LOG"\ncase "$*" in *rev-parse*) echo true ;; *"ls-files"*) printf "a.txt\\nsrc/b.ts\\n" ;; *) echo git-ok ;; esac');
@@ -139,6 +150,57 @@ const main = async (): Promise<void> => {
   const redmi = found.find((d) => d.id === "redmi");
   eq("the android phone reports its state, model and version", [redmi?.online, redmi?.state, redmi?.model, redmi?.os].join(" "), "true device Phone 13");
   ok("the phone from adb is not duplicated", found.filter((d) => d.address === "serial123").length === 1);
+
+  // Paired peers: the device uses the mDNS host name when discovery stored one, and a failed SSH
+  // connect looks the peer up by that name (or its name), saves the new address and retries once.
+  const peerHost = "a".repeat(64);
+  const peerStale = "b".repeat(64);
+  const peerGone = "c".repeat(64);
+  mkdirSync(join(store, "peers"), { recursive: true });
+  const peersJson: unknown = {
+    peers: [
+      { id: peerHost, name: "Alan’s MacBook Pro", publicKey: "pk-a", tokenTheyPresent: "t-a", tokenWePresent: "w-a", address: "192.168.15.51", port: 7337, lastSeenMs: 1, host: "Alans-MacBook-Pro.local" },
+      { id: peerStale, name: "Alan’s MacBook Pro", publicKey: "pk-b", tokenTheyPresent: "t-b", tokenWePresent: "w-b", address: "192.168.15.60", port: 7337, lastSeenMs: 1 },
+      { id: peerGone, name: "No Lookup", publicKey: "pk-c", tokenTheyPresent: "t-c", tokenWePresent: "w-c", address: "192.168.15.70", port: 7337, lastSeenMs: 1 },
+    ],
+    repos: [],
+  };
+  writeFileSync(join(store, "peers", "peers.json"), JSON.stringify(peersJson, null, 2) + "\n");
+  const lookup = new FakeLookup();
+  svc.lookup = lookup;
+
+  const named = svc.find("peer-" + peerHost)!;
+  eq("a peer with a host name is reached by it", [named.address, named.host].join(" "), "Alans-MacBook-Pro.local Alans-MacBook-Pro.local");
+  const stale = svc.find("peer-" + peerStale)!;
+  eq("a peer without one keeps its address", [stale.address, stale.host].join(" "), "192.168.15.60 ");
+  const gone = svc.find("peer-" + peerGone)!;
+
+  const byName = await svc.runOn(named, "echo by-name", "", 5000);
+  ok("the paired peer runs over its host name", byName.ok && byName.out.includes("peer-recovered") && lookup.calls.length === 0);
+
+  writeFileSync(log, "");
+  lookup.answer = new FoundAddress("Alans-MacBook-Pro.local", "192.168.15.125");
+  const retried = await svc.runOn(stale, "echo again", "", 5000);
+  ok("a failed connect looks the peer up and retries once", retried.ok && retried.out.includes("peer-recovered"));
+  eq("the lookup is asked by the stored host name, else the peer's name", lookup.calls.join(" "), "|Alan’s MacBook Pro");
+  const savedPeers = recordOf(JSON.parse(readFileSync(join(store, "peers", "peers.json"), "utf8")) as unknown);
+  const savedStale = listOf(savedPeers?.["peers"]).map((v: unknown) => recordOf(v)).find((r) => r !== null && str(r["id"]) === peerStale);
+  eq("the new address and host name are saved", [str(savedStale?.["address"]), str(savedStale?.["host"])].join(" "), "192.168.15.125 Alans-MacBook-Pro.local");
+  const attempts = readFileSync(log, "utf8").split("\n").filter((l: string) => l.includes("192.168.15.60") || l.includes("Alans-MacBook-Pro.local"));
+  eq("the command runs once at the stale address and once at the found one", String(attempts.length), "2");
+
+  writeFileSync(log, "");
+  lookup.calls = [];
+  lookup.answer = null;
+  const noLookup = await svc.runOn(gone, "echo nowhere", "", 5000);
+  ok("a failed connect whose lookup finds nothing answers the failure", !noLookup.ok && noLookup.code === 255);
+  eq("the lookup is tried once", String(lookup.calls.length), "1");
+  eq("and the command is not retried", String(readFileSync(log, "utf8").split("\n").filter((l: string) => l.includes("192.168.15.70")).length), "1");
+  const stillGone = listOf(recordOf(JSON.parse(readFileSync(join(store, "peers", "peers.json"), "utf8")) as unknown)?.["peers"])
+    .map((v: unknown) => recordOf(v))
+    .find((r) => r !== null && str(r["id"]) === peerGone);
+  eq("nothing was saved", [str(stillGone?.["address"]), str(stillGone?.["host"])].join(" "), "192.168.15.70 ");
+  rmSync(join(store, "peers"), { recursive: true, force: true });
 
   const box = found.find((d) => d.id === "buildbox")!;
   const scanned = await svc.scan(box);
@@ -216,8 +278,8 @@ const main = async (): Promise<void> => {
   const pulls = await tools.call("DevicePull", { device: "mac", from: "/tmp/a", to: join(folder, "b") });
   ok("a pull runs scp and answers it", pulls.includes("copied"));
   const calls = readFileSync(log, "utf8");
-  ok("the push passes scp its paths", calls.includes("scp -o BatchMode=yes -r " + join(folder, "a") + " mac:/tmp/a"));
-  ok("the pull passes scp its paths", calls.includes("scp -o BatchMode=yes -r mac:/tmp/a " + join(folder, "b")));
+  ok("the push passes scp its paths", calls.includes("scp -o BatchMode=yes -o ConnectTimeout=8 -r " + join(folder, "a") + " mac:/tmp/a"));
+  ok("the pull passes scp its paths", calls.includes("scp -o BatchMode=yes -o ConnectTimeout=8 -r mac:/tmp/a " + join(folder, "b")));
   eq("push and pull are journaled with their paths", [str(last(sink, "device.push")?.["from"]), str(last(sink, "device.pull")?.["to"])].join(" "), join(folder, "a") + " " + join(folder, "b"));
 
   // Sync: rsync copies the project to the device, approved like any act.
@@ -229,7 +291,7 @@ const main = async (): Promise<void> => {
   const synced = readFileSync(log, "utf8");
   ok("sync makes the folder on the device", synced.includes("ssh -o BatchMode=yes -o ConnectTimeout=5 buildbox mkdir -p ~/'lightcode-devices/project'"));
   ok("sync lists the project's files with git", synced.includes("git -C " + folder + " ls-files --cached --others --exclude-standard"));
-  ok("sync copies with rsync from the project root", synced.includes("rsync -az --delete -e ssh -o BatchMode=yes --files-from=") && synced.includes(folder + "/ buildbox:~/lightcode-devices/project/"));
+  ok("sync copies with rsync from the project root", synced.includes("rsync -az --delete -e ssh -o BatchMode=yes -o ConnectTimeout=8 --files-from=") && synced.includes(folder + "/ buildbox:~/lightcode-devices/project/"));
   ok("rsync takes the listed files", synced.includes("a.txt") && synced.includes("src/b.ts"));
   eq("device.sync is journaled with its folder", str(last(sink, "device.sync")?.["folder"]), "~/lightcode-devices/project");
   const refusedSync = await tools.call("DeviceSync", { device: "local" });

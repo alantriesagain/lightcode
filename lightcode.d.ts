@@ -323,6 +323,8 @@ declare namespace lightcode {
     kind: "local" | "ssh" | "android";
     /** ssh: user@host[:port]; android: the adb serial (ip:port over Wi-Fi). */
     address: string;
+    /** A paired peer's mDNS host name ("" when only its address is known). */
+    host: string;
     /** The SSH device an android device is attached to ("" for this machine). */
     via: string;
     /** What the user says it is for ("test phone", "build machine"). */

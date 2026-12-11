@@ -16,7 +16,7 @@ import { JoinRequest, PairOffer, acceptJoin, joinPeer, newPairCode } from "./pai
 import { Peer, Registry, SharedRepo } from "./registry.ts";
 import { Advertiser, Browser, Seen } from "./discovery.ts";
 import { peerRequest } from "./peer-request.ts";
-import { Offer, PeerSync, RepoSync, ensureRemote, parseOffers, peerBase, remoteNameOf, syncOffers } from "./sync.ts";
+import { Offer, PeerSync, RepoSync, ensureRemote, parseOffers, peerBase, peerHost, remoteNameOf, syncOffers } from "./sync.ts";
 
 export const DEFAULT_PORT = 7337;
 const MAX_BODY = 1048576;
@@ -296,7 +296,7 @@ export class Daemon {
   async clone(peer: Peer, key: string, path: string): Promise<SharedRepo | string> {
     if (path.length === 0 || !path.startsWith("/")) return "an absolute path is needed";
     if (existsSync(path) && readdirSync(path).length > 0) return path + " exists and is not empty";
-    if (peer.address.length === 0 || peer.port <= 0) return peer.name + " has no address yet";
+    if (peerHost(peer).length === 0 || peer.port <= 0) return peer.name + " has no address yet";
     const base = peerBase(peer);
     const remote = remoteNameOf(peer.name, peer.id);
     const o = new SpawnOptions();
@@ -318,23 +318,23 @@ export class Daemon {
     this.noteSeen(found, Date.now());
   }
 
-  /** What a browse found, taken in: a paired peer's address, port and time move; an unknown id is nearby. */
+  /** What a browse found, taken in: a paired peer's address, host, port and time move; an unknown id is nearby. */
   noteSeen(found: Seen[], nowMs: number): void {
     const nearby: Seen[] = [];
     for (const s of found) {
       if (s.id === this.identity.id || s.id.length === 0) continue;
-      if (this.registry.peerById(s.id) !== null) this.seen(s.id, s.address, s.port, nowMs);
+      if (this.registry.peerById(s.id) !== null) this.seen(s.id, s.address, s.port, nowMs, s.host);
       else nearby.push(s);
     }
     this.nearby = nearby;
   }
 
-  /** `address` as typed: a paired or nearby machine's name stands for its address and port. */
-  resolveTarget(address: string, port: number): { address: string; port: number } {
+  /** `address` as typed: a paired or nearby machine's name stands for its address, host and port. */
+  resolveTarget(address: string, port: number): { address: string; port: number; host: string } {
     const peer = this.registry.peerNamed(address);
-    if (peer !== null && peer.address.length > 0) return { address: peer.address, port: peer.port > 0 ? peer.port : port };
-    for (const s of this.nearby) if (s.name === address || s.id === address || s.id.startsWith(address) || s.host === address) return { address: s.address, port: s.port > 0 ? s.port : port };
-    return { address, port };
+    if (peer !== null && (peer.host.length > 0 || peer.address.length > 0)) return { address: peer.address, port: peer.port > 0 ? peer.port : port, host: peer.host };
+    for (const s of this.nearby) if (s.name === address || s.id === address || s.id.startsWith(address) || s.host === address) return { address: s.address, port: s.port > 0 ? s.port : port, host: s.host };
+    return { address, port, host: "" };
   }
 
   /** Whether the state file is still ours (a stop removes it; another daemon may have replaced it). */
@@ -377,7 +377,7 @@ export class Daemon {
   /** Join the host at `address:port` (or a nearby machine's name) with `code`: the peer recorded, or why not. */
   pairJoin(address: string, port: number, code: string, nowMs: number): Promise<Peer | string> {
     const target = this.resolveTarget(address, port);
-    return joinPeer(this.registry, this.identity, this.port, target.address, target.port, code, nowMs);
+    return joinPeer(this.registry, this.identity, this.port, target.address, target.port, code, nowMs, target.host);
   }
 
   /** The oldest root commit of the repository at `path`, "" when it is not one (or has no commit). */
@@ -480,20 +480,21 @@ export class Daemon {
     return gone;
   }
 
-  /** A peer was seen at `address:port` (discovery, or a request of its own). */
-  seen(peerId: string, address: string, port: number, nowMs: number): void {
+  /** A peer was seen at `address:port` and `host` (discovery, a request of its own, or a new pairing). */
+  seen(peerId: string, address: string, port: number, nowMs: number, host: string = ""): void {
     const p = this.registry.peerById(peerId);
     if (p === null) return;
     if (address.length > 0) p.address = address;
     if (port > 0) p.port = port;
+    if (host.length > 0) p.host = host;
     p.lastSeenMs = nowMs;
     this.registry.save();
   }
 
   /** Ask `peer` whether it is there (its `/ping`, two seconds at most); its last-seen time moves when it answers. */
   async pingPeer(peer: Peer, nowMs: number): Promise<boolean> {
-    if (peer.address.length === 0 || peer.port <= 0) return false;
-    const url = "http://" + urlHost(peer.address) + ":" + String(peer.port) + "/ping";
+    if (peerHost(peer).length === 0 || peer.port <= 0) return false;
+    const url = "http://" + urlHost(peerHost(peer)) + ":" + String(peer.port) + "/ping";
     const a = await peerRequest("GET", url, {}, null, 2500);
     if (!a.ok) this.note("ping " + peer.name + " at " + url + ": " + (a.error.length > 0 ? a.error : "status " + String(a.status)));
     else this.seen(peer.id, "", 0, nowMs);
@@ -512,8 +513,8 @@ export class Daemon {
 
   /** What `peer` offers us (its `/repos`, with our token), as the JSON text it answered; "" when it did not. */
   async peerRepos(peer: Peer): Promise<string> {
-    if (peer.address.length === 0 || peer.port <= 0) return "";
-    const url = "http://" + urlHost(peer.address) + ":" + String(peer.port) + "/repos";
+    if (peerHost(peer).length === 0 || peer.port <= 0) return "";
+    const url = "http://" + urlHost(peerHost(peer)) + ":" + String(peer.port) + "/repos";
     const a = await peerRequest("GET", url, { authorization: "Bearer " + peer.tokenWePresent }, null, 15000);
     if (!a.ok) {
       this.note("repos of " + peer.name + " at " + url + ": " + (a.error.length > 0 ? a.error : "status " + String(a.status) + " " + a.text.trim().slice(0, 120)));
@@ -615,7 +616,7 @@ export class Daemon {
         case "/api/forget":
           return json(res, 200, { ok: this.forget(str(body["peerId"])) });
         case "/api/seen":
-          this.seen(str(body["id"]), str(body["address"]), num(body["port"], 0), now);
+          this.seen(str(body["id"]), str(body["address"]), num(body["port"], 0), now, str(body["host"]));
           return json(res, 200, { ok: true });
         case "/api/peers/refresh": {
           if (this.browsing !== null) await this.browse();

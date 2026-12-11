@@ -36,6 +36,12 @@ A grant's `scope` is `session` (kept in memory for that session only, never writ
 `always` (the device's `trusted`). Status (online, model, OS, state, last seen) is checked when
 the Devices tab is open or a call needs it, at most every 30 seconds, and kept in memory.
 
+A paired peer's device is reached by the mDNS host name discovery stored for it (`<name>.local`),
+else by its address, so a new DHCP lease does not break it. When an SSH connect still fails
+(no route, refused, timed out, an unknown host), lightcode looks the machine up through its SSH
+advertisement (`_ssh._tcp`), saves the new address and host name in `~/.lightcode/peers/peers.json`,
+and retries the command once.
+
 ## For agents
 
 Every agent has the tools `Devices` (the list), `DeviceRun` (a shell line on a device), `DevicePush`

@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Advertiser, DaemonOptions, Seen, instanceName, parseAvahi, parseDnsSdZone, parseDscacheutil, parseTxt, startDaemon } from "../src/peers/index.ts";
+import { Advertiser, DaemonOptions, Seen, instanceName, nameKey, parseAvahi, parseDnsSdZone, parseDscacheutil, parseSshAvahi, parseTxt, startDaemon } from "../src/peers/index.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 
 const AVAHI = [
@@ -39,6 +39,18 @@ const ZONE = [
 ].join("\n");
 
 const DSCACHE = ["name: alanleal-730qda.local", "ipv6_address: 2804:7f1:eb43:935d:a214:63b6:7ff7:66be", "ipv6_address: 2804:7f1:eb43:935d:52c3:c986:abc4:eeda", "", "name: alanleal-730qda.local", "ip_address: 192.168.15.57", ""].join("\n");
+
+const SSH = [
+  "=;wlo1;IPv6;Alan’s MacBook Pro;_ssh._tcp;local;Alans-MacBook-Pro.local;fe80::1;22;",
+  "=;wlo1;IPv4;Alan’s MacBook Pro;_ssh._tcp;local;Alans-MacBook-Pro.local;192.168.15.125;22;",
+  "",
+].join("\n");
+
+{
+  const ssh = parseSshAvahi(SSH);
+  eq("an SSH service keeps its best address", ssh.length + " " + ssh[0].host + " " + ssh[0].address, "1 Alans-MacBook-Pro.local 192.168.15.125");
+  eq("a peer's name and its host name normalize alike", nameKey("Alan’s MacBook Pro") + " " + nameKey("Alans-MacBook-Pro.local"), "alansmacbookpro alansmacbookpro");
+}
 
 {
   const txt = parseTxt('"name=linux" "id=abc123" "junk" "x=a=b"');

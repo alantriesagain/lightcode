@@ -9,13 +9,15 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
-import { Registry } from "../peers/index.ts";
+import { AddressLookup, Registry } from "../peers/index.ts";
 
 export class DeviceInfo {
   id = "";
   name = "";
   kind = "local";
   address = "";
+  /** The peer's mDNS host name (`<name>.local`), "" when its address is all lightcode knows. */
+  host = "";
   via = "";
   role = "";
   online = false;
@@ -31,6 +33,7 @@ export class DeviceInfo {
       name: this.name,
       kind: this.kind,
       address: this.address,
+      host: this.host,
       via: this.via,
       role: this.role,
       online: this.online,
@@ -95,13 +98,22 @@ const q = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
 
 const cut = (text: string): string => (text.length > OUTPUT_MAX ? text.slice(0, OUTPUT_MAX) + "\n[output cut]" : text);
 
-const run = async (command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number; out: string; err: string }> => {
+const run = async (command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number; out: string; err: string; timedOut: boolean }> => {
   const o = new SpawnOptions();
   o.timeoutMs = timeoutMs;
   o.maxBytes = 256 * 1024;
   if (cwd.length > 0) o.cwd = cwd;
   const r = await spawnCapped(command, args, o);
-  return { code: r.timedOut ? -1 : r.error.length > 0 ? -1 : r.code, out: r.text, err: r.error.length > 0 ? r.error : r.err };
+  return { code: r.timedOut ? -1 : r.error.length > 0 ? -1 : r.code, out: r.text, err: r.error.length > 0 ? r.error : r.err, timedOut: r.timedOut };
+};
+
+/**
+ * A command that failed because it could not reach the machine: ssh's exit 255 (scp and rsync pass it on)
+ * with one of its connect messages. A command that ran out of its own time is not one, so it never runs twice.
+ */
+const connectFailure = (a: { code: number; out: string; err: string; timedOut: boolean }): boolean => {
+  if (a.code !== 255 || a.timedOut) return false;
+  return /no route to host|connection refused|connection timed out|could not resolve hostname|operation timed out/i.test(a.err + "\n" + a.out);
 };
 
 /** The `Host` names of ~/.ssh/config, wildcards and negations left out. */
@@ -183,14 +195,17 @@ const fastbootSerials = async (via: string = ""): Promise<string[]> => {
 
 export class Devices {
   readonly root: string;
+  /** The LAN lookup a failed SSH connect to a peer uses; a test replaces it. */
+  lookup: AddressLookup;
   /** Grants the user gave for this session only, kept in memory (DEVICES.md). */
   private readonly sessionGrants = new Set<string>();
   private readonly status = new Map<string, Cache>();
   private discoveredAt = 0;
   private discovered: DeviceInfo[] = [];
 
-  constructor(root: string) {
+  constructor(root: string, lookup: AddressLookup = new AddressLookup()) {
     this.root = root;
+    this.lookup = lookup;
   }
 
   get file(): string {
@@ -222,6 +237,7 @@ export class Devices {
     d.name = str(r["name"]);
     d.kind = str(r["kind"]);
     d.address = str(r["address"]);
+    d.host = str(r["host"]);
     d.via = str(r["via"]);
     d.role = str(r["role"]);
     d.trusted = r["trusted"] === true;
@@ -317,7 +333,8 @@ export class Devices {
       d.id = id;
       d.name = p.name.length > 0 ? p.name : p.address;
       d.kind = "ssh";
-      d.address = p.address;
+      d.host = p.host;
+      d.address = p.host.length > 0 ? p.host : p.address;
       out.push(d);
     }
     return out;
@@ -481,6 +498,43 @@ export class Devices {
     return out;
   }
 
+  /** The paired peer `d` stands for, as its registry holds it, or null for any other device. */
+  private peerOf(d: DeviceInfo): { registry: Registry; id: string } | null {
+    if (!d.id.startsWith("peer-")) return null;
+    const registry = new Registry(join(this.root, "peers", "peers.json"));
+    registry.load();
+    const id = d.id.slice(5);
+    return registry.peerById(id) !== null ? { registry: registry, id: id } : null;
+  }
+
+  /** Look a peer up on the LAN and save what it answers; the address to retry at, "" when nothing was found. */
+  private async refreshPeer(d: DeviceInfo): Promise<string> {
+    const found = this.peerOf(d);
+    if (found === null) return "";
+    const peer = found.registry.peerById(found.id);
+    if (peer === null) return "";
+    const address = await this.lookup.find(peer.host, peer.name);
+    if (address === null) return "";
+    peer.address = address.address;
+    if (address.host.length > 0) peer.host = address.host;
+    found.registry.save();
+    d.host = peer.host;
+    d.address = peer.host.length > 0 ? peer.host : peer.address;
+    return d.address;
+  }
+
+  /** Run `command` against `d`'s address; a connect failure to a peer looks it up and retries once. */
+  private async reach(d: DeviceInfo, command: string, argsOf: (target: string) => string[], timeoutMs: number): Promise<{ code: number; out: string; err: string; timedOut: boolean; target: string }> {
+    let target = d.address;
+    let a = await run(command, argsOf(target), "", timeoutMs);
+    if (!connectFailure(a)) return { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut, target: target };
+    const next = await this.refreshPeer(d);
+    if (next.length === 0) return { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut, target: target };
+    target = next;
+    a = await run(command, argsOf(target), "", timeoutMs);
+    return { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut, target: target };
+  }
+
   private async statusOf(d: DeviceInfo): Promise<DeviceInfo> {
     const now = Date.now();
     const cached = this.status.get(d.id);
@@ -499,7 +553,9 @@ export class Devices {
       info.state = "";
       info.model = "";
     } else if (d.kind === "ssh") {
-      const r = await run("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", d.address, "uname -sm; sw_vers -productVersion 2>/dev/null || cat /etc/os-release"], "", 8000);
+      const r = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "uname -sm; sw_vers -productVersion 2>/dev/null || cat /etc/os-release"], 8000);
+      info.address = d.address;
+      info.host = d.host;
       info.online = r.code === 0;
       if (info.online) {
         const lines = r.out.split("\n").map((l: string) => l.trim()).filter((l: string) => l.length > 0);
@@ -543,6 +599,7 @@ export class Devices {
     c.name = d.name;
     c.kind = d.kind;
     c.address = d.address;
+    c.host = d.host;
     c.via = d.via;
     c.role = d.role;
     c.online = d.online;
@@ -563,8 +620,8 @@ export class Devices {
     }
     const line = cwd.length > 0 ? "cd " + q(cwd) + " && " + command : command;
     if (d.kind === "ssh") {
-      const a = await run("ssh", ["-o", "BatchMode=yes", d.address, line], "", timeoutMs);
-      return fill(r, a);
+      const a = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", target, line], timeoutMs);
+      return fill(r, { code: a.code, out: a.out, err: a.err });
     }
     if (d.via.length > 0) {
       const remote = "adb -s " + q(d.address) + " shell " + line;
@@ -591,8 +648,10 @@ export class Devices {
       const a = push ? await run("adb", ["-s", d.address, "push", from, to], "", 120000) : await run("adb", ["-s", d.address, "pull", from, to], "", 120000);
       return fill(r, a);
     }
-    const a = push ? await run("scp", ["-o", "BatchMode=yes", "-r", from, d.address + ":" + to], "", 120000) : await run("scp", ["-o", "BatchMode=yes", "-r", d.address + ":" + from, to], "", 120000);
-    return fill(r, a);
+    const a = push
+      ? await this.reach(d, "scp", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-r", from, target + ":" + to], 120000)
+      : await this.reach(d, "scp", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-r", target + ":" + from, to], 120000);
+    return fill(r, { code: a.code, out: a.out, err: a.err });
   }
 
   /** The phones `d` sees over adb and fastboot, as candidates attached through it (`via`); not added. */
@@ -602,6 +661,7 @@ export class Devices {
     if (d.kind === "local") {
       via = "";
     } else if (d.kind === "ssh") {
+      if (d.id.startsWith("peer-")) await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "true"], 5000);
       via = d.address;
     } else {
       return out;
@@ -647,7 +707,7 @@ export class Devices {
     }
     const name = basename(folder);
     const remote = "~/lightcode-devices/" + name;
-    const made = await run("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", d.address, "mkdir -p ~/" + q("lightcode-devices/" + name)], "", 20000);
+    const made = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "mkdir -p ~/" + q("lightcode-devices/" + name)], 20000);
     if (made.code !== 0) {
       r.code = made.code;
       r.err = cut(made.err);
@@ -658,7 +718,7 @@ export class Devices {
     let listPath = "";
     let listDir = "";
     try {
-      let args: string[] = [];
+      let filesFrom = false;
       if (repo.code === 0) {
         const listed = await run("git", ["-C", folder, "ls-files", "--cached", "--others", "--exclude-standard"], "", 60000);
         if (listed.code !== 0) {
@@ -670,27 +730,14 @@ export class Devices {
         listDir = mkdtempSync(join(tmpdir(), "lightcode-sync-"));
         listPath = join(listDir, "files");
         writeFileSync(listPath, listed.out);
-        args = ["-az", "--delete", "-e", "ssh -o BatchMode=yes", "--files-from=" + listPath, folder + "/", d.address + ":" + remote + "/"];
-      } else {
-        args = [
-          "-az",
-          "--delete",
-          "-e",
-          "ssh -o BatchMode=yes",
-          "--exclude",
-          "node_modules",
-          "--exclude",
-          ".git",
-          "--exclude",
-          "dist",
-          "--exclude",
-          "target",
-          folder + "/",
-          d.address + ":" + remote + "/",
-        ];
+        filesFrom = true;
       }
-      const copied = await run("rsync", args, "", 300000);
-      fill(r, copied);
+      const argsOf = (target: string): string[] => {
+        if (filesFrom) return ["-az", "--delete", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=8", "--files-from=" + listPath, folder + "/", target + ":" + remote + "/"];
+        return ["-az", "--delete", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=8", "--exclude", "node_modules", "--exclude", ".git", "--exclude", "dist", "--exclude", "target", folder + "/", target + ":" + remote + "/"];
+      };
+      const copied = await this.reach(d, "rsync", argsOf, 300000);
+      fill(r, { code: copied.code, out: copied.out, err: copied.err });
       if (!r.ok) {
         r.why = "rsync failed";
         return r;

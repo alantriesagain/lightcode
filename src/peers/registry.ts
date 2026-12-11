@@ -25,8 +25,10 @@ export class Peer {
   address: string;
   port: number;
   lastSeenMs: number;
+  /** The mDNS host name (`<name>.local`) the peer answered at, "" when only its address is known. */
+  host: string;
 
-  constructor(id: string, name: string, publicKey: string, tokenTheyPresent: string, tokenWePresent: string, address: string, port: number, lastSeenMs: number) {
+  constructor(id: string, name: string, publicKey: string, tokenTheyPresent: string, tokenWePresent: string, address: string, port: number, lastSeenMs: number, host: string = "") {
     this.id = id;
     this.name = name;
     this.publicKey = publicKey;
@@ -35,6 +37,7 @@ export class Peer {
     this.address = address;
     this.port = port;
     this.lastSeenMs = lastSeenMs;
+    this.host = host;
   }
 
   toJson(): unknown {
@@ -47,13 +50,14 @@ export class Peer {
       address: this.address,
       port: this.port,
       lastSeenMs: this.lastSeenMs,
+      host: this.host,
     };
     return v;
   }
 
   /** What other machines and the views may see of this peer: no tokens. */
   toPublicJson(): unknown {
-    const v: unknown = { id: this.id, name: this.name, address: this.address, port: this.port, lastSeenMs: this.lastSeenMs };
+    const v: unknown = { id: this.id, name: this.name, address: this.address, port: this.port, lastSeenMs: this.lastSeenMs, host: this.host };
     return v;
   }
 
@@ -62,7 +66,7 @@ export class Peer {
     if (r === null) return null;
     const id = str(r["id"]);
     if (id.length === 0) return null;
-    return new Peer(id, str(r["name"]), str(r["publicKey"]), str(r["tokenTheyPresent"]), str(r["tokenWePresent"]), str(r["address"]), num(r["port"], 0), num(r["lastSeenMs"], 0));
+    return new Peer(id, str(r["name"]), str(r["publicKey"]), str(r["tokenTheyPresent"]), str(r["tokenWePresent"]), str(r["address"]), num(r["port"], 0), num(r["lastSeenMs"], 0), str(r["host"]));
   }
 }
 

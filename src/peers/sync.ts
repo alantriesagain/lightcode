@@ -16,8 +16,14 @@ export const remoteNameOf = (peerName: string, peerId: string): string => {
   return clean.length > 0 ? clean : "peer-" + peerId.slice(0, 8);
 };
 
+/**
+ * The host a peer is reached at: its mDNS name when discovery stored one, else its address. The name
+ * survives a new DHCP lease; the address is what a browse or a failed connect last resolved.
+ */
+export const peerHost = (peer: Peer): string => (peer.host.length > 0 ? peer.host : peer.address);
+
 /** The base URL of a peer's daemon, what its remotes' URLs start with and the key its token is kept under. */
-export const peerBase = (peer: Peer): string => "http://" + urlHost(peer.address) + ":" + String(peer.port) + "/";
+export const peerBase = (peer: Peer): string => "http://" + urlHost(peerHost(peer)) + ":" + String(peer.port) + "/";
 
 export class FreshCommit {
   readonly short: string;

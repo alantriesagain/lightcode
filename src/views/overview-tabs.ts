@@ -201,6 +201,7 @@ class DeviceRow {
   id = "";
   name = "";
   address = "";
+  host = "";
   port = 0;
   lastSeenMs = 0;
   online = false;
@@ -1005,7 +1006,8 @@ export class OverviewHost extends ColumnTabHost {
       d.id = id;
       d.name = p.name.length > 0 ? p.name : p.address;
       d.kind = "ssh";
-      d.address = p.address + ":" + String(p.port);
+      d.host = p.host;
+      d.address = (p.host.length > 0 ? p.host : p.address) + ":" + String(p.port);
       d.online = p.online;
       d.lastSeenMs = p.lastSeenMs;
       peers.push(d);
@@ -1043,6 +1045,7 @@ export class OverviewHost extends ColumnTabHost {
             row.id = str(r["id"]);
             row.name = str(r["name"]);
             row.address = str(r["address"]);
+            row.host = str(r["host"]);
             row.port = num(r["port"], 0);
             row.lastSeenMs = num(r["lastSeenMs"], 0);
             row.online = now - row.lastSeenMs < ONLINE_MS;
@@ -1256,6 +1259,7 @@ export class OverviewHost extends ColumnTabHost {
     out.push(title);
     out.push(this.headerLine(" kind     " + d.kind + " \u00b7 " + this.deviceState(d)));
     out.push(this.headerLine(" address  " + truncate(d.address.length > 0 ? d.address : "-", Math.max(4, width - 11))));
+    if (d.host.length > 0) out.push(this.headerLine(" host     " + truncate(d.host, Math.max(4, width - 11))));
     out.push(this.headerLine(" via      " + (d.via.length > 0 ? d.via : "-")));
     out.push(this.headerLine(" role     " + (d.role.length > 0 ? d.role : "-")));
     out.push(this.headerLine(" model    " + (d.model.length > 0 ? d.model : "-")));
