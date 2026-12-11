@@ -94,4 +94,6 @@ export abstract class SessionStore {
   /** Session `id`'s record in `folder`, made when there is none. */
   abstract sessionOrNew(id: string, folder: string): SessionMeta;
   abstract saveSession(m: SessionMeta): void;
+  /** Session `id`'s transcript text in `folder` ("" when it has none). */
+  abstract transcript(id: string, folder: string): string;
 }

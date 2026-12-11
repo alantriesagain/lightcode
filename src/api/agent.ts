@@ -245,7 +245,7 @@ export const NAMESPACE_AGENTS = new PreludePart("agents", `        register: (a)
             opt(a.setModel, (name) => { a.setModel(name); }),
             opt(a.setEffort, (level) => { a.setEffort(level); }),
             opt(a.respond, (request, reply) => { a.respond(request, reply); }),
-            opt(a.resume, (sid) => { a.resume(sid); }),
+            opt(a.resume, (sid, drawn) => { a.resume(sid, drawn === true); }),
             opt(a.reset, () => { a.reset(); }),
             opt(a.stop, () => { a.stop(); }),
             opt(a.kill, () => { a.kill(); }),

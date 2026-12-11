@@ -888,12 +888,22 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
       reader.requests.delete(request.id);
       write('{"type":"control_response","response":{"subtype":"success","request_id":' + JSON.stringify(request.id) + ',"response":' + replyJson(asked?.input ?? null, reply) + "}}");
     },
-    resume(sid) {
+    resume(sid, drawn) {
       cancelRetry();
       folder = api.state.active().folder;
       resumed = sid;
       sides = [];
       allowAll = false;
+      if (drawn === true) {
+        // lightcode drew the history from its own transcript: start with --resume and read nothing here.
+        history = [];
+        historyStart = 0;
+        live = [];
+        liveBytes = 0;
+        api.note("resumed " + sid + " from lightcode's transcript");
+        flush();
+        return;
+      }
       const w = windowOf(sid, -1);
       history = capLines(w.lines, HISTORY_MAX_BYTES);
       live = [];

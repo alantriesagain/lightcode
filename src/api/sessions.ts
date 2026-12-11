@@ -37,26 +37,41 @@ export const answerSessions = (rt: JsRuntime, name: string, a: unknown[]): HostA
   const h = rt.host;
   switch (name) {
     case "sessions.list": {
-      // The folder's sessions with the agent, newest first, as its plugin lists them, each with the
-      // title lightcode keeps for it.
+      // The folder's recorded sessions, for every agent, newest first; then the chosen agent's own
+      // sessions whose ids no record has, as its plugin lists them (sessions from before lightcode's
+      // records, or ones it never recorded).
       const out: string[] = [];
       const records = h.session.records;
       const folder = h.workspace.folder;
-      const listed = (s: ListedSession): void => {
-        const id = str(s.id);
-        const meta = records !== null ? records.session(id, folder) : null;
-        out.push(
-          objectText(
-            ["id", "agentTitle", "firstPrompt", "lastPrompt", "cwd", "model", "mtimeMs", "size", "storedTitle", "titleBy"],
-            [json(id), json(str(s.title)), json(str(s.firstPrompt)), json(str(s.lastPrompt)), json(str(s.cwd)), json(str(s.model)), String(Math.max(0, num(s.mtimeMs))), String(Math.max(0, num(s.size))), json(meta !== null ? meta.title : ""), json(meta !== null ? meta.titleBy : "")],
-          ),
-        );
-      };
-      const agent = rt.chosenAgent();
-      if (agent !== null) {
-        for (const v of list(JSON.parse(agent.sessions(folder)) as unknown)) {
+      const known = new Set<string>();
+      if (records !== null)
+        for (const m of records.sessionsOfFolder(folder)) {
+          const agentSession = m.agentSession;
+          if (agentSession.length > 0) known.add(agentSession);
+          const id = agentSession.length > 0 ? agentSession : m.id;
+          out.push(
+            objectText(
+              ["id", "recordId", "agent", "agentSession", "recorded", "hasTranscript", "agentTitle", "firstPrompt", "lastPrompt", "cwd", "model", "createdMs", "mtimeMs", "size", "costUsd", "storedTitle", "titleBy"],
+              [json(id), json(m.id), json(m.agent), json(agentSession), "true", records.hasTranscript(m.agent, m.id) ? "true" : "false", json(""), json(""), json(""), json(m.folder), json(m.model), String(Math.max(0, m.startedMs)), String(Math.max(0, m.updatedMs)), "0", String(Math.max(0, m.costUsd)), json(m.title), json(m.titleBy)],
+            ),
+          );
+        }
+      const chosen = rt.chosenAgent();
+      if (chosen !== null) {
+        const agent = chosen.id();
+        for (const v of list(JSON.parse(chosen.sessions(folder)) as unknown)) {
           const s = v !== null && typeof v === "object" && !Array.isArray(v) ? (v as ListedSession) : null;
-          if (s !== null && str(s.id).length > 0) listed(s);
+          if (s === null) continue;
+          const id = str(s.id);
+          if (id.length === 0 || known.has(id)) continue;
+          const meta = records !== null ? records.session(id, folder) : null;
+          const mtimeMs = Math.max(0, num(s.mtimeMs));
+          out.push(
+            objectText(
+              ["id", "recordId", "agent", "agentSession", "recorded", "hasTranscript", "agentTitle", "firstPrompt", "lastPrompt", "cwd", "model", "createdMs", "mtimeMs", "size", "costUsd", "storedTitle", "titleBy"],
+              [json(id), json(meta !== null ? meta.recordId : ""), json(agent), json(id), "false", "false", json(str(s.title)), json(str(s.firstPrompt)), json(str(s.lastPrompt)), json(str(s.cwd)), json(str(s.model)), String(mtimeMs), String(mtimeMs), String(Math.max(0, num(s.size))), String(meta !== null ? meta.costUsd : 0), json(meta !== null ? meta.title : ""), json(meta !== null ? meta.titleBy : "")],
+            ),
+          );
         }
       }
       return answerText("[" + out.join(",") + "]");

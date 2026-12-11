@@ -15,6 +15,7 @@ import { StatusInfo } from "./status-info.ts";
 import { SessionStore } from "./session-store.ts";
 import type { Journal } from "./journal.ts";
 import { EventRing } from "./event-ring.ts";
+import { applyTranscript } from "./transcript.ts";
 
 
 export class Exchange {
@@ -184,7 +185,7 @@ export class Conversation {
     return true;
   }
 
-  /** Show session `id` (the agent's session id); the next message resumes it, in its lightcode record when one matches. */
+  /** Show session `id` (the agent's session id); the next message resumes it, in its lightcode record when one matches. When the record has a transcript, it is drawn here and the agent only continues the session. */
   resume(id: string, title: string): void {
     this.startOver();
     this.resumeId = id;
@@ -192,6 +193,8 @@ export class Conversation {
     // The model the session ran on, as lightcode last started or switched it.
     const store = this.store;
     const meta = store !== null ? store.session(id, this.folder) : null;
+    const transcript = store !== null ? store.transcript(id, this.folder) : "";
+    const drawn = transcript.length > 0;
     if (meta !== null && meta.folders.length > 0) {
       this.folders = [];
       for (const f of meta.folders) this.folders.push(f);
@@ -207,7 +210,11 @@ export class Conversation {
       journal.continueSession(meta !== null && meta.recordId.length > 0 ? meta.recordId : journal.meta.id, id, meta !== null ? meta.costUsd : 0, meta !== null ? meta.thinkingTokens : 0);
       journal.beginHistory();
     }
-    this.agent.resume(id);
+    // The history is lightcode's own: drawn before the agent reopens its session, which then
+    // draws nothing. Nothing is recorded again (the journal stays in history mode until a send).
+    // The transcript's status is the old process's; the record's model and window start the next one.
+    if (drawn) applyTranscript(transcript, this.model, new StatusInfo());
+    this.agent.resume(id, drawn);
     this.changed();
   }
 

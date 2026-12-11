@@ -82,8 +82,8 @@ export class Agent {
   /** The session's folders changed: stop after the turn, so the next start has them on the same session. */
   restartAtTurnEnd(): void {}
 
-  /** Show session `id` in the model; the next message resumes it. */
-  resume(_id: string): void {}
+  /** Show session `id` in the model; the next message resumes it. With `drawn`, the conversation already drew the history from lightcode's transcript, so the agent reopens its session without drawing it again. */
+  resume(_id: string, _drawn: boolean = false): void {}
 
   /** Read the part of the session before the part shown; false when there is none. */
   loadEarlier(): boolean {

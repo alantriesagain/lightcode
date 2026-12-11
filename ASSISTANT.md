@@ -57,9 +57,13 @@ long it waited, who answered), `files`, `commit` (sha, subject), `todos`, `subag
 `transcript.jsonl` is the conversation itself: the agent-neutral events, one batch per line, with
 streaming text folded and a call's partial input dropped when its whole input follows. Replay
 decodes it and applies it to a fresh model, so resume, the session view and search can read a
-session without the agent. The agents' own transcripts (`~/.claude/projects`,
-`~/.lightcode/harness/sessions`) are still where each agent keeps its file, and `meta.json` points
-at them. A folder's `.lightcode/` stays its harness (plugins, `prompt.md`,
+session without the agent. Resuming a session whose record has a transcript draws it here and asks
+the agent to continue without drawing history: Claude Code starts with `--resume`, an ACP agent
+prefers `session/resume` and drops the updates a `session/load` replays. The folder's session list
+is the records' (`sessionsOfFolder`, every agent, newest first), with the chosen agent's own list
+appended only for sessions lightcode never recorded. The agents' own transcripts
+(`~/.claude/projects`, `~/.lightcode/harness/sessions`) are still where each agent keeps its file,
+and `meta.json` points at them; they are read on resume only when the record has no transcript. A folder's `.lightcode/` stays its harness (plugins, `prompt.md`,
 `config.json`); its `sessions.jsonl`, `skills.jsonl` and `history.jsonl` are imported once into the
 records (`records.ts`, a marker under `records/imported/`) and left in place. `RECORDS.md` is the
 generated guide to all of it.

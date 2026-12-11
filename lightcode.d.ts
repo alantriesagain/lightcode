@@ -487,8 +487,13 @@ declare namespace lightcode {
     setModel?(name: string): void;
     setEffort?(level: string): void;
     respond?(request: AgentRequest, reply: AgentReply): void;
-    /** Show session `id` (events), and resume it on the next start. */
-    resume?(id: string): void;
+    /**
+     * Show session `id` (events), and resume it on the next start. With `drawn`, lightcode has
+     * already drawn the history from its own transcript: reopen the session without drawing it
+     * again (Claude Code starts with `--resume` and reads no transcript; an ACP agent prefers
+     * `session/resume`, and drops the updates a `session/load` replays).
+     */
+    resume?(id: string, drawn?: boolean): void;
     /**
      * The session's folders changed (`api.folders.add`): stop the agent once the turn ends, so the
      * next start has them on the same session. An agent that gets folders by argument restarts; one
@@ -629,9 +634,20 @@ declare namespace lightcode {
     setExpanded(ids: string[]): void;
   }
 
-  /** One of the folder's sessions with the agent. */
+  /** One of the folder's sessions: a record lightcode keeps for any agent, or a session the chosen agent lists that lightcode never recorded. */
   interface SessionSummary {
+    /** The agent's own session id, or for a record without one, lightcode's id. */
     id: string;
+    /** lightcode's record id ("" for a session the agent lists and lightcode never recorded). */
+    recordId: string;
+    /** The agent that ran it ("claude", "opencode", "harness"): a row of another agent is resumed with that agent. */
+    agent: string;
+    /** The agent's own session id ("" before it names one). */
+    agentSession: string;
+    /** It comes from lightcode's records (false for a session only the agent lists). */
+    recorded: boolean;
+    /** It has a transcript lightcode can draw, so resuming it needs no history from the agent. */
+    hasTranscript: boolean;
     /** The agent's own title for it ("" for none). */
     agentTitle: string;
     firstPrompt: string;
@@ -639,9 +655,12 @@ declare namespace lightcode {
     lastPrompt: string;
     cwd: string;
     model: string;
-    /** When it was last written (epoch ms), and its size in bytes (0 when the agent does not say). */
+    /** When it started and when it was last written (epoch ms), and its size in bytes (0 when the agent does not say). */
+    createdMs: number;
     mtimeMs: number;
     size: number;
+    /** What the session cost across its turns. */
+    costUsd: number;
     /** The title lightcode keeps for it ("" for none), and who gave it: "claude" or "user". */
     storedTitle: string;
     titleBy: string;

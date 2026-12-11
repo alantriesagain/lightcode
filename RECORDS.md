@@ -88,6 +88,13 @@ from the first event, so every event is written as it comes, before the agent na
 A turn a Claude Code batch opens from a message the user queued gets a `turn` event written before
 the batch's first block, so a replay keeps the prompt.
 
+Resuming a session reads this file first: lightcode applies its events to a fresh conversation and
+the agent only continues the session (Claude Code with `--resume`, an ACP agent with
+`session/resume` or a load whose replay is dropped). The agent's own files are read only when the
+record has no transcript, as for a session from before this file. The folder's session list comes
+from the records too, for every agent, and the chosen agent's own list follows only for sessions
+whose agent session id no record has.
+
 ## A task
 
 `{v, id, rev, project, title, state, sessions, by, note, createdMs, updatedMs}`, one line per

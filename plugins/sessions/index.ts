@@ -91,7 +91,7 @@ lightcode.plugin({
       if (s.id === current) return api.tell("the chat has this session open");
       const dir = s.cwd.length > 0 ? s.cwd : api.fs.env("PWD");
       const argv = [api.fs.executable(), "--dir", dir];
-      const agent = api.agent.info().id;
+      const agent = s.recorded && s.agent.length > 0 ? s.agent : api.agent.info().id;
       if (agent !== "claude") argv.push("--agent", agent);
       argv.push("--resume", s.id);
       const run = argv.map(q).join(" ");
@@ -118,9 +118,13 @@ lightcode.plugin({
     const openSessions = (): void => {
       refresh();
       const items: { value: string; label: string; detail: string }[] = [{ value: NEW, label: "New session", detail: "start a new one" }];
+      const chosen = api.agent.info().id;
       for (const s of list) {
         const title = (s.title.length > 0 ? s.title : "(untitled)").replace(/\s+/g, " ");
-        items.push({ value: s.id, label: (s.id === current ? "● " : "") + title, detail: ago(s.mtimeMs) + (s.size > 0 ? " · " + size(s.size) : "") });
+        // A record of another agent says which one it is; resuming it switches to that agent.
+        const tag = s.recorded && s.agent.length > 0 && s.agent !== chosen ? "[" + s.agent + "] " : "";
+        const from = s.recorded ? "" : " · from the agent";
+        items.push({ value: s.id, label: (s.id === current ? "● " : "") + tag + title, detail: ago(s.mtimeMs) + (s.size > 0 ? " · " + size(s.size) : "") + from });
       }
       void api.ui.choose({ title: "Sessions", at: "dropdown", filter: true, keys: ["t"], items }).then((picked) => {
         if (picked.key === "" || picked.value.length === 0) return;

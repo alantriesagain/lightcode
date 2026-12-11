@@ -127,6 +127,16 @@ export class SessionRecords extends SessionStore {
     return out;
   }
 
+  /** The folder's recorded sessions, for every agent, newest first. */
+  sessionsOfFolder(folder: string): SessionRecordMeta[] {
+    return this.records.sessionsOfFolder(folder);
+  }
+
+  /** Whether session `id` has a transcript lightcode can draw. */
+  hasTranscript(agent: string, id: string): boolean {
+    return this.records.hasTranscript(agent, id);
+  }
+
   override session(id: string, folder: string): SessionMeta | null {
     if (id.length === 0) return null;
     const waiting = this.pending.get(id);
@@ -145,6 +155,11 @@ export class SessionRecords extends SessionStore {
     m.createdMs = Date.now();
     this.pending.set(id, m);
     return m;
+  }
+
+  override transcript(id: string, folder: string): string {
+    const m = this.records.findSession(id, folder);
+    return m !== null ? this.records.transcript(m.agent, m.id) : "";
   }
 
   override saveSession(m: SessionMeta): void {

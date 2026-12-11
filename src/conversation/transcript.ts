@@ -199,9 +199,8 @@ export class TranscriptReplay {
   readonly info = new StatusInfo();
 }
 
-/** Read transcript text and rebuild the conversation it holds, without the agent. */
-export const replayTranscript = (text: string): TranscriptReplay => {
-  const replay = new TranscriptReplay();
+/** Apply transcript text to `model` and `info`, without the agent and without recording anything. */
+export const applyTranscript = (text: string, model: ChatModel, info: StatusInfo): void => {
   for (const line of text.split("\n")) {
     if (line.length === 0) continue;
     const r = recordOf(parseJson(line));
@@ -210,7 +209,13 @@ export const replayTranscript = (text: string): TranscriptReplay => {
     const batch: unknown[] = [];
     if (at > 0) batch.push({ type: "at", ms: at });
     for (const e of listOf(r["events"])) batch.push(e);
-    applyEvents(replay.model, replay.info, batch, null);
+    applyEvents(model, info, batch, null);
   }
+};
+
+/** Read transcript text and rebuild the conversation it holds, without the agent. */
+export const replayTranscript = (text: string): TranscriptReplay => {
+  const replay = new TranscriptReplay();
+  applyTranscript(text, replay.model, replay.info);
   return replay;
 };

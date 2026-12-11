@@ -456,6 +456,19 @@ export class Records extends JournalSink {
     return readTextOr(this.transcriptPath(agent, session), "");
   }
 
+  /** Whether session `id` has a transcript (a memory store's kept lines count). */
+  hasTranscript(agent: string, id: string): boolean {
+    const session = this.resolveId(agent, id);
+    const memory = this.memTranscripts.get(this.keyOf(agent, session));
+    if (memory !== undefined) return memory.length > 0;
+    if (this.memory) return false;
+    try {
+      return statSync(this.transcriptPath(agent, session)).size > 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** Keep a skill run as a `skill` event of its session, at its startedMs; a later line of its id replaces it. */
   saveSkillRun(agent: string, session: string, r: SkillRunRecord): void {
     const fields: unknown = {

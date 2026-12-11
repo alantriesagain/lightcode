@@ -50,6 +50,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   /** A session being loaded replays its turns; one already shown is loaded without them. */
   let replaying = false;
   let quiet = false;
+  /** A session lightcode already drew: reopened without its turns, the updates a load replays dropped. */
+  let drawnSession = "";
   /** What the agent lets the user choose, by category ("model", "mode", "thought_level" for the effort). */
   let settings = new Map<string, Setting>();
   /** A mode, model and effort asked for before the session was ready. */
@@ -515,6 +517,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
 
   const newSession = (): void => {
     ready = false;
+    drawnSession = "";
     const gen = generation;
     withServers((mcpServers) => {
       if (gen === generation && proc !== null) newSessionWith(mcpServers);
@@ -551,12 +554,12 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     deleteSession(api, entry, cwd, sid, "unused session");
   };
 
-  /** Load session `sid`: its turns replayed into the chat unless it is the one shown. */
-  const load = (sid: string): void => {
+  /** Load session `sid`: its turns replayed into the chat unless it is the one shown or `hide` (lightcode drew them). */
+  const load = (sid: string, hide = false): void => {
     if (fresh.length > 0 && fresh !== sid) forgetFresh();
     ready = false;
     replaying = true;
-    quiet = sid === shown;
+    quiet = sid === shown || hide;
     session = sid;
     // One left with /new and resumed now is heard again.
     dead.delete(sid);
@@ -582,16 +585,17 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
         return;
       }
       shown = sid;
+      drawnSession = "";
       sessionInfo(obj(result));
       sessionReady();
     });
   };
 
-  /** Reopen session `sid` without replay (session/resume, an agent that has no session/load): its earlier turns stay unseen. */
-  const resumeSession = (sid: string): void => {
+  /** Reopen session `sid` without replay (session/resume, an agent that has no session/load): its earlier turns stay unseen. With `hide`, the screen already shows them, so its notice is left out. */
+  const resumeSession = (sid: string, hide = false): void => {
     if (fresh.length > 0 && fresh !== sid) forgetFresh();
     ready = false;
-    quiet = sid === shown;
+    quiet = sid === shown || hide;
     session = sid;
     // One left with /new and resumed now is heard again.
     dead.delete(sid);
@@ -619,14 +623,22 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
         return;
       }
       shown = sid;
+      drawnSession = "";
       sessionInfo(obj(result));
       sessionReady();
     });
   };
 
-  /** Reopen `sid` the way the agent offers: its turns replayed (session/load), else without them (session/resume), else a new session. */
+  /**
+   * Reopen `sid` the way the agent offers. A session lightcode already drew is opened without its
+   * turns: `session/resume` when the agent has it, else `session/load` and its updates dropped.
+   * Otherwise `session/load` replays them into the chat, or `session/resume` shows none.
+   */
   const reopen = (sid: string): void => {
-    if (canLoad) load(sid);
+    const drawn = drawnSession === sid;
+    if (drawn && canResume) resumeSession(sid, true);
+    else if (drawn && canLoad) load(sid, true);
+    else if (canLoad) load(sid);
     else if (canResume) resumeSession(sid);
     else {
       notice(entry.name + " cannot reopen a past session", "error");
@@ -1243,8 +1255,9 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     sideQuestion(question) {
       return askAside(question);
     },
-    resume(sid) {
+    resume(sid, drawn) {
       clearUi();
+      drawnSession = drawn === true ? sid : "";
       if (proc !== null && initialized) {
         if (!canLoad && !canResume) notice(entry.name + " cannot reopen a past session", "error");
         else reopen(sid);
@@ -1264,6 +1277,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       if (session.length > 0) dead.add(session);
       queue.splice(0);
       replaying = false;
+      drawnSession = "";
       userText = null;
       tokensIn = 0;
       tokensOut = 0;

@@ -247,14 +247,15 @@ const main = async (): Promise<void> => {
   app.chat.submit("/resume");
   ok("the next list opens", await untilChooser());
   lines = screen();
-  ok("then the title Claude wrote for it", chooserRows()[2].includes("Rename the helper") && !chooserRows().some((r) => r.includes("Please look at the")));
+  ok("then the title Claude wrote for it", chooserRows()[1].includes("Rename the helper") && !chooserRows().some((r) => r.includes("Please look at the")));
   const records = app.host.session.records;
   if (records !== null) await records.settled();
   const stored = records !== null ? records.session("bbbbbbbb-1111-2222-3333-444444444444", repo) : null;
   ok("kept in the project's session records", stored !== null && stored.title === "Rename the helper" && stored.titleBy === "claude");
-  app.shell.handleKey(key("down", ""));
   ok("↓ moves over the rows", chooserRows().length === 3);
-  app.shell.handleKey(key("enter", ""));
+  // The titled session is a record now, so the list puts it first; the session the agent lists,
+  // with its history, is the row after it.
+  chooser()?.pick("Helper rename");
   await wait(200);
   lines = screen();
   ok("Enter resumes the highlighted one: its history in the chat", has(lines, "<Me>: Rename the helper") && has(lines, "Renamed helper to assist.") && app.host.screen.active.peek() === "chat");

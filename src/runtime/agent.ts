@@ -206,8 +206,8 @@ export class JsAgent extends Agent {
     if (this.fns[RESTART_AT_TURN_END] >= 0) this.call(RESTART_AT_TURN_END, "[]");
   }
 
-  override resume(id: string): void {
-    this.call(RESUME, "[" + json(id) + "]");
+  override resume(id: string, drawn: boolean = false): void {
+    this.call(RESUME, "[" + json(id) + "," + (drawn ? "true" : "false") + "]");
   }
 
   /** The plugin reads the part before and applies everything again; the conversation put a fresh model in place first. */

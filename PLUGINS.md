@@ -382,7 +382,7 @@ there are.
 An agent's plugin registers it with `api.agents.register({ id, name, start, send, ... })`. The
 core calls its functions for what the user does: `start(options)` (the folder, the model and
 session chosen), `send(text, images)`, `interrupt`, `respond(request, reply)` for a request the
-user answered, `resume(id)`, `reset` (/new), `setMode`, `setModel`, `setEffort`, `stop`, `kill`,
+user answered, `resume(id, drawn)`, `reset` (/new), `setMode`, `setModel`, `setEffort`, `stop`, `kill`,
 `sessions(folder)` for the Sessions picker, `loadEarlier` and `loadSubagent(callId)` for a session's
 history, `withdraw` for the messages queued that the user takes back (↑ in an empty composer: a
 `withdrawn` event gives back those not yet taken up) and `sideQuestion(question)` for /btw (`aside`
@@ -457,7 +457,9 @@ into it once a call ends, the agent's next step reading it; else it waits for th
 past session is reopened with `session/load` when the agent advertises it (its turns replayed),
 else with `session/resume` (its turns not shown): the DeepSeek Harness advertises only the latter,
 and neither fork, modes nor deletion, so a side question, a plan mode it does not offer and a
-`forget` command do not apply. A side question goes to a fork of the session (`session/fork`, in
+`forget` command do not apply. When `resume(id, drawn)` says lightcode drew the history from its
+own transcript, the plugin prefers `session/resume`; an agent that only has `session/load` is
+loaded with its replayed updates dropped, since the screen already shows them. A side question goes to a fork of the session (`session/fork`, in
 plan mode when the agent has one), which the entry's `forget` command deletes after (opencode's
 default is `["opencode", "session", "delete", "{session}"]`). An agent that speaks something else
 is a plugin of its own over the same `api.agents.register`.
@@ -795,7 +797,7 @@ phase, the agent's events) and the screen as it was.
 | `code` | the code column (the core's code widget); `n p w f`, Esc closing the call or subagent tab shown, then back from a commit's file or a page; following Claude's edits; a resumed session's file opened again | | wrap; the file shown, in the session's record |
 | `tools` | the Tools tab of the tools column (the core's tools widget): Claude's calls with their clocks, one shown whole in the code column; the chat's "· N tools" lines show theirs there. The Available tab: the tools the agent has, by source, with what the mode lets each do and its calls; while a subagent tab is shown, it names that subagent and says it reports no tools | | |
 | `files` | the Files tab; `c`; `/files` | | the switch |
-| `sessions` | the Sessions picker, a dropdown from the status bar's title, F4 or `/resume`: New session first, then the folder's sessions newest first, typed words narrowing it, Enter opening one here and `t` in a new terminal; `/resume <session> /rename /title`; the title policy | `titles`, `titleModel`, `terminal` | |
+| `sessions` | the Sessions picker, a dropdown from the status bar's title, F4 or `/resume`: New session first, then the folder's recorded sessions for every agent, newest first, then the chosen agent's own sessions the records do not have, typed words narrowing it, Enter opening one here (a row of another agent says which and switches to it) and `t` in a new terminal; `/resume <session> /rename /title`; the title policy | `titles`, `titleModel`, `terminal` | |
 | `git` | the Git tab; `b` and the compare base; a session's starting commit | | |
 | `peers` | the Peers tab and segment: this machine's shared repositories, each paired machine with every repository it offers and how this machine's copy stands against it (↓ commits to fetch, ↑, level, not here), the machines nearby (mDNS through avahi or dns-sd), pairing, fetch, clone, hosted bare repositories peers push into, a page in the code column with a repository's commits to fetch, `/peers` | `autoFetch`, `refreshMs` | the daemon it starts |
 | `permission-gate` | runs in the harness's loop: a confirm before a Bash command matching a dangerous pattern, and a block with the pattern named when the answer is no or there is no UI | `patterns` (the command fragments that ask: `rm -rf`, `sudo `, `git push --force` and the other defaults) | |
