@@ -8,7 +8,8 @@
 import { Panel } from "../screen/contributions.ts";
 import { isRecord, parseJson } from "@lightstart/lib/json.ts";
 import { Line, LinePress, LineSource, LineView, Run } from "@lightstart/tui/line-view.ts";
-import { type CustomEvent, View, html } from "@lightstart/light/native/tui";
+import { Tree, TreeNode, TreeSource } from "@lightstart/tui/tree.ts";
+import { type CustomEvent, type KeyEvent, View, html } from "@lightstart/light/native/tui";
 import { Bridge, OK } from "@lightstart/plugins/engine.ts";
 import { cells } from "../api/values.ts";
 import { PANEL_SLOTS, slotOf } from "./slots.ts";
@@ -28,6 +29,10 @@ const INFO_PRESS = slotOf(PANEL_SLOTS, "infoPress");
 const SHOWN = slotOf(PANEL_SLOTS, "shown");
 const BADGE = slotOf(PANEL_SLOTS, "badge");
 const HIDDEN = slotOf(PANEL_SLOTS, "hidden");
+const NODES = slotOf(PANEL_SLOTS, "nodes");
+const ACTIVATE = slotOf(PANEL_SLOTS, "activate");
+const TOGGLE = slotOf(PANEL_SLOTS, "toggle");
+const HIGHLIGHT = slotOf(PANEL_SLOTS, "highlight");
 export const PANEL_FNS = PANEL_SLOTS.length;
 
 interface RunFields {
@@ -160,10 +165,118 @@ export class MarkdownRows extends LineSource {
   }
 }
 
-/** A side tab a JS plugin draws. */
+interface NodeFields {
+  id?: unknown;
+  label?: unknown;
+  detail?: unknown;
+  mark?: unknown;
+  markFg?: unknown;
+  fg?: unknown;
+  bold?: unknown;
+  dim?: unknown;
+  folder?: unknown;
+  open?: unknown;
+  enabled?: unknown;
+}
+
+/** A node a plugin wrote, or null when it has no id (it cannot be named or found again). */
+const nodeOf = (v: unknown): TreeNode | null => {
+  if (!isRecord(v)) return null;
+  const f = v as NodeFields;
+  const id = text(f.id);
+  if (id.length === 0) return null;
+  const node = new TreeNode(id, text(f.label), text(f.detail));
+  node.mark = text(f.mark);
+  node.markFg = safeColor(text(f.markFg));
+  node.fg = safeColor(text(f.fg));
+  node.bold = f.bold === true;
+  node.dim = f.dim === true;
+  node.folder = f.folder === true;
+  node.enabled = f.enabled !== false;
+  return node;
+};
+
+/** A tree a plugin answers: the roots and, lazily, a folder's children, kept until the panel refreshes. */
+export class JsTreeSource extends TreeSource {
+  readonly runtime: Bridge;
+  readonly owner: string;
+  readonly nodesFn: number;
+  private cached = new Map<string, TreeNode[]>();
+  private opened = new Set<string>();
+
+  constructor(runtime: Bridge, owner: string, nodesFn: number) {
+    super();
+    this.runtime = runtime;
+    this.owner = owner;
+    this.nodesFn = nodesFn;
+  }
+
+  /** Forget the nodes: the plugin's tree changed. */
+  reset(): void {
+    this.cached = new Map<string, TreeNode[]>();
+    this.opened = new Set<string>();
+  }
+
+  /** The ids the plugin marked open since the last call. */
+  takeOpen(): string[] {
+    const out: string[] = [];
+    for (const id of this.opened) out.push(id);
+    this.opened = new Set<string>();
+    return out;
+  }
+
+  roots(): TreeNode[] {
+    return this.read("");
+  }
+
+  children(id: string): TreeNode[] {
+    return this.read(id);
+  }
+
+  private read(parent: string): TreeNode[] {
+    const hit = this.cached.get(parent);
+    if (hit !== undefined) return hit;
+    const out: TreeNode[] = [];
+    const r = this.runtime.invoke(this.owner, this.nodesFn, JSON.stringify([parent]));
+    const v = r.status === OK ? parseJson(r.text) : null;
+    if (Array.isArray(v))
+      for (const item of v as unknown[]) {
+        const node = nodeOf(item);
+        if (node === null) continue;
+        out.push(node);
+        const open = isRecord(item) && (item as NodeFields).open === true;
+        if (open) this.opened.add(node.id);
+      }
+    this.cached.set(parent, out);
+    return out;
+  }
+}
+
+/** A tree panel's rows as the shape a row panel's `rows` have, for tests and the core's refresh. */
+export class TreeRows {
+  readonly tree: Tree;
+
+  constructor(tree: Tree) {
+    this.tree = tree;
+  }
+
+  invalidate(): void {}
+
+  count(): number {
+    return this.tree.visibleCount();
+  }
+
+  line(index: number, _width: number): Line {
+    return this.tree.visibleLine(index);
+  }
+}
+
+/** A side tab a JS plugin draws: its rows, or the core's tree of its nodes. */
 export class JsPanel extends Panel {
   readonly runtime: Bridge;
-  readonly rows: JsRows;
+  readonly rows: JsRows | TreeRows;
+  readonly tree: Tree | null;
+  readonly source: JsTreeSource | null;
   readonly infoFn: number;
   readonly widthFn: number;
   readonly pressFn: number;
@@ -171,11 +284,13 @@ export class JsPanel extends Panel {
   readonly shownFn: number;
   readonly badgeFn: number;
   readonly hiddenFn: number;
+  private readonly activateFn: number;
+  private readonly toggleFn: number;
+  private readonly highlightFn: number;
 
   constructor(runtime: Bridge, owner: string, id: string, title: string, order: number, fns: number[]) {
     super(id, title, order);
     this.runtime = runtime;
-    this.rows = new JsRows(runtime, owner, fns[COUNT], fns[ROWS]);
     this.infoFn = fns[INFO];
     this.widthFn = fns[WIDTH];
     this.pressFn = fns[PRESS];
@@ -183,17 +298,109 @@ export class JsPanel extends Panel {
     this.shownFn = fns[SHOWN];
     this.badgeFn = fns[BADGE];
     this.hiddenFn = fns[HIDDEN];
-    this.view.setSource(this.rows);
+    this.activateFn = fns[ACTIVATE];
+    this.toggleFn = fns[TOGGLE];
+    this.highlightFn = fns[HIGHLIGHT];
+    const nodesFn = fns[NODES];
+    if (nodesFn >= 0) {
+      const tree = new Tree();
+      const source = new JsTreeSource(runtime, owner, nodesFn);
+      this.tree = tree;
+      this.source = source;
+      this.rows = new TreeRows(tree);
+      this.view = tree.listView();
+      tree.activateOnPress = true;
+      tree.onActivate = (row: string) => {
+        if (this.activateFn >= 0) runtime.invoke(this.owner, this.activateFn, JSON.stringify([row]));
+      };
+      tree.onToggle = (row: string, open: boolean) => {
+        if (this.toggleFn >= 0) runtime.invoke(this.owner, this.toggleFn, JSON.stringify([row, open]));
+      };
+      tree.onHighlight = (row: string) => {
+        if (this.highlightFn >= 0) runtime.invoke(this.owner, this.highlightFn, JSON.stringify([row]));
+      };
+      tree.setSource(source);
+      this.refresh();
+    } else {
+      this.tree = null;
+      this.source = null;
+      this.rows = new JsRows(runtime, owner, fns[COUNT], fns[ROWS]);
+      this.view.setSource(this.rows);
+    }
+  }
+
+  /** Handle a key in the tree's scope; false when the panel is rows or the tree did not take it. */
+  key(e: KeyEvent): boolean {
+    return this.tree !== null ? this.tree.key(e) : false;
+  }
+
+  /** The id the tree's cursor is on ("" for rows). */
+  cursor(): string {
+    return this.tree !== null ? this.tree.cursor.value : "";
+  }
+
+  /** The tree's open folders (none for rows). */
+  expanded(): string[] {
+    return this.tree !== null ? this.tree.expandedIds() : [];
+  }
+
+  /** Open exactly `ids` in the tree (nothing for rows). */
+  setExpanded(ids: string[]): void {
+    if (this.tree === null) return;
+    this.tree.setExpanded(ids);
+    this.refresh();
+  }
+
+  /** Move the tree's cursor to `id`, opening the folders in `path` first (for rows, scroll to `id` as an index). */
+  reveal(id: string, path: string[]): void {
+    if (this.tree !== null) {
+      this.tree.reveal(id, path);
+      return;
+    }
+    const at = Number(id);
+    this.view.reveal(Number.isFinite(at) ? Math.max(0, at) : 0, false);
   }
 
   override press(index: number, column: number): void {
+    if (this.tree !== null) {
+      this.tree.pressAt(index, column);
+      return;
+    }
     if (this.pressFn >= 0) this.runtime.invoke(this.owner, this.pressFn, JSON.stringify([index, column]));
   }
 
   refresh(): void {
+    if (this.tree !== null && this.source !== null) {
+      this.source.reset();
+      this.syncOpen();
+      this.touch();
+      this.view.refresh();
+      return;
+    }
     this.rows.invalidate();
     this.touch();
     this.view.refresh();
+  }
+
+  /** Open the folders the plugin marked open, until the tree is stable (a child may open too). */
+  private syncOpen(): void {
+    const tree = this.tree;
+    const source = this.source;
+    if (tree === null || source === null) return;
+    for (let pass = 0; pass < 8; pass++) {
+      tree.refresh();
+      const wanted = source.takeOpen();
+      if (wanted.length === 0) break;
+      const ids = tree.expanded.value.slice();
+      let added = false;
+      for (const id of wanted)
+        if (!ids.includes(id)) {
+          ids.push(id);
+          added = true;
+        }
+      if (!added) break;
+      tree.expanded.value = ids;
+    }
   }
 
   override info(): Run[] {

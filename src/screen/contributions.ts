@@ -56,7 +56,7 @@ export abstract class Panel {
   readonly id: string;
   readonly title: string;
   readonly order: number;
-  readonly view = new LineView();
+  view = new LineView();
   /** Moves when the info row and the link's badge should draw again: `info()` and `badge()` read it, `touch()` moves it. */
   readonly version = signal(0);
   /** The plugin that added it (set by the host). */

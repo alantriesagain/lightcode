@@ -1,15 +1,15 @@
 // The Files tab of the side column: the folder's tree with its git marks (a changed file's name,
 // and a folder holding changes, in the change's color), the file in the code column selected and
 // its folders opened. A switch above it shows every file or only the changed ones (c, a press on
-// it, /files all|changed, the changes strip's "+N more"), kept between runs. A press on a folder
-// opens or closes it, on a file opens it; ↑↓ move a cursor, Enter or → opens, ← closes a folder or
-// goes to the parent. The tree itself is the core's, built once per file list and status read.
+// it, /files all|changed, the changes strip's "+N more"), kept between runs. The tree is the
+// core's: it asks this plugin for a folder's children, owns the cursor and the keys (↑↓ move,
+// ←→ fold, Space toggles, Enter and a press open a file or a folder), and the open file is drawn
+// in the link color. The children are read natively a folder at a time.
 
-type Run = lightcode.Run;
+type Node = lightcode.PanelNode;
 
 const T = lightcode.theme;
 const { segmented, segmentAt } = lightcode.util;
-const ON_BG = T.selected;
 const MARK_COLORS = T.marks;
 
 /** The folders to open so `path` shows. */
@@ -23,149 +23,109 @@ const ancestors = (path: string): string[] => {
   return out;
 };
 
-const rowOf = (r: lightcode.TreeRow, selected: string): lightcode.Row => {
-  const color = r.mark.length > 0 ? (MARK_COLORS[r.mark] ?? "") : "";
-  const runs: Run[] = [
-    { text: " ".repeat(1 + r.depth * 2) + (r.dir ? (r.open ? "▾ " : "▸ ") : "  "), fg: T.dim },
-    { text: r.name, fg: color, bold: r.dir, dim: r.mark === "D" },
-  ];
-  if (r.mark.length > 0) runs.push({ text: " " + r.mark, fg: color, bold: true });
-  return { bg: r.path === selected ? ON_BG : "", runs };
-};
-
 lightcode.plugin({
   id: "files",
   activate(api) {
-    const expanded = new Set<string>();
     const kept = api.settings.state() as { changedOnly?: unknown } | null;
     let changedOnly = kept !== null && kept.changedOnly === true;
-    let rows: lightcode.TreeRow[] = [];
+    /** The open file's path, drawn in the link color. */
+    let selected = "";
     let total = "";
     let changed = 0;
-    /** The open file's row, highlighted, and the row the keyboard is on. */
-    let selected = "";
-    let cursor = 0;
+    /** What was open before the changed-only switch: what it goes back to. */
+    let beforeChanged: string[] = [];
+    /** The folders this tree has shown: an id there opened opens or closes a folder on activate. */
+    const folders = new Set<string>();
     /** The switch's labels: every file, or only the changed ones. */
     const labels = (): string[] => ["All " + total, "Changed " + String(changed)];
-
-    /** The rows again from the tree, the open folders and the switch. */
-    const layout = (): void => {
-      const t = api.files.tree(Array.from(expanded), changedOnly);
-      rows = t.rows;
-      total = String(t.total) + (t.truncated ? "+" : "");
-      changed = t.changed;
-      if (cursor >= rows.length) cursor = Math.max(0, rows.length - 1);
-      panel.refresh();
-    };
+    let panel: lightcode.PanelHandle;
 
     /** Show only the changed files (true) or all of them. */
     const showChanged = (only: boolean): void => {
       if (changedOnly === only) return;
-      changedOnly = only;
-      layout();
+      if (only) {
+        beforeChanged = panel.expanded();
+        changedOnly = true;
+        panel.refresh();
+      } else {
+        changedOnly = false;
+        panel.setExpanded(beforeChanged);
+      }
       api.settings.setState({ changedOnly });
     };
 
-    const indexOf = (path: string): number => rows.findIndex((r) => r.path === path);
-
-    /** Open or close a folder, open a file. */
-    const activate = (row: lightcode.TreeRow | undefined): void => {
-      if (row === undefined) return;
-      if (!row.dir) {
-        api.code.open(row.path);
-        return;
-      }
-      if (expanded.has(row.path)) expanded.delete(row.path);
-      else expanded.add(row.path);
-      layout();
+    const nodeOf = (id: string, label: string, folder: boolean, mark: string, open: boolean): Node => {
+      const color = mark.length > 0 ? (MARK_COLORS[mark] ?? "") : "";
+      const shown = !folder && id === selected;
+      return {
+        id,
+        label: label + (mark.length > 0 ? " " + mark : ""),
+        folder,
+        open,
+        fg: shown ? T.link : color,
+        bold: shown,
+        dim: mark === "D",
+      };
     };
 
-    /** Mark `path` as the open file, opening its folders and scrolling it into view. */
-    const select = (path: string): void => {
-      selected = path;
-      for (const d of ancestors(path)) expanded.add(d);
-      layout();
-      const at = indexOf(path);
-      if (at >= 0) {
-        cursor = at;
-        panel.reveal(at);
-      }
-    };
-
-    /** The cursor on row `at`, its path highlighted. */
-    const moveTo = (at: number): void => {
-      cursor = at;
-      const r = rows[at];
-      if (r !== undefined) selected = r.path;
-      panel.reveal(at);
-      panel.refresh();
-    };
-
-    const panel = api.ui.panel({
+    panel = api.ui.panel({
       id: "files",
       title: "Files",
       order: 0,
-      count: () => rows.length,
-      rows: (from, count) => rows.slice(from, from + count).map((r) => rowOf(r, selected)),
+      nodes: (parent) => {
+        const r = api.files.children(parent, changedOnly);
+        if (parent === "") {
+          total = String(r.total) + (r.truncated ? "+" : "");
+          changed = r.changed;
+        }
+        const out: Node[] = [];
+        for (const n of r.nodes) {
+          if (n.folder) folders.add(n.id);
+          out.push(nodeOf(n.id, n.label, n.folder, n.mark, n.open));
+        }
+        return out;
+      },
+      activate: (id) => {
+        if (!folders.has(id)) {
+          api.code.open(id);
+          return;
+        }
+        if (changedOnly) return;
+        const open = new Set(panel.expanded());
+        if (open.has(id)) open.delete(id);
+        else open.add(id);
+        panel.setExpanded(Array.from(open));
+      },
+      toggle: (id, open) => {
+        // In changed-only every folder that leads to a change stays open, as the switch shows it.
+        if (!changedOnly || open) return;
+        const ids = new Set(panel.expanded());
+        ids.add(id);
+        panel.setExpanded(Array.from(ids));
+      },
       badge: () => (changed > 0 ? [{ text: String(changed), fg: T.warn }] : []),
       info: () => segmented(labels(), changedOnly ? 1 : 0),
       infoPress: (x) => {
         const at = segmentAt(labels(), x);
         if (at >= 0) showChanged(at === 1);
       },
-      press: (row) => {
-        cursor = row;
-        activate(rows[row]);
+      shown: () => {
+        if (selected.length > 0) panel.reveal(selected);
       },
-      shown: () => panel.reveal(cursor),
     });
 
-    api.on("filesLoaded", layout);
-    api.on("statusLoaded", layout);
+    /** Mark `path` as the open file, opening its folders and scrolling it into view. */
+    const select = (path: string): void => {
+      if (path.length === 0) return;
+      selected = path;
+      panel.refresh();
+      panel.reveal(path, ancestors(path));
+    };
+
+    api.on("filesLoaded", () => panel.refresh());
+    api.on("statusLoaded", () => panel.refresh());
     api.on("fileShown", () => {
       if (!api.code.inCommit() && !api.code.inAgent()) select(api.code.path());
-    });
-    const move = (step: number): boolean => {
-      moveTo(Math.max(0, Math.min(rows.length - 1, cursor + step)));
-      return true;
-    };
-    api.keys.action({ id: "files.up", scope: "files", help: "opens", key: "up", run: () => move(-1) });
-    api.keys.action({ id: "files.down", scope: "files", help: "opens", key: "down", run: () => move(1) });
-    // Enter opens a file or folds a folder either way; → only opens.
-    api.keys.action({
-      id: "files.open",
-      scope: "files",
-      help: "opens",
-      key: "enter",
-      run: () => {
-        activate(rows[cursor]);
-        return true;
-      },
-    });
-    api.keys.action({
-      id: "files.expand",
-      scope: "files",
-      key: "right",
-      run: () => {
-        const row = rows[cursor];
-        if (row !== undefined && (!row.dir || !row.open)) activate(row);
-        return true;
-      },
-    });
-    api.keys.action({
-      id: "files.collapse",
-      scope: "files",
-      key: "left",
-      run: () => {
-        const row = rows[cursor];
-        if (row !== undefined && row.dir && row.open) activate(row);
-        else if (row !== undefined) {
-          const parent = ancestors(row.path).pop();
-          const at = parent !== undefined ? indexOf(parent) : -1;
-          if (at >= 0) moveTo(at);
-        }
-        return true;
-      },
     });
     api.keys.action({
       id: "files.changed",
@@ -186,7 +146,7 @@ lightcode.plugin({
         api.actions.showPanel("files");
       },
     });
-    layout();
+    panel.refresh();
   },
 });
 

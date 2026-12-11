@@ -135,7 +135,7 @@ const main = async (): Promise<void> => {
   await until(() => app.host.folder.base.peek().kind === "branch" && marks() === "A t1.txt, M a.txt");
   eq("b: against where topic left main, its commits and the work tree", marks() + " · " + app.host.folder.base.peek().name, "A t1.txt, M a.txt · main");
   ok("the counts follow the base", app.host.changes().some((f) => f.path === "a.txt" && f.added === 1 && f.removed === 0));
-  ok("the compare row says what it resolved to", rows()[1].includes("where this branch left main · " + shaOf("feature").slice(0, 7)));
+  ok("the note says what the compare resolved to", rows().some((r) => r.includes("where this branch left main · " + shaOf("feature").slice(0, 7))));
   key("char", "b");
   await until(() => app.host.screen.message.peek().includes("not known yet"));
   ok("no session start known yet: still the branch", app.host.folder.base.peek().kind === "branch");
@@ -145,7 +145,7 @@ const main = async (): Promise<void> => {
   eq("since the session started (found by time): t2 and the work tree", marks() + " · " + app.host.folder.base.peek().name, "M a.txt, M t1.txt · session start");
   await app.code.load("a.txt");
   eq("the code column against the base", app.code.pane.source.file.lines.map((l) => (l.kind === ADDED ? "+" : l.kind === REMOVED ? "-" : " ") + l.text).join("|"), " 1| TWO| 3|+four");
-  press(0, " vs ".length + 1);
+  if (tab !== null) tab.infoPress(" vs ".length + 1);
   await until(() => app.host.folder.base.peek().kind === "head" && marks() === "M t1.txt" && hunks() === 0);
   eq("a press on HEAD in the compare row: back to HEAD", marks() + " · " + String(hunks()), "M t1.txt · 0");
 
@@ -153,7 +153,14 @@ const main = async (): Promise<void> => {
   app.host.screen.showPanel("git");
   await until(() => rows().some((r) => r.includes("●") && r.includes(" t2")));
   /** The log's rows: ● for this session's, then the subject. */
-  const commits = (): string[] => rows().filter((r) => /^ [▸▾][● ][0-9a-f]{7} /.test(r)).map((r) => (r.charAt(2) === "●" ? "●" : "") + r.slice(11).replace(/\s+\S+$/, "").trim());
+  const commits = (): string[] =>
+    rows()
+      .map((r) => /^\s*[▸▾] ([● ]) ?[0-9a-f]{7} (.*)$/.exec(r))
+      .filter((m) => m !== null)
+      .map((m) => {
+        const found = m as RegExpExecArray;
+        return (found[1] === "●" ? "●" : "") + found[2].replace(/\s+\S+$/, "").trim();
+      });
   eq("the Git tab: topic's log, this session's commit marked", String(rows().some((r) => r.includes("Commits · topic"))) + " " + commits().slice(0, 2).join(","), "true ●t2,t1");
   write("t3.txt", "3\n");
   git("add t3.txt");
@@ -167,7 +174,7 @@ const main = async (): Promise<void> => {
   key("enter", "");
   await until(() => app.code.pane.commit.peek().length > 0);
   eq("a commit's file in the code column, named with the commit", app.code.pane.path.peek() + " @ " + app.code.pane.commit.peek() + " · " + app.code.pane.source.file.lines.map((l) => (l.kind === ADDED ? "+" : " ") + l.text).join("|") + " · " + app.code.pane.header.peek(), "t3.txt @ " + shaOf("HEAD").slice(0, 7) + " t3 ·  3 · new file");
-  ok("and highlighted in the tab", tab !== null && tab.rows.line(rows().findIndex((r) => r.includes("A t3.txt")), 60).bg === "#3a3f58");
+  ok("and the tree's cursor stays on it", tab !== null && tab.tree !== null && tab.tree.cursor.value.endsWith("\nt3.txt"));
   app.host.screen.focus("code");
   key("escape", "");
   await until(() => app.code.pane.commit.peek().length === 0);

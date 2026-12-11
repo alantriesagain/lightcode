@@ -78,6 +78,25 @@ declare namespace lightcode {
   /** A row: a plain string, or runs on a background. */
   type Row = string | { bg?: string; runs: Run[] };
 
+  /**
+   * A node of a panel's tree: its id (unique, kept across refreshes), its label, and its detail,
+   * mark and colors. `folder` draws a fold marker and makes the core ask `nodes(id)` when it opens;
+   * `open` says it starts open; `enabled` false leaves the cursor off it.
+   */
+  interface PanelNode {
+    id: string;
+    label: string;
+    detail?: string;
+    mark?: string;
+    markFg?: string;
+    fg?: string;
+    bold?: boolean;
+    dim?: boolean;
+    folder?: boolean;
+    open?: boolean;
+    enabled?: boolean;
+  }
+
   interface Panel {
     /** Its id: its keys' scope, and what refresh and showPanel name. */
     id: string;
@@ -86,13 +105,27 @@ declare namespace lightcode {
     order?: number;
     /** The tab column it shows in: "side" (default), the files column; "tools", the column beside the chat. */
     column?: "side" | "tools";
-    count(): number;
-    /** Rows `from` to `from + count - 1` at `width` cells (fewer at the end). */
-    rows(from: number, count: number, width: number): Row[];
+    /** A row panel's row count (with `rows`). */
+    count?(): number;
+    /** A row panel's rows `from` to `from + count - 1` at `width` cells (fewer at the end). */
+    rows?(from: number, count: number, width: number): Row[];
+    /**
+     * A tree panel's nodes under `parent` ("" for the roots), called by the core only for open
+     * folders and on a refresh, instead of `count`/`rows`. The core owns the cursor, the keys'
+     * folding and movement, and draws the tree.
+     */
+    nodes?(parent: string): PanelNode[];
+    /** Enter, or a press away from a folder's marker. */
+    activate?(id: string): void;
+    /** The core opened or closed a folder (Space, Left or Right, or a press on its marker). */
+    toggle?(id: string, open: boolean): void;
+    /** The core moved the cursor to `id`. */
+    highlight?(id: string): void;
     /** The row under the tabs. */
     info?(): Run[];
     /** Its column's width while it shows, at `cols` terminal columns. */
     width?(cols: number): number;
+    /** A row panel's press on row `row` at column `x`. */
     press?(row: number, x: number): void;
     infoPress?(x: number): void;
     shown?(): void;
@@ -586,8 +619,14 @@ declare namespace lightcode {
 
   /** A side tab, as its plugin drives it. */
   interface PanelHandle extends Drawn {
-    /** Scroll the tab so row `row` shows. */
-    reveal(row: number): void;
+    /** Scroll the tab so row `row` shows; in a tree, move the cursor to node `id`, opening `path` first. */
+    reveal(row: number | string, path?: string[]): void;
+    /** The tree's cursor id ("" for a row panel). */
+    cursor(): string;
+    /** The tree's open folder ids (none for a row panel). */
+    expanded(): string[];
+    /** Open exactly `ids` in the tree. */
+    setExpanded(ids: string[]): void;
   }
 
   /** One of the folder's sessions with the agent. */
@@ -690,6 +729,15 @@ declare namespace lightcode {
     open: boolean;
     /** The file's git mark, "•" for a folder holding changes, "" for none. */
     mark: string;
+  }
+
+  /** A folder's direct child as `files.children` answers it: a file or a directory, with its git mark. */
+  interface FileChild {
+    id: string;
+    label: string;
+    folder: boolean;
+    mark: string;
+    open: boolean;
   }
 
   /** A file a commit changed. */
@@ -1094,6 +1142,8 @@ declare namespace lightcode {
        * and of changed ones.
        */
       tree(expanded: string[], changedOnly: boolean): { rows: TreeRow[]; total: number; truncated: boolean; changed: number };
+      /** A folder's direct children (`parent` "" for the roots), read natively, for a tree panel's lazy `nodes`. */
+      children(parent: string, changedOnly: boolean): { nodes: FileChild[]; total: number; truncated: boolean; changed: number };
     };
     /** Reading the folder's repository (never writing it). */
     git: {

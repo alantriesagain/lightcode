@@ -17,7 +17,7 @@ import { Action } from "@lightstart/kernel/actions.ts";
 import { KeymapDef } from "../host/keymaps.ts";
 import { KeyEntry, Layer, keySpec } from "@lightstart/kernel/keys.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
-import { visibleRows } from "@lightstart/workspace/tree.ts";
+import { changedDirs, visibleRows } from "@lightstart/workspace/tree.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { OK } from "@lightstart/plugins/engine.ts";
 import { JsBand, JsPanel, PANEL_FNS, runsOf } from "../runtime/views.ts";
@@ -165,6 +165,8 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       p.column = str(a[5]) === "tools" ? "tools" : "side";
       rt.views.addPanel(p);
       h.screen.addPanel(owner, p);
+      // A tree panel takes the keys its plugin did not bind: the plugin's actions in the scope are tried first.
+      if (p.tree !== null) k.actions.add(new Action(owner + ":panel:" + p.id, p.id, "", ["*"], owner, (key: KeyEvent) => p.key(key)));
       return answer(null);
     }
     case "ui.band": {
@@ -210,7 +212,17 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       return answer(null);
     }
     case "ui.reveal":
-      for (const p of rt.views.panels) if (p.id === str(a[1]) && p.owner === str(a[0])) p.view.reveal(Math.max(0, num(a[2])), false);
+      for (const p of rt.views.panels)
+        if (p.id === str(a[1]) && p.owner === str(a[0])) p.reveal(typeof a[2] === "string" ? str(a[2]) : String(num(a[2])), strs(a[3]));
+      return answer(null);
+    case "ui.cursor":
+      for (const p of rt.views.panels) if (p.id === str(a[1]) && p.owner === str(a[0])) return answer(p.cursor());
+      return answer("");
+    case "ui.expanded":
+      for (const p of rt.views.panels) if (p.id === str(a[1]) && p.owner === str(a[0])) return answerText(listText(p.expanded().map((id: string) => json(id))));
+      return answerText(listText([]));
+    case "ui.setExpanded":
+      for (const p of rt.views.panels) if (p.id === str(a[1]) && p.owner === str(a[0])) p.setExpanded(strs(a[2]));
       return answer(null);
     case "ui.segment": {
       const owner = str(a[0]);
@@ -313,6 +325,40 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
         rows.push(objectText(["path", "name", "depth", "dir", "open", "mark"], [json(r.path), json(r.name), String(r.depth), json(r.dir), json(r.open), json(r.mark)]));
       return answerText(objectText(["total", "truncated", "changed", "rows"], [String(h.folder.paths().length), json(h.folder.truncated()), String(h.folder.changedCount()), listText(rows)]));
     }
+    case "files.children": {
+      // A folder's direct children, read natively: the tree read lazily, a folder at a time.
+      const parent = str(a[0]);
+      const changedOnly = a[1] === true;
+      const marks = h.folder.marks();
+      const changed = changedDirs(marks);
+      let dir = h.folder.tree();
+      for (const part of parent.split("/")) {
+        if (part.length === 0) continue;
+        const next = dir.dirs.get(part);
+        if (next === undefined) return answerText(objectText(["nodes", "total", "truncated", "changed"], [listText([]), String(h.folder.paths().length), json(h.folder.truncated()), String(h.folder.changedCount())]));
+        dir = next;
+      }
+      const rows: string[] = [];
+      const dirs: string[] = [];
+      for (const name of dir.dirs.keys()) dirs.push(name);
+      dirs.sort();
+      for (const name of dirs) {
+        const child = dir.dirs.get(name);
+        if (child === undefined) continue;
+        const has = changed.has(child.path);
+        if (changedOnly && !has) continue;
+        rows.push(objectText(["id", "label", "folder", "mark", "open"], [json(child.path), json(child.name), "true", json(has ? "•" : ""), json(changedOnly)]));
+      }
+      const files = dir.files.slice();
+      files.sort();
+      for (const name of files) {
+        const path = dir.path.length > 0 ? dir.path + "/" + name : name;
+        const mark = marks.get(path) ?? "";
+        if (changedOnly && mark.length === 0) continue;
+        rows.push(objectText(["id", "label", "folder", "mark", "open"], [json(path), json(name), "false", json(mark), "false"]));
+      }
+      return answerText(objectText(["nodes", "total", "truncated", "changed"], [listText(rows), String(h.folder.paths().length), json(h.folder.truncated()), String(h.folder.changedCount())]));
+    }
     case "clipboard.copy":
       return answer(h.screen.copy(str(a[0])));
     case "clipboard.history":
@@ -361,8 +407,18 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
             opt(p.shown, () => { p.shown(); }),
             opt(p.badge, () => p.badge()),
             opt(p.hidden, () => { p.hidden(); }),
+            opt(p.nodes, (parent) => p.nodes(parent)),
+            opt(p.activate, (row) => { p.activate(row); }),
+            opt(p.toggle, (row, open) => { p.toggle(row, open); }),
+            opt(p.highlight, (row) => { p.highlight(row); }),
           ], String(p.column ?? "side"));
-          return Object.freeze({ refresh: () => call("ui.refresh", id, pid), reveal: (row) => call("ui.reveal", id, pid, Number(row)) });
+          return Object.freeze({
+            refresh: () => call("ui.refresh", id, pid),
+            reveal: (row, path) => call("ui.reveal", id, pid, typeof row === "number" ? Number(row) : String(row), Array.from(path ?? [], String)),
+            cursor: () => call("ui.cursor", id, pid),
+            expanded: () => call("ui.expanded", id, pid),
+            setExpanded: (ids) => call("ui.setExpanded", id, pid, Array.from(ids ?? [], String)),
+          });
         },
         band: (b) => {
           const bid = String(b.id);
@@ -395,4 +451,5 @@ export const NAMESPACE_LANGUAGES = new PreludePart("languages", `        add: (l
 
 /** The `files` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_FILES = new PreludePart("files", `        tree: (expanded, changedOnly) => call("files.tree", Array.from(expanded ?? [], String), changedOnly === true),
+        children: (parent, changedOnly) => call("files.children", String(parent ?? ""), changedOnly === true),
 `);

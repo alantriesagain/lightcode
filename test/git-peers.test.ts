@@ -79,12 +79,13 @@ const main = async (): Promise<void> => {
   ok("their log, newest first", rows().some((r) => r.includes("second, elsewhere")));
 
   // The compare row offers "peer" while a peer has a remote here; a press on it compares with their tip.
-  ok("the compare row offers the peer base", rows()[0].includes(" peer "));
-  const label = rows()[0].indexOf(" peer ");
-  if (tab !== null) tab.press(0, label + 2);
+  const infoText = (): string => (tab !== null ? tab.info().map((r) => r.text).join("") : "");
+  ok("the compare row offers the peer base", infoText().includes(" peer "));
+  const label = infoText().indexOf(" peer ");
+  if (tab !== null) tab.infoPress(label + 2);
   await until(() => app.host.folder.base.peek().kind === "peer");
   eq("the compare base is what the peer has", app.host.folder.base.peek().kind + " · " + app.host.folder.base.peek().name, "peer · mac/main");
-  ok("the note says what is compared", rows()[1].includes("what mac has on main · " + git("-C " + theirs + " rev-parse --short=7 HEAD")));
+  ok("the note says what is compared", rows().some((r) => r.includes("what mac has on main · " + git("-C " + theirs + " rev-parse --short=7 HEAD"))));
   const marks = (): string => {
     const out: string[] = [];
     for (const k of app.host.folder.marks().keys()) out.push(app.host.folder.markOf(k) + " " + k);

@@ -264,7 +264,7 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `git` | reads, as promises: `branches`, `log`, `commitFiles`, `defaultBranch`, `mergeBase`, `head`, `commitAt`, `aheadBehind(a, b)`, `rootCommit`, `remoteBranches(remote)` |
 | `peers` | the LAN git bridge: `ensure(start)` (this machine's daemon, started by the real app when the bridge is in use or `start` asks), `request(method, path, body)` on its control API, `share()` this folder's repository, `clone(peerId, key, name, path?)` a peer's offer cloned beside this folder and shared, `remotes()` (the peers with a remote here; the daemon writes one, named after the peer, into every shared checkout it fetches) |
 | `hub` | the hub (`lightcode --hub`): `ensure(start)` (a hub answering, started by the real app when `start` asks), `live()` (the lightcodes running now: pid, folder, project, agent, session, key, state and title), `send(target, text)` (a message into a session by key or pid, from this session or from the assistant), `addTask(task)` and `updateTask(task)` (one revision, by this session or the assistant); with no hub root (a test, a selftest, `--ephemeral`) they answer false, an empty list or null |
-| `files` | `tree(expanded, changedOnly)`: the visible rows of the folder's tree |
+| `files` | `tree(expanded, changedOnly)`: the visible rows of the folder's tree; `children(parent, changedOnly)`: a folder's direct children (`parent` "" for the roots), for a tree panel's `nodes` |
 | `languages` | `add({ id, extensions, fences, tokenizer })` with one of the core's tokenizers |
 | `process` | `run(command, input, timeoutMs)`: a promise of `{ code, out, err, timedOut }`; `spawn(command, { cwd, scoped }, { lines, exit, error })`: a process that keeps running, its output in batches of lines, `write(line)`, `stop(graceMs)`, `kill()`; with `scoped` it runs locked to the session's folders and the writable paths of config.json's `scope` |
 | `scope` | `state()`: whether the session's agent is locked to its folders, and how: `{ locked, how, why, writable }` (`how` "bwrap" or "sandbox-exec"; `why` says why not) |
@@ -280,6 +280,19 @@ A row the core draws is a string or `{ bg, runs: [{ text, fg, bg, bold, dim, ita
 colors are `#rrggbb`, `0` to `255` or a name. A tab draws only the rows its window shows
 (`rows(from, count, width)`), so a long list costs what is on screen; `width` leaves out the
 cell at the tab's right edge, where its scrollbar goes.
+
+A tab can be a tree instead: it gives `nodes(parent)`, answering the roots for `""` and a folder's
+children when the core opens it, and no `count` or `rows`. The core draws it, owns the cursor and
+the keys (up and down, PageUp and PageDown, Home and End, Left and Right to fold and go to the
+parent, Space to toggle, Enter to activate, and type-ahead), and a press on a folder's marker
+toggles it while a press elsewhere moves and activates. Each `PanelNode` has an `id` that stays the
+same across refreshes, a `label`, and optional `detail`, `mark`, `markFg`, `fg`, `bold`, `dim`,
+`folder`, `open` (it starts open) and `enabled`. The plugin hears `activate(id)` (Enter or a press),
+`toggle(id, open)` (the core folded or unfolded a folder) and `highlight(id)` (the cursor moved). A
+key the plugin binds in the tab's scope runs before the core's. The tab's handle has `refresh()`,
+`reveal(id, path?)` (move the cursor, opening the folders in `path` first), `cursor()`,
+`expanded()` and `setExpanded(ids)`, so the plugin can keep the open set. The core keeps the cursor
+on the same id across refreshes.
 
 The band under the columns is in parts, each as wide as the column above it: the status table
 across the chat and tools columns, the changes across the files and code columns. A strip names
