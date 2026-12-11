@@ -44,7 +44,7 @@ const main = async (): Promise<void> => {
   };
   const w = await openLightcode({ folder, plugins: config, load: true });
   const c = w.host.conversation;
-  eq("before the agent says", tab(w), " 0 tools|   Known once Claude starts.");
+  eq("before the agent says", tab(w), " 0 tools|  Known once Claude starts.");
 
   // Claude Code: its init record.
   c.receive(
@@ -61,7 +61,7 @@ const main = async (): Promise<void> => {
       ],
     }),
   );
-  const claude = "Claude|   Bash|   Read| claude.ai Claude Docs  MCP|   query|   read| broken  MCP · failed| gone  MCP|   ping";
+  const claude = "▾ Claude|    Bash|    Read|▾ claude.ai Claude Docs  MCP|    query|    read|▾ broken  MCP · failed|▾ gone  MCP|    ping";
   ok("Claude Code's, from its init: its own, then each server's", await until(() => tab(w).endsWith(claude)));
   eq("and how many", tab(w).split("|")[0], " 5 tools");
   c.receive(
@@ -77,20 +77,20 @@ const main = async (): Promise<void> => {
       },
     }),
   );
-  ok("its calls counted, an MCP tool's by its whole name, and no programs: the tab lists tools", await until(() => tab(w).endsWith("Claude|   Bash  ×2|   Read| claude.ai Claude Docs  MCP|   query  ×1|   read| broken  MCP · failed| gone  MCP|   ping")));
+  ok("its calls counted, an MCP tool's by its whole name, and no programs: the tab lists tools", await until(() => tab(w).endsWith("▾ Claude|    Bash  ×2|    Read|▾ claude.ai Claude Docs  MCP|    query  ×1|    read|▾ broken  MCP · failed|▾ gone  MCP|    ping")));
   eq("and how many were used", tab(w).split("|")[0], " 5 tools · 2 used");
   eq("as the model keeps them", c.model.available.map((t) => (t.server.length > 0 ? t.server + "/" : "") + t.name).join(",") + " " + c.model.servers.map((s) => s.name + ":" + s.status).join(","), "Bash,Read,claude.ai Claude Docs/query,claude.ai Claude Docs/read,gone/ping claude.ai Claude Docs:connected,broken:failed");
 
   // An ACP agent: its tools command for its mode, with lightcode's own tools.
   eq("an ACP agent", w.host.session.useAgent("fake"), "");
   c.reset();
-  ok("not said yet", await until(() => tab(w) === " 0 tools|   Known once Fake starts."));
+  ok("not said yet", await until(() => tab(w) === " 0 tools|  Known once Fake starts."));
   w.host.roles.chat.submit("hello");
-  const build = "Fake|   bash|   read|   edit|   write|   glob| lightcode  MCP|   RequestAccess|   AskUser|   PresentPlan|   Devices|   DeviceRun|   DevicePush|   DevicePull|   DeviceSync|   screen|   state|   log|   reload|   api|   check|   config|   Note";
+  const build = "▾ Fake|    bash|    read|    edit|    write|    glob|▾ lightcode  MCP|    RequestAccess|    AskUser|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note";
   ok("its own from its tools command, then lightcode's", await until(() => tab(w).endsWith(build)));
   eq("and how many", tab(w).split("|")[0], " 21 tools");
   w.host.roles.chat.submit("/plan");
-  const plan = "Fake|   bash  asks|   read|   edit  only .opencode/plans/*.md|   write  only .opencode/plans/*.md|   glob  denied| lightcode  MCP|   RequestAccess|   AskUser|   PresentPlan|   Devices|   DeviceRun|   DevicePush|   DevicePull|   DeviceSync|   screen|   state|   log|   reload|   api|   check|   config|   Note";
+  const plan = "▾ Fake|    bash  asks|    read|    edit  only .opencode/plans/*.md|    write  only .opencode/plans/*.md|    glob  denied|▾ lightcode  MCP|    RequestAccess|    AskUser|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note";
   ok("read again for another mode: what its rules deny, limit or ask for", await until(() => tab(w).endsWith(plan)));
   const p = w.host.screen.findPanel("available");
   if (p !== null) p.press(3, 0);
@@ -98,13 +98,13 @@ const main = async (): Promise<void> => {
   w.host.roles.chat.submit("question");
   await until(() => w.chat.pane.panel.active);
   w.chat.pane.panel.key(new KeyEvent("char", "1", false, false, false), true);
-  ok("a call of lightcode's tool, counted", await until(() => tab(w).endsWith("|   RequestAccess|   AskUser  ×1|   PresentPlan|   Devices|   DeviceRun|   DevicePush|   DevicePull|   DeviceSync|   screen|   state|   log|   reload|   api|   check|   config|   Note") && tab(w).split("|")[0] === " 21 tools · 1 used"));
+  ok("a call of lightcode's tool, counted", await until(() => tab(w).endsWith("|    RequestAccess|    AskUser  ×1|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note") && tab(w).split("|")[0] === " 21 tools · 1 used"));
 
   // One with no tools command (and no MCP over HTTP).
   eq("another", w.host.session.useAgent("old"), "");
   c.reset();
   w.host.roles.chat.submit("hello");
-  ok("it lists none of its own", await until(() => tab(w) === " 0 tools| Old  lists none of its own"));
+  ok("it lists none of its own", await until(() => tab(w) === " 0 tools|▾ Old  lists none of its own"));
   closeLightcode(w);
 
   // A subagent tab: Available names it and its task and says it reports no tools; closing it
@@ -123,7 +123,7 @@ const main = async (): Promise<void> => {
   w3.host.roles.code.openAgent(sub.id);
   ok(
     "a subagent tab: its type and task, and that it reports no tools",
-    await until(() => tab(w3).startsWith(" 0 tools| general-purpose  subagent|   Read notes.txt and report first line|   This subagent does not report")),
+    await until(() => tab(w3).startsWith(" 0 tools|  general-purpose  subagent|  Read notes.txt and report first line|  This subagent does not report")),
   );
   w3.host.roles.code.closeTab();
   ok("closing it shows the main agent's list again", await until(() => tab(w3) === before));

@@ -4,8 +4,9 @@
 // where each comes from (the project's, the user's, a
 // plugin's, the agent's own), each with what its SKILL.md says it is for and how many times it ran
 // this session; above them the session's skill runs, newest first (● running, done or failed, the
-// calls the turn made after the skill and for how long), live while one runs. ↑↓ choose, Enter or
-// a press on a skill shows its SKILL.md in the code column, rendered as the chat renders markdown
+// calls the turn made after the skill and for how long), live while one runs. The sources and Runs
+// are open folders of the core's tree. Enter or a press on a skill shows its SKILL.md in the code
+// column, rendered as the chat renders markdown
 // (a page about a bundled skill, which has none), and puts what calls it in the
 // composer ("/name " for Claude Code; "Use the name skill: " for an agent whose skills are asked
 // for in words), ready for arguments and Enter; `v` goes to the file alone; Enter on a run shows
@@ -15,11 +16,10 @@
 // by a slash is a command here too, so the strip above the composer completes it with its
 // description as "/" is typed; /skills shows the tab.
 
-type Run = lightcode.Run;
+type Node = lightcode.PanelNode;
 
 const T = lightcode.theme;
 const DIM = T.dim;
-const SELECTED_BG = T.selected;
 const MARKS: Record<string, string> = { running: T.warn, done: T.ok, failed: T.bad, stopped: T.dim };
 /** The list is read again at most this often as the conversation changes. */
 const REFRESH_MS = 200;
@@ -30,30 +30,22 @@ type Skill = { name: string; description: string; source: string; path: string; 
 type SkillRun = { name: string; callId: string; state: string; startedMs: number; endedMs: number; calls: number };
 type Usage = { name: string; runs: number; typed: number; failed: number; lastMs: number };
 
-/** A row of the tab: a group's header, a run, a skill, or a line of words. */
-interface Line {
-  kind: "head" | "run" | "skill" | "note";
-  text: string;
-  note: string;
-  noteFg: string;
-  /** The skill or run the row stands for (null for a header or a note). */
-  skill: Skill | null;
-  run: SkillRun | null;
-}
-
 const sourceRank = (source: string): number => SOURCE_RANK[source] ?? 2;
 
 lightcode.plugin({
   id: "skills",
   activate(api) {
     const u = lightcode.util;
-    let lines: Line[] = [];
     let skills: Skill[] = [];
     let runs: SkillRun[] = [];
     let known = false;
     /** The list is what the agent's plugin found on disk, before the agent said. */
     let partial = false;
-    let selected = -1;
+    /** The folders the core has closed (a source, or Runs): a refresh keeps them closed. */
+    const folded = new Set<string>();
+    /** The skills and runs by node id, filled by rebuild, for the node the core activates. */
+    let skillIndex = new Map<string, Skill>();
+    let runIndex = new Map<string, SkillRun>();
     let pending = false;
     /** The skill commands this plugin registered, by name, and the list they were made from. */
     let registered: string[] = [];
@@ -92,28 +84,62 @@ lightcode.plugin({
       registered = wanted.map((s) => s.command);
     };
 
+    /** A skill's node id and a run's: the source and name, the call or when it started. */
+    const skillId = (s: Skill): string => "skill:" + s.source + "\n" + s.name;
+    const runId = (r: SkillRun, i: number): string => "run:" + (r.callId.length > 0 ? r.callId : "typed:" + String(r.startedMs)) + "\n" + String(i);
+
+    /** The sources in the tab's order: the project's first, then the user's, each plugin's, the agent's own. */
+    const sources = (): string[] => {
+      const out: string[] = [];
+      for (const s of skills) if (!out.includes(s.source)) out.push(s.source);
+      out.sort((a, b) => sourceRank(a) - sourceRank(b) || a.localeCompare(b));
+      return out;
+    };
+
+    /** A skill's second part: what its SKILL.md says it is for, then its runs here (this session's, the project's). */
+    const skillDetail = (s: Skill): string => {
+      const times = runs.filter((r) => r.name === s.name).length;
+      const total = usage.get(s.name)?.runs ?? 0;
+      const tail = (times > 0 ? "×" + String(times) + (total > 0 ? " · " : "") : "") + (total > 0 ? String(total) + (total === 1 ? " run" : " runs") : "");
+      return s.description + (tail.length > 0 ? "  " + tail : "");
+    };
+
     const rebuild = (): void => {
-      const out: Line[] = [];
+      skillIndex = new Map();
+      runIndex = new Map();
+      for (const s of skills) skillIndex.set(skillId(s), s);
+      for (let i = 0; i < runs.length; i++) runIndex.set(runId(runs[i], i), runs[i]);
+    };
+
+    /** The tab's tree: Runs and each source a folder (open unless the core closed it), their runs and skills the leaves. */
+    const nodes = (parent: string): Node[] => {
       const name = agentName();
-      if (!known) out.push({ kind: "note", text: "Known once " + name + " starts.", note: "", noteFg: "", skill: null, run: null });
-      else {
-        if (runs.length > 0) {
-          const on = running();
-          out.push({ kind: "head", text: "Runs", note: on > 0 ? String(on) + " running" : "", noteFg: T.warn, skill: null, run: null });
-          for (let i = runs.length - 1; i >= 0; i--) out.push({ kind: "run", text: runs[i].name, note: "", noteFg: DIM, skill: null, run: runs[i] });
+      if (parent === "") {
+        const out: Node[] = [];
+        if (!known) {
+          out.push({ id: "note:known", label: "Known once " + name + " starts.", enabled: false, dim: true });
+          return out;
         }
-        if (skills.length === 0 && !partial) out.push({ kind: "head", text: name, note: "lists no skills", noteFg: DIM, skill: null, run: null });
-        const sources: string[] = [];
-        for (const s of skills) if (!sources.includes(s.source)) sources.push(s.source);
-        sources.sort((a, b) => sourceRank(a) - sourceRank(b) || a.localeCompare(b));
-        for (const source of sources) {
-          out.push({ kind: "head", text: source.length > 0 ? source : name, note: "", noteFg: DIM, skill: null, run: null });
-          for (const s of skills) if (s.source === source) out.push({ kind: "skill", text: s.name, note: s.description, noteFg: DIM, skill: s, run: null });
-        }
-        if (partial) out.push({ kind: "note", text: "More once " + name + " starts.", note: "", noteFg: "", skill: null, run: null });
+        if (runs.length > 0) out.push({ id: "runs", label: "Runs", detail: running() > 0 ? String(running()) + " running" : "", folder: true, open: !folded.has("runs") });
+        if (skills.length === 0 && !partial) out.push({ id: "note:empty", label: name, detail: "lists no skills", enabled: false, dim: true });
+        for (const source of sources()) out.push({ id: "src:" + source, label: source.length > 0 ? source : name, folder: true, open: !folded.has("src:" + source) });
+        if (partial) out.push({ id: "note:partial", label: "More once " + name + " starts.", enabled: false, dim: true });
+        return out;
       }
-      lines = out;
-      if (selected >= lines.length || (selected >= 0 && lines[selected].skill === null && lines[selected].run === null)) selected = -1;
+      if (parent === "runs") {
+        const out: Node[] = [];
+        const now = Date.now();
+        for (let i = runs.length - 1; i >= 0; i--) {
+          const r = runs[i];
+          out.push({ id: runId(r, i), label: "● " + r.name, detail: runNote(r, now), fg: MARKS[r.state] ?? DIM, bold: r.state === "running" });
+        }
+        return out;
+      }
+      if (parent.startsWith("src:")) {
+        const source = parent.slice(4);
+        return skills.filter((s) => s.source === source).map((s) => ({ id: skillId(s), label: s.name, detail: skillDetail(s) }));
+      }
+      return [];
     };
 
     const read = (): void => {
@@ -203,108 +229,46 @@ lightcode.plugin({
       return true;
     };
 
-    const act = (at: number): void => {
-      const l = lines[at];
-      if (l === undefined) return;
-      if (l.skill !== null) {
-        selected = at;
-        panel.refresh();
-        view(l.skill);
-        compose(l.skill);
-      } else if (l.run !== null) {
-        selected = at;
-        panel.refresh();
-        if (l.run.callId.length > 0) {
-          api.code.openCall(l.run.callId);
-          api.actions.focus("code");
-        } else api.tell(l.run.name + " was typed as a command: " + runNote(l.run, Date.now()));
-      }
-    };
-
     const panel = api.ui.panel({
       id: "skills",
       title: "Skills",
       order: 4,
       width: (cols) => Math.max(32, Math.min(48, Math.floor(cols / 6))),
-      count: () => lines.length,
-      rows: (from, n, width) => {
-        const out: lightcode.Row[] = [];
-        const now = Date.now();
-        for (let i = from; i < Math.min(from + n, lines.length); i++) {
-          const l = lines[i];
-          const bg = i === selected ? SELECTED_BG : "";
-          if (l.kind === "run" && l.run !== null) {
-            const r = l.run;
-            const mark: Run = { text: "● ", fg: MARKS[r.state] ?? DIM };
-            if (r.state === "running") mark.live = "spinner";
-            const cells: Run[] = [{ text: " " }, mark, { text: u.clip(r.name, Math.max(4, Math.floor(width / 2))), bold: i === selected }];
-            const left = width - u.runsWidth(cells) - 2;
-            if (left > 3) cells.push({ text: "  " + u.clip(runNote(r, now), left), fg: DIM });
-            out.push({ bg, runs: cells });
-            continue;
-          }
-          // A skill's runs at the row's end (this session's, then the project's in all), then the name, then its description in what is left.
-          const times = l.skill !== null ? runs.filter((r) => r.name === l.text).length : 0;
-          const total = l.skill !== null ? (usage.get(l.text)?.runs ?? 0) : 0;
-          const tail = (times > 0 ? "×" + String(times) + (total > 0 ? " · " : "") : "") + (total > 0 ? String(total) + (total === 1 ? " run" : " runs") : "");
-          const room = width - (tail.length > 0 ? tail.length + 2 : 0);
-          const cells: Run[] = [{ text: (l.kind === "head" ? " " : "   ") + u.clip(l.text, Math.max(4, room - 4)), fg: l.kind === "note" ? DIM : "", bold: l.kind === "head" || i === selected }];
-          const left = room - u.runsWidth(cells) - 2;
-          if (l.note.length > 0 && left > 3) cells.push({ text: "  " + u.clip(l.note, left), fg: l.noteFg });
-          if (tail.length > 0) {
-            u.pad(cells, width - tail.length - 1);
-            cells.push({ text: tail, fg: DIM });
-          }
-          out.push({ bg, runs: cells });
+      nodes,
+      activate: (id) => {
+        const s = skillIndex.get(id);
+        if (s !== undefined) {
+          view(s);
+          compose(s);
+          return;
         }
-        return out;
+        const r = runIndex.get(id);
+        if (r === undefined) return;
+        if (r.callId.length > 0) {
+          api.code.openCall(r.callId);
+          api.actions.focus("code");
+        } else api.tell(r.name + " was typed as a command: " + runNote(r, Date.now()));
+      },
+      toggle: (id, open) => {
+        if (open) folded.delete(id);
+        else folded.add(id);
       },
       info: () => [{ text: " " + String(skills.length) + (skills.length === 1 ? " skill" : " skills") + (runs.length > 0 ? " · " + String(runs.length) + (runs.length === 1 ? " run" : " runs") : "") + (running() > 0 ? " · " + String(running()) + " running" : ""), fg: DIM }],
       badge: () => (running() > 0 ? [{ text: String(running()), fg: T.warn }] : skills.length > 0 ? [{ text: String(skills.length), fg: DIM }] : []),
-      press: (row) => act(row),
       shown: () => {
         read();
-        if (selected >= 0) panel.reveal(selected);
       },
     });
 
-    /** Move the selection to the next (or previous) skill or run. */
-    const move = (step: number): boolean => {
-      let at = selected;
-      for (let i = 0; i < lines.length; i++) {
-        at += step;
-        if (at < 0 || at >= lines.length) break;
-        if (lines[at].skill !== null || lines[at].run !== null) {
-          selected = at;
-          break;
-        }
-      }
-      if (selected >= 0) panel.reveal(selected);
-      panel.refresh();
-      return true;
-    };
-    api.keys.action({ id: "skills.up", scope: "skills", help: "Enter calls", key: "up", run: () => move(-1) });
-    api.keys.action({ id: "skills.down", scope: "skills", help: "Enter calls", key: "down", run: () => move(1) });
-    api.keys.action({
-      id: "skills.call",
-      scope: "skills",
-      help: "Enter calls",
-      key: "enter",
-      run: () => {
-        if (selected < 0) return false;
-        act(selected);
-        return true;
-      },
-    });
     api.keys.action({
       id: "skills.view",
       scope: "skills",
       help: "goes to its file",
       key: "char:v",
       run: () => {
-        const l = selected >= 0 ? lines[selected] : undefined;
-        if (l === undefined || l.skill === null) return false;
-        if (view(l.skill)) api.actions.focus("code");
+        const s = skillIndex.get(panel.cursor());
+        if (s === undefined) return false;
+        if (view(s)) api.actions.focus("code");
         return true;
       },
     });

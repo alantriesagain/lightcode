@@ -175,11 +175,11 @@ const main = async (): Promise<void> => {
     for (let i = 0; i < s.count(); i++) out.push(s.line(i, 40).runs.map((r: Run) => r.text).join("").trim().replace(/(\S) {2,}(\S)/g, "$1  $2"));
     return out.join("|");
   };
-  await until(() => available().startsWith("harness|Read  ×1|Write|Edit  ×1|Bash  ×1"));
-  eq("the tools command answers the Available tab, with the calls counted", available().split("|").slice(0, 8).join("|"), "harness|Read  ×1|Write|Edit  ×1|Bash  ×1|BashOutput|BashStop|Grep");
+  await until(() => available().startsWith("▾ harness|Read  ×1|Write|Edit  ×1|Bash  ×1"));
+  eq("the tools command answers the Available tab, with the calls counted", available().split("|").slice(0, 8).join("|"), "▾ harness|Read  ×1|Write|Edit  ×1|Bash  ×1|BashOutput|BashStop|Grep");
   eq("plan mode", c.setMode("plan"), "");
-  await until(() => available().startsWith("harness|Read  ×1|BashOutput|Grep"));
-  eq("plan mode offers the read-only tools", available().split("|").slice(0, 9).join("|"), "harness|Read  ×1|BashOutput|Grep|Glob|LS|Skill  ×1|WebFetch|WebSearch");
+  await until(() => available().startsWith("▾ harness|Read  ×1|BashOutput|Grep"));
+  eq("plan mode offers the read-only tools", available().split("|").slice(0, 9).join("|"), "▾ harness|Read  ×1|BashOutput|Grep|Glob|LS|Skill  ×1|WebFetch|WebSearch");
 
   const sessions = sent().split('"method":"session/new"').length - 1;
   const firstSession = c.sessionId;

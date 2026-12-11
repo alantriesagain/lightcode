@@ -62,7 +62,7 @@ const main = async (): Promise<void> => {
   // Trusted, as the app marks a folder it works in: the project's skills count.
   w.host.session.setTrusted(true);
   await w.host.session.load(w.host.folder, w.host.hooks);
-  const onDisk = " 1 skill| project|   alpha  The first skill.|   More once Claude starts.";
+  const onDisk = " 1 skill|▾ project|    alpha  The first skill.|  More once Claude starts.";
   await until(() => tab(w) === onDisk);
   eq("before Claude says: the project's skill, read from disk, with more to come", tab(w), onDisk);
   const early = w.host.kernel.commands.find("/alpha");
@@ -70,7 +70,7 @@ const main = async (): Promise<void> => {
 
   // Claude Code: its init record names the skills and the plugins.
   c.receive(JSON.stringify({ type: "system", subtype: "init", session_id: "s-1", model: "claude-haiku-4-5", cwd: folder, tools: ["Bash", "Skill"], skills: ["alpha", "beta", "mp:gamma"], plugins: [{ name: "mp", path: plugin, source: "mp@test" }, { name: "agents-md", path: "builtin", source: "agents-md@builtin" }] }));
-  const listed = " 3 skills| project|   alpha  The first skill.| mp|   mp:gamma  Multi line. Said twice.| built-in|   beta";
+  const listed = " 3 skills|▾ project|    alpha  The first skill.|▾ mp|    mp:gamma  Multi line. Said twice.|▾ built-in|    beta";
   await until(() => tab(w) === listed);
   eq("Claude Code's, by source: the project's with its description, a plugin's from the plugin's path, a bundled one by name", tab(w), listed);
   const alpha = w.host.kernel.commands.find("/alpha");
@@ -97,6 +97,7 @@ const main = async (): Promise<void> => {
   eq("v goes to the file", w.host.screen.active.peek(), "code");
   w.host.screen.focus("side");
   w.shell.handleKey(new KeyEvent("down", "", false, false, false));
+  w.shell.handleKey(new KeyEvent("down", "", false, false, false));
   w.shell.handleKey(new KeyEvent("char", "v", false, false, false));
   await wait(50);
   eq("the plugin's, outside the folder, rendered too", w.code.pane.agent.peek() + " · " + shown(), "mp:gamma · " + plugin + "/skills/gamma/SKILL.md ·  Gamma");
@@ -104,12 +105,12 @@ const main = async (): Promise<void> => {
   // A Skill call starts a run; the turn's calls after it count; the turn's end ends it.
   c.receive(JSON.stringify({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Skill", input: { skill: "alpha", args: "" } }] } }));
   c.receive(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "# Alpha\n\nDo the alpha thing." }] } }));
-  ok("the run, in progress with the turn", await until(() => tab(w).startsWith(" 3 skills · 1 run · 1 running| Runs  1 running| ● alpha  running · 0 calls · T| project|   alpha  The first skill.  ×1|")));
+  ok("the run, in progress with the turn", await until(() => tab(w).startsWith(" 3 skills · 1 run · 1 running|▾ Runs  1 running|    ● alpha  running · 0 calls · T|▾ project|    alpha  The first skill.  ×1|")));
   c.receive(JSON.stringify({ type: "assistant", message: { id: "m2", content: [{ type: "tool_use", id: "t2", name: "Bash", input: { command: "ls" } }] } }));
   c.receive(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: "a.txt" }] } }));
-  ok("the call after it counted", await until(() => tab(w).includes("| ● alpha  running · 1 call · T|")));
+  ok("the call after it counted", await until(() => tab(w).includes("|    ● alpha  running · 1 call · T|")));
   c.receive(JSON.stringify({ type: "result", subtype: "success", is_error: false, duration_ms: 1200, total_cost_usd: 0.01, result: "Done." }));
-  ok("done with the turn", await until(() => tab(w).includes("| ● alpha  done · 1 call · T|") && tab(w).startsWith(" 3 skills · 1 run| Runs|")));
+  ok("done with the turn", await until(() => tab(w).includes("|    ● alpha  done · 1 call · T|") && tab(w).startsWith(" 3 skills · 1 run|▾ Runs|")));
   eq("the badge counts the skills when none runs", p !== null ? p.badge().map((r: Run) => r.text).join("") : "", "3");
   /** The runs the folder's sessions keep as `skill` events: skill, typed or not, how it ended, the calls after it. */
   const keptRuns = (): string => {
@@ -140,18 +141,18 @@ const main = async (): Promise<void> => {
     return [...rows.values()].join(" ");
   };
   ok("the ended run is kept in the project's records", await until(() => keptRuns() === "claude:alpha:chosen:done:1"));
-  ok("its row says this session's runs and the project's", await until(() => tab(w).includes("|   alpha  The first skill.  ×1 · 1 run|")));
+  ok("its row says this session's runs and the project's", await until(() => tab(w).includes("|    alpha  The first skill.  ×1 · 1 run|")));
 
   // A skill the user typed: the message opens its turn, then Claude Code echoes the command.
   c.receive(JSON.stringify({ type: "user", message: { role: "user", content: "/beta now" } }));
   c.receive(JSON.stringify({ type: "user", isReplay: true, message: { role: "user", content: "<command-name>/beta</command-name>\n<command-message>beta</command-message>\n<command-args>now</command-args>" } }));
-  const typed = " 3 skills · 2 runs · 1 running| Runs  1 running| ● beta  running · 0 calls · T · typed| ● alpha  done · 1 call · T|";
+  const typed = " 3 skills · 2 runs · 1 running|▾ Runs  1 running|    ● beta  running · 0 calls · T · typed|    ● alpha  done · 1 call · T|";
   await until(() => tab(w).startsWith(typed));
   eq("a typed skill is a run too, newest first", tab(w).slice(0, typed.length), typed);
   c.receive(JSON.stringify({ type: "result", subtype: "success", is_error: false, duration_ms: 300, total_cost_usd: 0.01, result: "Ok." }));
-  ok("ended with its turn", await until(() => tab(w).includes("| ● beta  done · 0 calls · T · typed|")));
+  ok("ended with its turn", await until(() => tab(w).includes("|    ● beta  done · 0 calls · T · typed|")));
   ok("kept too, as typed", await until(() => keptRuns() === "claude:alpha:chosen:done:1 claude:beta:typed:done:0"));
-  const betaRow = tab(w).split("|").slice(1).findIndex((r: string) => r.startsWith("   beta"));
+  const betaRow = tab(w).split("|").slice(1).findIndex((r: string) => r.trimStart().startsWith("beta"));
   if (p !== null) p.press(betaRow, 0);
   ok("a press on a skill says its runs in the project: typed, chosen, the last", w.host.screen.message.peek().includes(" · 1 run in this project · 1 typed · 0 chosen by the agent · last "));
   setValue(w.chat.pane.input, "");
@@ -164,10 +165,10 @@ const main = async (): Promise<void> => {
   // An ACP agent: its skills command, its skill tool.
   eq("an ACP agent", w.host.session.useAgent("fake"), "");
   c.reset();
-  ok("not said yet", await until(() => tab(w) === " 0 skills|   Known once Fake starts."));
+  ok("not said yet", await until(() => tab(w) === " 0 skills|  Known once Fake starts."));
   w.host.roles.chat.submit("hello");
   // Its listing is over 64 KB, as opencode's is: read whole, through a file, natively too.
-  ok("its skills from its command, a listing larger than a pipe holds: the folder's as the project's (with the run Claude Code made of it in this project), the built-in ones", await until(() => tab(w) === " 3 skills| project|   alpha  The first skill: use it when asked for alp… 1 run| built-in|   customize  Built into the agent.|   zeta  A skill with a long body."));
+  ok("its skills from its command, a listing larger than a pipe holds: the folder's as the project's (with the run Claude Code made of it in this project), the built-in ones", await until(() => tab(w) === " 3 skills|▾ project|    alpha  The first skill: use it when asked for alpha.  1 run|▾ built-in|    customize  Built into the agent.|    zeta  A skill with a long body."));
   eq("called in words: no command of theirs, and Claude Code's are gone", String(w.host.kernel.commands.find("/alpha")) + " " + String(w.host.kernel.commands.find("/beta")), "null null");
   const q = w.host.screen.findPanel("skills");
   if (q !== null) q.press(1, 0);
@@ -176,14 +177,14 @@ const main = async (): Promise<void> => {
   eq("a built-in skill has no file: a page about it in the code column, the composer filled", w.code.pane.agent.peek() + " · " + shown() + " · " + w.chat.pane.input.value(), "customize · built into Fake ·  customize|| Built into Fake: no file to show.|| Built into the agent.|| Ask Fake for it in words. · Use the customize skill: ");
   setValue(w.chat.pane.input, "");
   w.host.roles.chat.submit("skill");
-  ok("its skill tool's call is a run, done with the command after it, counted with the project's", await until(() => tab(w).startsWith(" 3 skills · 1 run| Runs| ● alpha  done · 1 call · T| project|   alpha  The first skill: use it when asked f… ×1 · 2 runs|")));
+  ok("its skill tool's call is a run, done with the command after it, counted with the project's", await until(() => tab(w).startsWith(" 3 skills · 1 run|▾ Runs|    ● alpha  done · 1 call · T|▾ project|    alpha  The first skill: use it when asked for alpha.  ×1 · 2 runs|")));
   ok("kept with the agent that ran it", await until(() => keptRuns().endsWith(" fake:alpha:chosen:done:1") && keptRuns().split(" ").length === 3));
 
   // One with no skills command.
   eq("another", w.host.session.useAgent("old"), "");
   c.reset();
   w.host.roles.chat.submit("hello");
-  ok("it lists none", await until(() => tab(w) === " 0 skills| Old  lists no skills"));
+  ok("it lists none", await until(() => tab(w) === " 0 skills|  Old  lists no skills"));
   closeLightcode(w);
 
   const off: unknown = { skills: false };

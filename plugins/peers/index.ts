@@ -17,13 +17,12 @@
 // machine is fetched from each peer's copy (a remote named after the peer), so the counts are of the
 // whole machine, not of this folder alone. Nothing here touches a working tree: a fetch writes refs only.
 
-type Run = lightcode.Run;
 type Row = lightcode.Row;
+type Node = lightcode.PanelNode;
 
 const T = lightcode.theme;
 const u = lightcode.util;
 const DIM = T.dim;
-const SELECTED_BG = T.selected;
 const DEFAULT_PORT = 7337;
 const DEFAULT_REFRESH_MS = 10000;
 const AUTO_FETCH_MS = 120000;
@@ -175,8 +174,8 @@ lightcode.plugin({
     let discovery = false;
     let daemon = "starting";
     let myRepoId = "";
-    let rows: RowSpec[] = [];
-    let selected = 0;
+    /** The node the core's cursor is on, for the detail page and the hint. */
+    let cursorId = "";
     let refreshing = false;
     const folded = new Set<string>();
 
@@ -249,35 +248,95 @@ lightcode.plugin({
       return "";
     };
 
-    const layout = (): void => {
-      const out: RowSpec[] = [];
-      out.push({ kind: "section", section: "me" });
-      if (!folded.has("me")) {
-        out.push({ kind: "me" });
-        shared.forEach((_s, i) => out.push({ kind: "repo", repo: i }));
-        if (myShare() === null && myRepoId.length > 0 && daemon === "running") out.push({ kind: "share" });
+    /** The spec a node id stands for: what the detail page and the hint read. */
+    const specOf = (id: string): RowSpec | undefined => {
+      if (id === "") return undefined;
+      if (id === "me") return { kind: "me" };
+      if (id === "share") return { kind: "share" };
+      if (id === "code") return { kind: "code" };
+      if (id === "hint") return { kind: "hint" };
+      if (id.startsWith("section:")) return { kind: "section", section: id.slice("section:".length) };
+      if (id.startsWith("share-repo:")) {
+        const key = id.slice("share-repo:".length);
+        const at = shared.findIndex((s) => s.key === key);
+        return at >= 0 ? { kind: "repo", repo: at } : undefined;
       }
-      out.push({ kind: "gap" });
-      out.push({ kind: "section", section: "peers" });
-      if (!folded.has("peers")) {
-        if (peers.length === 0 && nearby.length === 0) out.push({ kind: "empty", text: "none paired yet" });
-        peers.forEach((p, i) => {
-          out.push({ kind: "peer", peer: i });
-          sortedRepos(p).forEach((r) => out.push({ kind: "peer-repo", peer: i, text: r.key }));
-          const note = peerNote(p);
-          if (note.length > 0) out.push({ kind: "peer-note", peer: i, text: note });
-        });
-        nearby.forEach((_n, i) => out.push({ kind: "nearby", near: i }));
+      if (id.startsWith("peer-repo:")) {
+        const rest = id.slice("peer-repo:".length);
+        const cut = rest.indexOf("\n");
+        const pid = cut >= 0 ? rest.slice(0, cut) : rest;
+        const key = cut >= 0 ? rest.slice(cut + 1) : "";
+        const at = peers.findIndex((p) => p.id === pid);
+        return at >= 0 ? { kind: "peer-repo", peer: at, text: key } : undefined;
       }
-      if (pairing !== null && pairing.expiresMs > Date.now()) {
-        out.push({ kind: "gap" });
-        out.push({ kind: "section", section: "pairing" });
-        if (!folded.has("pairing")) out.push({ kind: "code" });
+      if (id.startsWith("peer-note:")) {
+        const at = peers.findIndex((p) => p.id === id.slice("peer-note:".length));
+        return at >= 0 ? { kind: "peer-note", peer: at } : undefined;
       }
-      out.push({ kind: "gap" });
-      out.push({ kind: "hint" });
-      rows = out;
-      if (selected >= rows.length) selected = Math.max(0, rows.length - 1);
+      if (id.startsWith("peer:")) {
+        const at = peers.findIndex((p) => p.id === id.slice("peer:".length));
+        return at >= 0 ? { kind: "peer", peer: at } : undefined;
+      }
+      if (id.startsWith("nearby:")) {
+        const at = nearby.findIndex((n) => n.id === id.slice("nearby:".length));
+        return at >= 0 ? { kind: "nearby", near: at } : undefined;
+      }
+      return undefined;
+    };
+
+    /** The tab's tree: this machine, the peers and the pairing code as folders, their rows as leaves. */
+    const nodes = (parent: string): Node[] => {
+      if (parent === "") {
+        const out: Node[] = [
+          { id: "section:me", label: sectionTitle("me"), folder: true, open: !folded.has("me") },
+          { id: "section:peers", label: sectionTitle("peers"), folder: true, open: !folded.has("peers") },
+        ];
+        if (pairing !== null && pairing.expiresMs > Date.now()) out.push({ id: "section:pairing", label: sectionTitle("pairing"), folder: true, open: !folded.has("pairing") });
+        out.push({ id: "hint", label: hintFor(specOf(cursorId)), enabled: false, fg: DIM });
+        return out;
+      }
+      if (parent === "section:me") {
+        const out: Node[] = [];
+        if (daemon !== "running") out.push({ id: "me", label: daemon === "starting" ? "starting…" : daemon === "not running" ? "idle · Enter starts it" : daemon, fg: T.warn });
+        else out.push({ id: "me", label: me.name, detail: ":" + String(me.port) });
+        for (const s of shared) {
+          const mine = isMine(s.repoId) && s.mode === "live";
+          out.push({ id: "share-repo:" + s.key, label: (mine ? "◆ " : "• ") + s.name, detail: s.mode === "hosted" ? "hosted" : "live", fg: mine ? T.link : "", bold: mine });
+        }
+        if (myShare() === null && myRepoId.length > 0 && daemon === "running") out.push({ id: "share", label: "share this folder", fg: T.link });
+        return out;
+      }
+      if (parent === "section:peers") {
+        const out: Node[] = [];
+        if (peers.length === 0 && nearby.length === 0) out.push({ id: "empty:peers", label: "none paired yet", enabled: false, dim: true });
+        for (const p of peers) {
+          const tag = peerTag(p);
+          const id = "peer:" + p.id;
+          out.push({ id, label: (p.online ? "● " : "○ ") + p.name, detail: tag.text, fg: p.online ? T.ok : DIM, bold: true, folder: true, open: !folded.has(id) });
+        }
+        for (const n of nearby) out.push({ id: "nearby:" + n.id, label: "○ " + n.name, detail: "nearby", fg: DIM });
+        return out;
+      }
+      if (parent.startsWith("peer:")) {
+        const p = peers.find((x) => "peer:" + x.id === parent);
+        if (p === undefined) return [];
+        const out: Node[] = [];
+        for (const r of sortedRepos(p)) {
+          const mine = isMine(r.repoId);
+          const here = r.local.length > 0 || mine;
+          const tag = repoTag(r);
+          out.push({ id: "peer-repo:" + p.id + "\n" + r.key, label: (mine ? "◆ " : "• ") + r.name, detail: tag.text, fg: mine ? T.link : here ? "" : DIM, dim: !here });
+        }
+        const note = peerNote(p);
+        if (note.length > 0) out.push({ id: "peer-note:" + p.id, label: note, fg: p.syncError.length > 0 ? T.bad : DIM, dim: true });
+        return out;
+      }
+      if (parent === "section:pairing") {
+        if (pairing === null) return [];
+        const left = Math.max(0, Math.round((pairing.expiresMs - Date.now()) / 1000));
+        return [{ id: "code", label: pairing.code, detail: String(Math.floor(left / 60)) + ":" + String(left % 60).padStart(2, "0") + " left", fg: T.link, bold: true }];
+      }
+      return [];
     };
 
     /** The repository a `peer-repo` row stands for. */
@@ -309,59 +368,6 @@ lightcode.plugin({
       return peers.length > 0 ? "↵ open · f fetch · p pair" : "↵ open · p pair · s share";
     };
 
-    /** A row: `lead`, `name` clipped to what is left, and a short `tag` on the right. */
-    const pairRow = (bg: string, lead: Run, name: string, nameFg: string, bold: boolean, tag: string, tagFg: string, width: number): Row => {
-      const room = Math.max(3, width - u.width(lead.text) - (tag.length > 0 ? u.width(tag) + 1 : 0));
-      const shown = u.clip(name, room);
-      const runs: Run[] = [lead, { text: shown, fg: nameFg, bold }];
-      const pad = room - u.width(shown);
-      if (pad > 0) runs.push({ text: " ".repeat(pad), fg: "" });
-      if (tag.length > 0) runs.push({ text: " " + tag, fg: tagFg });
-      return { bg, runs };
-    };
-
-    const line = (r: RowSpec, index: number, width: number): Row => {
-      const bg = index === selected && r.kind !== "gap" ? SELECTED_BG : "";
-      const now = Date.now();
-      const plain = (text: string, fg: string): Row => ({ bg, runs: [{ text: "   " + u.clip(text, Math.max(1, width - 3)), fg }] });
-      if (r.kind === "gap") return { bg: "", runs: [{ text: "", fg: "" }] };
-      if (r.kind === "section") {
-        const open = !folded.has(r.section ?? "");
-        return { bg, runs: [{ text: " " + (open ? "▾ " : "▸ "), fg: DIM }, { text: u.clip(sectionTitle(r.section ?? ""), Math.max(1, width - 3)), fg: "", bold: true }] };
-      }
-      if (r.kind === "me") {
-        if (daemon !== "running") return plain(daemon === "starting" ? "starting…" : daemon === "not running" ? "idle · Enter starts it" : daemon, T.warn);
-        return pairRow(bg, { text: "   ", fg: "" }, me.name, "", false, ":" + String(me.port), DIM, width);
-      }
-      if (r.kind === "repo") {
-        const s = shared[r.repo ?? 0];
-        const mine = isMine(s.repoId) && s.mode === "live";
-        return pairRow(bg, { text: "   " + (mine ? "◆ " : "• "), fg: mine ? T.link : DIM }, s.name, mine ? T.link : "", mine, s.mode === "hosted" ? "hosted" : "live", DIM, width);
-      }
-      if (r.kind === "share") return { bg, runs: [{ text: "   ○ ", fg: DIM }, { text: "share this folder", fg: T.link }, { text: "  s", fg: DIM }] };
-      if (r.kind === "peer") {
-        const p = peers[r.peer ?? 0];
-        const tag = peerTag(p);
-        return pairRow(bg, { text: "   " + (p.online ? "● " : "○ "), fg: p.online ? T.ok : DIM }, p.name, "", true, tag.text, tag.fg, width);
-      }
-      if (r.kind === "peer-repo") {
-        const at = repoAt(r);
-        if (at === null) return plain("", "");
-        const mine = isMine(at.repo.repoId);
-        const tag = repoTag(at.repo);
-        const here = at.repo.local.length > 0 || mine;
-        return pairRow(bg, { text: "     " + (mine ? "◆ " : "• "), fg: mine ? T.link : here ? "" : DIM }, at.repo.name, mine ? T.link : here ? "" : DIM, false, tag.text, tag.fg, width);
-      }
-      if (r.kind === "peer-note") return plain("  " + (r.text ?? ""), peers[r.peer ?? 0].syncError.length > 0 ? T.bad : DIM);
-      if (r.kind === "nearby") return pairRow(bg, { text: "   ○ ", fg: DIM }, nearby[r.near ?? 0].name, "", false, "nearby", DIM, width);
-      if (r.kind === "code") {
-        const left = pairing !== null ? Math.max(0, Math.round((pairing.expiresMs - now) / 1000)) : 0;
-        return { bg, runs: [{ text: "   ", fg: "" }, { text: pairing !== null ? pairing.code : "", fg: T.link, bold: true }, { text: "  " + String(Math.floor(left / 60)) + ":" + String(left % 60).padStart(2, "0"), fg: left < 20 ? T.warn : DIM }] };
-      }
-      if (r.kind === "hint") return plain(hintFor(rows[selected]), DIM);
-      return plain(r.text ?? "", DIM);
-    };
-
     let detailWidth = 80;
 
     /** The details page for the row under the cursor, `width` cells wide. */
@@ -388,7 +394,7 @@ lightcode.plugin({
         const tag = repoTag(r);
         out.push({ runs: [{ text: " " + (mine ? "◆ " : "• "), fg: mine ? T.link : DIM }, { text: u.clip(r.name, 24).padEnd(25, " "), fg: mine ? T.link : r.local.length > 0 ? "" : DIM }, { text: tag.text.padEnd(10, " "), fg: tag.fg }, { text: r.local.length > 0 ? (r.branch.length > 0 ? r.branch + "  " : "") + r.local : r.mode === "hosted" ? "hosted, takes pushes" : "live", fg: DIM }] });
       };
-      const r = rows[selected];
+      const r = specOf(cursorId);
       const kind = r === undefined ? "me" : r.kind;
       if (kind === "peer-repo") {
         const at = repoAt(r);
@@ -519,10 +525,25 @@ lightcode.plugin({
       return "Peers · this machine";
     };
 
-    /** The page for the row under the cursor, in the code column (while this tab shows). */
+    /** The page for the node under the cursor, in the code column (while this tab shows). */
     const showDetail = (): void => {
       if (api.state.active().panel !== "peers") return;
-      detail.show(titleFor(rows[selected]));
+      detail.show(titleFor(specOf(cursorId)));
+    };
+
+    /** Enter on a node: open its page, start the daemon, or share this folder. */
+    const activate = (id: string): void => {
+      const r = specOf(id);
+      if (r === undefined || r.kind === "section" || r.kind === "hint") return;
+      if (r.kind === "me" && daemon !== "running") {
+        void refresh(true, true);
+        return;
+      }
+      if (r.kind === "share") {
+        void shareHere();
+        return;
+      }
+      showDetail();
     };
 
     const panel = api.ui.panel({
@@ -530,23 +551,27 @@ lightcode.plugin({
       title: "Peers",
       order: 3,
       width: (cols) => Math.max(30, Math.min(48, Math.floor(cols / 6))),
-      count: () => rows.length,
-      rows: (from, count, width) => rows.slice(from, from + count).map((r, i) => line(r, from + i, width)),
+      nodes,
+      activate,
+      toggle: (id, open) => {
+        const key = id.startsWith("section:") ? id.slice("section:".length) : id;
+        if (open) folded.delete(key);
+        else folded.add(key);
+      },
+      highlight: (id) => {
+        cursorId = id;
+        showDetail();
+        panel.refresh();
+      },
       badge: () => {
         const best = bestPeer();
         return best !== null ? [{ text: "↓" + String(behindOf(best)), fg: T.warn }] : [];
       },
       info: () => [{ text: " " + (daemon === "running" ? String(peers.filter((p) => p.online).length) + " online · sharing " + String(shared.length) : daemon === "starting" ? "starting the daemon…" : daemon === "not running" ? "idle" : daemon), fg: daemon === "running" ? DIM : T.warn }],
-      press: (row) => {
-        selected = row;
-        panel.refresh();
-        act("enter");
-      },
       shown: () => {
-        layout();
         panel.refresh();
+        cursorId = panel.cursor();
         void refresh(true, true);
-        panel.reveal(selected);
         showDetail();
       },
       hidden: () => {
@@ -574,7 +599,7 @@ lightcode.plugin({
     });
 
     const redraw = (): void => {
-      layout();
+      panel.refresh();
       panel.refresh();
       if (detail.shown()) detail.refresh();
     };
@@ -818,64 +843,19 @@ lightcode.plugin({
 
     /** The peer the cursor is on (its row, a repository of it, or its note), else the first online one. */
     const peerAtCursor = (): PeerView | null => {
-      const r = rows[selected];
+      const r = specOf(cursorId);
       if (r !== undefined && (r.kind === "peer" || r.kind === "peer-note" || r.kind === "peer-repo")) return peers[r.peer ?? 0];
       for (const p of peers) if (p.online) return p;
       return peers[0] ?? null;
     };
 
-    const act = (how: string): void => {
-      const r = rows[selected];
-      if (r === undefined || r.kind === "gap") return;
-      if (r.kind === "section") {
-        const name = r.section ?? "";
-        if (folded.has(name)) folded.delete(name);
-        else folded.add(name);
-        redraw();
-        showDetail();
-        return;
-      }
-      if (how !== "enter") return;
-      if (r.kind === "me" && daemon !== "running") {
-        void refresh(true, true);
-        return;
-      }
-      if (r.kind === "share") {
-        void shareHere();
-        return;
-      }
-      showDetail();
-    };
-
-    const move = (step: number): boolean => {
-      let next = selected;
-      do next = Math.max(0, Math.min(rows.length - 1, next + step));
-      while (rows[next] !== undefined && rows[next].kind === "gap" && next > 0 && next < rows.length - 1);
-      selected = next;
-      panel.refresh();
-      panel.reveal(selected);
-      showDetail();
-      return true;
-    };
-    api.keys.action({ id: "peers.up", scope: "peers", key: "up", run: () => move(-1) });
-    api.keys.action({ id: "peers.down", scope: "peers", key: "down", run: () => move(1) });
-    api.keys.action({
-      id: "peers.open",
-      scope: "peers",
-      help: "details, or shares, or folds",
-      key: "enter",
-      run: () => {
-        act("enter");
-        return true;
-      },
-    });
     api.keys.action({
       id: "peers.fetch",
       scope: "peers",
       help: "fetch from the peer (or the one repository) under the cursor",
       key: "char:f",
       run: () => {
-        const at = repoAt(rows[selected]);
+        const at = repoAt(specOf(cursorId));
         if (at !== null) {
           if (at.repo.local.length === 0) api.tell(isMine(at.repo.repoId) ? "share this folder first (s): the daemon then fetches it" : at.repo.mode === "hosted" ? "nothing here to fetch it into" : "nothing here to fetch it into: c clones it");
           else void syncPeer(at.peer, at.repo.key, true);
@@ -893,7 +873,7 @@ lightcode.plugin({
       help: "clone the repository under the cursor beside this folder",
       key: "char:c",
       run: () => {
-        const at = repoAt(rows[selected]);
+        const at = repoAt(specOf(cursorId));
         if (at === null) api.tell("c clones a peer's repository this machine lacks: put the cursor on one");
         else if (at.repo.mode === "hosted" && at.repo.local.length === 0) api.tell("a hosted repository is pushed into, not cloned here");
         else void clone(at.peer, at.repo, "");
@@ -927,7 +907,7 @@ lightcode.plugin({
       help: "forget the peer under the cursor",
       key: "char:x",
       run: () => {
-        const r = rows[selected];
+        const r = specOf(cursorId);
         if (r !== undefined && (r.kind === "peer" || r.kind === "peer-note" || r.kind === "peer-repo")) void forget(peers[r.peer ?? 0]);
         else api.tell("x forgets the peer under the cursor");
         return true;
@@ -998,7 +978,7 @@ lightcode.plugin({
     api.every(1000, () => {
       if (pairing !== null && api.state.active().panel === "peers") panel.refresh();
     });
-    layout();
+    panel.refresh();
     api.after(2000, () => {
       void refresh(true, false);
     });
