@@ -5,7 +5,8 @@
 // command's).
 import { palette } from "@lightstart/tui/palette.ts";
 import { Suggestion } from "@lightstart/kernel/commands.ts";
-import { View, graphemes, html, signal } from "@lightstart/light/native/tui";
+import { KeyEvent, View, graphemes, html, signal } from "@lightstart/light/native/tui";
+import { Select, SelectItem } from "@lightstart/tui/select.ts";
 
 export class AtToken {
   /** Grapheme index of the "@" in the line. */
@@ -87,48 +88,54 @@ const STRIP_ROWS = 8;
 
 export class SuggestStrip extends View {
   readonly items = signal<Suggestion[]>([]);
-  readonly selected = signal(0);
-  /** How many more matched than it shows, and what its first row says to do. */
-  readonly more = signal(0);
+  /** What the strip's first line says to do with the row taken. */
   readonly hint = signal("");
+  /** The rows themselves: light's Select, fed the ranked matches with its own filter off. */
+  private readonly select = new Select();
+
+  constructor() {
+    super();
+    this.select.mode.value = "list";
+    this.select.rows.value = STRIP_ROWS;
+    this.select.filtering.value = false;
+  }
 
   get visible(): boolean {
     return this.items.peek().length > 0;
   }
 
-  /** Show the first STRIP_ROWS of `items`, `hint` on the first. */
+  /** Show `items`, `hint` under them; the composer's text is what narrowed them already. */
   show(items: Suggestion[], hint: string): void {
-    this.items.value = items.slice(0, STRIP_ROWS);
-    this.more.value = Math.max(0, items.length - STRIP_ROWS);
+    const rows: SelectItem[] = [];
+    for (const s of items) rows.push(new SelectItem(s.value, s.label, s.detail));
+    this.items.value = rows.length > 0 ? items : [];
     this.hint.value = hint;
-    if (this.selected.peek() >= this.items.peek().length) this.selected.value = 0;
+    this.select.items.value = rows;
+    const at = this.select.cursor.peek();
+    this.select.cursor.value = rows.length === 0 ? -1 : at >= 0 && at < rows.length ? at : 0;
   }
 
   hide(): void {
     if (this.items.peek().length > 0) this.items.value = [];
-    this.selected.value = 0;
+    this.hint.value = "";
+    this.select.items.value = [];
+    this.select.cursor.value = -1;
   }
 
   move(delta: number): void {
-    const n = this.items.peek().length;
-    if (n > 0) this.selected.value = (this.selected.peek() + delta + n) % n;
+    if (!this.visible) return;
+    this.select.key(new KeyEvent(delta < 0 ? "up" : "down", "", false, false, false));
   }
 
   current(): Suggestion | null {
     const items = this.items.peek();
-    const at = this.selected.peek();
-    return at < items.length ? items[at] : null;
+    const at = this.select.cursor.peek();
+    return at >= 0 && at < items.length ? items[at] : null;
   }
 
   override render(): unknown {
-    const items = this.items.value;
-    const at = this.selected.value;
-    const more = this.more.value;
+    if (this.items.value.length === 0) return html``;
     const hint = this.hint.value;
-    if (items.length === 0) return html``;
-    return html`<div>${items.map(
-      (s, i) =>
-        html`<p wrap="none" bg=${i === at ? palette.selectedBg : "default"}><span fg=${i === at ? palette.link : "default"}>${(i === at ? " › " : "   ") + s.label}</span>${s.detail.length > 0 ? html`<span fg=${palette.dim}>${"  " + s.detail}</span>` : ""}${i === 0 ? html`<span fg=${palette.dim}>${"   " + hint}</span>` : ""}</p>`,
-    )}${more > 0 ? html`<p wrap="none"><span fg=${palette.dim}>${"   " + String(more) + " more: type to narrow"}</span></p>` : ""}</div>`;
+    return html`<div>${this.select}${hint.length > 0 ? html`<box><text fg=${palette.dim}>${hint}</text></box>` : null}</div>`;
   }
 }

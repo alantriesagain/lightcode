@@ -1,10 +1,10 @@
 // The Agents column of the assistant (ASSISTANT.md): the tree right of the chat. The orchestrator
 // sits on top, then an Active section of every running session (waiting, stuck, working, idle), each
 // with its project as a short prefix and its latest subagents under it, then a dimmed Recent section
-// of the last day's finished sessions grouped by project. The arrows move, Enter selects a row and
-// hands the app its key (a session's, a subagent's session and call, or "orchestrator"), and `h`
-// shows the selected session in home. It refreshes from the records and the hub's live list once a
-// second.
+// of the last day's finished sessions grouped by project. It moves with light's Tree, Enter selects
+// a row and hands the app its key (a session's, a subagent's session and call, or "orchestrator"),
+// and `h` shows the selected session in home. It refreshes from the records and the hub's live list
+// once a second.
 import { Analytics, type BoardRow, type SessionRow } from "../home/analytics.ts";
 import type { Limits } from "../conversation/session-store.ts";
 import { Records } from "../services/records.ts";
@@ -14,29 +14,18 @@ import screenController from "../controllers/screen.ts";
 import kernelController from "../controllers/kernel.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
-import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
-import { LineView } from "@lightstart/tui/line-view.ts";
+import { Tree, TreeNode, TreeSource } from "@lightstart/tui/tree.ts";
 import { palette } from "@lightstart/tui/palette.ts";
-import { clipText } from "@lightstart/tui/text.ts";
 
 /** Home's private sequence to show a session (home-sessions writes the same). */
 const OSC_SHOW = 7737;
 const DAY_MS = 86400000;
 const SUBAGENTS_SHOWN = 4;
-const WIDTH = 40;
 const MUTED = palette.dim;
-const VALUE = palette.paneText;
-const SELECTED = palette.selectedBg;
 const RED = "#f87171";
 const VIOLET = "#a78bfa";
 const TEAL = "#2dd4bf";
 const GREEN = "#34d399";
-
-const padEnd = (text: string, width: number): string => {
-  let out = clipText(text, Math.max(0, width));
-  while (out.length < width) out += " ";
-  return out;
-};
 
 /** A span of time as the tree writes it: "45s", "2m", "3.5h". */
 const durationText = (ms: number): string => {
@@ -49,13 +38,11 @@ const durationText = (ms: number): string => {
   return String(Math.round((h / 24) * 10) / 10) + "d";
 };
 
-/** A row of the tree: what it is, its key, the session it belongs to, and whether Enter can select it. */
-class NodeRow {
+/** What a row is, the session it belongs to, and the call a subagent stands for. */
+class AgentNode {
   kind = "";
-  key = "";
-  callId = "";
   session = "";
-  selectable = false;
+  callId = "";
 }
 
 /** A session's project and title, for the chat that shows it. */
@@ -66,20 +53,17 @@ export class TreeSelection {
 
 /** The Agents column: its tree, the row selected, and what Enter and `h` do. */
 export class AgentsWidget {
-  readonly view = new LineView();
-  /** Moves when the data or the selection changes, so the source rebuilds. */
-  rev = 0;
-  rows: Line[] = [];
-  nodes: NodeRow[] = [];
+  /** The tree's rows; the app columns it. */
+  readonly view = new Tree();
   /** Called with the selection's session key and call id ("orchestrator" with "" for the top). */
   onSelect: ((key: string, callId: string) => void) | null = null;
   private readonly analytics: Analytics;
   private readonly hub: HubClient | null;
   private readonly now: () => number;
   private readonly source: AgentsSource;
-  private selected = 0;
-  private builtWidth = -1;
-  private builtRev = -1;
+  private readonly nodes = new Map<string, AgentNode>();
+  private readonly open = new Set<string>();
+  private readonly known = new Set<string>();
   private pulling = false;
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -87,8 +71,10 @@ export class AgentsWidget {
     this.analytics = new Analytics(new Records(recordsRoot), limits, []);
     this.hub = hubRoot.length > 0 ? new HubClient(hubRoot) : null;
     this.now = now;
-    this.source = new AgentsSource(this);
-    this.view.show(this.source, false);
+    this.source = new AgentsSource();
+    this.view.setSource(this.source);
+    this.view.onActivate = (id: string) => this.activate(id);
+    this.view.onToggle = (id: string, open: boolean) => this.toggled(id, open);
     this.refresh();
     this.start();
   }
@@ -96,7 +82,7 @@ export class AgentsWidget {
   /** Refresh from the records and ask the hub for its live list (the next refresh draws what it answered). */
   refresh(): void {
     if (this.hub !== null) void this.pull();
-    this.rev += 1;
+    this.rebuild();
     this.view.refresh();
   }
 
@@ -114,7 +100,7 @@ export class AgentsWidget {
     } finally {
       this.pulling = false;
     }
-    this.rev += 1;
+    this.rebuild();
     this.view.refresh();
   }
 
@@ -149,89 +135,23 @@ export class AgentsWidget {
     return MUTED;
   }
 
-  /** Make the tree's rows for `width`, keeping the selection on its row. */
-  build(width: number): void {
-    const rows: Line[] = [];
-    const nodes: NodeRow[] = [];
+  /** The nodes and the children under them, rebuilt from the records. */
+  private rebuild(): void {
+    const nodes = new Map<string, AgentNode>();
+    const kids = new Map<string, TreeNode[]>();
     const now = this.now();
-    const previous = this.nodes.length > 0 && this.selected < this.nodes.length ? this.nodes[this.selected].key + "|" + this.nodes[this.selected].callId : "";
-    const add = (line: Line, node: NodeRow): void => {
-      rows.push(line);
-      nodes.push(node);
-    };
-    const run = (line: Line, text: string, color: string, dim: boolean): void => {
-      const r = line.add(text, color);
-      if (dim) r.dim = true;
-    };
-    const selected = (at: number): boolean => at === this.selected;
-
-    const section = (title: string): void => {
-      const line = new Line();
-      const r = line.add(title, MUTED);
-      r.bold = true;
-      const node = new NodeRow();
-      node.kind = "section";
-      node.key = "s:" + title;
-      add(line, node);
-    };
-
-    const top = new Line();
-    if (selected(0)) top.bg = SELECTED;
-    const topRun = top.add("\u25c6 orchestrator", selected(0) ? VALUE : palette.paneText);
-    topRun.bold = true;
-    const topNode = new NodeRow();
-    topNode.kind = "orchestrator";
-    topNode.key = "orchestrator";
-    topNode.selectable = true;
-    add(top, topNode);
-
     const board = this.analytics.board(now);
     const activeRank = (b: BoardRow): number =>
       b.state === "waiting" ? 0 : b.stuck ? 1 : b.state === "working" ? 2 : 3;
-    board.sort((a, b2) => activeRank(a) - activeRank(b2));
-    const projectBudget = Math.max(4, Math.min(12, Math.floor((width - 8) / 3)));
-    const addSession = (key: string, state: string, stuck: boolean, running: boolean, projectName: string, title: string, kind: string, dim: boolean, ageMs: number): void => {
-      const at = rows.length;
-      const line = new Line();
-      if (selected(at)) line.bg = SELECTED;
-      run(line, " " + (selected(at) ? "\u25b8" : " ") + " ", MUTED, dim);
-      run(line, this.markOf(state, stuck, running) + " ", this.colorOf(state, stuck), dim);
-      const prefix = clipText(projectName.length > 0 ? projectName : "?", projectBudget);
-      run(line, prefix + " \u00b7 ", MUTED, dim);
-      const age = ageMs >= 0 ? durationText(ageMs) : "";
-      const titleBudget = Math.max(4, width - 8 - prefix.length - 3 - (age.length > 0 ? age.length + 1 : 0));
-      run(line, padEnd(clipText(title.length > 0 ? title : key, titleBudget), titleBudget), selected(at) ? VALUE : MUTED, dim);
-      if (age.length > 0) run(line, " " + age, MUTED, dim);
-      const node = new NodeRow();
-      node.kind = kind;
-      node.key = key;
-      node.session = key;
-      node.selectable = true;
-      add(line, node);
-      const subs = this.analytics.subagentsOf(key);
-      const shown = subs.length > SUBAGENTS_SHOWN ? subs.slice(subs.length - SUBAGENTS_SHOWN) : subs;
-      for (const sub of shown) {
-        const sat = rows.length;
-        const sline = new Line();
-        if (selected(sat)) sline.bg = SELECTED;
-        const sdim = !sub.running;
-        run(sline, "   " + (selected(sat) ? "\u25b8" : " ") + " ", MUTED, sdim);
-        run(sline, (sub.running ? "\u25cf" : "\u2713") + " ", sub.running ? TEAL : GREEN, sdim);
-        run(sline, padEnd(clipText(sub.description.length > 0 ? sub.description : sub.id, Math.max(4, width - 8)), Math.max(4, width - 8)), selected(sat) ? VALUE : MUTED, sdim);
-        const snode = new NodeRow();
-        snode.kind = "subagent";
-        snode.key = "a:" + key + ":" + sub.id;
-        snode.callId = sub.id;
-        snode.session = key;
-        snode.selectable = true;
-        add(sline, snode);
-      }
-    };
+    board.sort((a, b) => activeRank(a) - activeRank(b));
 
-    section("Active");
-    for (const b of board) {
-      addSession(b.key, b.state, b.stuck, true, b.projectName, b.title, "session", false, b.turnAgeMs);
-    }
+    const active: TreeNode[] = [];
+    for (const b of board) active.push(...this.sessionRows(b.key, b.state, b.stuck, true, b.projectName, b.title, b.turnAgeMs, nodes, kids));
+
+    const roots: TreeNode[] = [this.orchestratorRow(nodes)];
+    const activeSection = this.sectionRow("s:Active", "Active", active.length > 0);
+    roots.push(activeSection);
+    kids.set(activeSection.id, active);
 
     const sessions = this.analytics.allSessions(now);
     const projects = new Map<string, SessionRow[]>();
@@ -247,86 +167,106 @@ export class AgentsWidget {
       names.set(r.project, r.projectName.length > 0 ? r.projectName : r.project);
     }
     if (projects.size > 0) {
-      section("Recent");
+      const recent: TreeNode[] = [];
       for (const entry of projects) {
         const project = entry[0];
         const list = entry[1];
-        const head = new Line();
-        const headRun = head.add("\u25b8 " + (names.get(project) ?? project), MUTED);
-        headRun.bold = true;
-        headRun.dim = true;
-        const headNode = new NodeRow();
-        headNode.kind = "project";
-        headNode.key = "p:" + project;
-        add(head, headNode);
-        for (const r of list) addSession(r.key, r.state, false, false, r.projectName, r.title, "recent", true, -1);
+        const head = this.sectionRow("p:" + project, names.get(project) ?? project, true);
+        const rows: TreeNode[] = [];
+        for (const r of list) rows.push(...this.sessionRows(r.key, r.state, false, false, r.projectName, r.title, -1, nodes, kids));
+        kids.set(head.id, rows);
+        recent.push(head);
       }
+      const recentSection = this.sectionRow("s:Recent", "Recent", true);
+      kids.set(recentSection.id, recent);
+      roots.push(recentSection);
     }
-    this.rows = rows;
-    this.nodes = nodes;
-    let found = false;
-    for (let i = 0; i < nodes.length; i++) {
-      if (nodes[i].key + "|" + nodes[i].callId === previous && nodes[i].selectable) {
-        this.selected = i;
-        found = true;
-        break;
-      }
-    }
-    if (!found) this.clampSelection();
-    this.builtWidth = width;
-    this.builtRev = this.rev;
+
+    this.source.set(roots, kids);
+    this.reconcileOpen(kids);
+    this.nodes.clear();
+    for (const entry of nodes) this.nodes.set(entry[0], entry[1]);
   }
 
-  private clampSelection(): void {
-    if (this.selected >= 0 && this.selected < this.nodes.length && this.nodes[this.selected].selectable) return;
-    for (let i = this.selected; i < this.nodes.length; i++) {
-      if (this.nodes[i].selectable) {
-        this.selected = i;
-        return;
-      }
-    }
-    for (let i = this.selected - 1; i >= 0; i--) {
-      if (this.nodes[i].selectable) {
-        this.selected = i;
-        return;
-      }
-    }
-    this.selected = 0;
+  private orchestratorRow(nodes: Map<string, AgentNode>): TreeNode {
+    const node = new TreeNode("orchestrator", "\u25c6 orchestrator");
+    const info = new AgentNode();
+    info.kind = "orchestrator";
+    nodes.set(node.id, info);
+    return node;
   }
 
-  private sync(): void {
-    const width = this.view.cols > 0 ? this.view.cols : WIDTH;
-    if (width !== this.builtWidth || this.rev !== this.builtRev) this.build(width);
+  /** A heading that is never selected: dim, bold, and a folder when it holds rows. */
+  private sectionRow(id: string, label: string, folder: boolean): TreeNode {
+    const node = new TreeNode(id, label);
+    node.enabled = false;
+    node.folder = folder;
+    return node;
   }
 
-  /** Move the selection to the next (`by` 1) or previous (-1) selectable row. */
-  step(by: number): boolean {
-    this.sync();
-    let at = this.selected + by;
-    while (at >= 0 && at < this.nodes.length && !this.nodes[at].selectable) at += by;
-    if (at < 0 || at >= this.nodes.length) return true;
-    this.selected = at;
-    this.rev += 1;
-    this.view.refresh();
-    this.view.reveal(this.selected, false);
-    return true;
+  /** A session and its latest subagents. */
+  private sessionRows(key: string, state: string, stuck: boolean, running: boolean, projectName: string, title: string, ageMs: number, nodes: Map<string, AgentNode>, kids: Map<string, TreeNode[]>): TreeNode[] {
+    const prefix = projectName.length > 0 ? projectName : "?";
+    const node = new TreeNode(key, prefix + " \u00b7 " + (title.length > 0 ? title : key), ageMs >= 0 ? durationText(ageMs) : "");
+    node.mark = this.markOf(state, stuck, running);
+    node.markFg = this.colorOf(state, stuck);
+    if (!running) node.markFg = MUTED;
+    const info = new AgentNode();
+    info.kind = "session";
+    info.session = key;
+    nodes.set(node.id, info);
+
+    const subs = this.analytics.subagentsOf(key);
+    const shown = subs.length > SUBAGENTS_SHOWN ? subs.slice(subs.length - SUBAGENTS_SHOWN) : subs;
+    const children: TreeNode[] = [];
+    for (const sub of shown) {
+      const child = new TreeNode("a:" + key + ":" + sub.id, sub.description.length > 0 ? sub.description : sub.id);
+      child.mark = sub.running ? "\u25cf" : "\u2713";
+      child.markFg = sub.running ? TEAL : GREEN;
+      const childInfo = new AgentNode();
+      childInfo.kind = "subagent";
+      childInfo.session = key;
+      childInfo.callId = sub.id;
+      nodes.set(child.id, childInfo);
+      children.push(child);
+    }
+    node.folder = children.length > 0;
+    if (children.length > 0) kids.set(node.id, children);
+    return [node].concat(children);
+  }
+
+  /** Auto-open new folders and keep the ones already seen as the user left them. */
+  private reconcileOpen(kids: Map<string, TreeNode[]>): void {
+    const folders: string[] = [];
+    for (const entry of kids) if (entry[1].length > 0) folders.push(entry[0]);
+    const next: string[] = [];
+    for (const id of this.open) if (folders.indexOf(id) >= 0) next.push(id);
+    for (const id of folders) if (!this.known.has(id) && next.indexOf(id) < 0) next.push(id);
+    this.open.clear();
+    for (const id of next) this.open.add(id);
+    this.known.clear();
+    for (const id of folders) this.known.add(id);
+    this.view.expanded.value = next;
+  }
+
+  private toggled(id: string, open: boolean): void {
+    if (open) this.open.add(id);
+    else this.open.delete(id);
   }
 
   /** Enter: hand the app the selected row's key, and fill the right column's detail with its session. */
-  enter(): boolean {
-    this.sync();
-    const node = this.selected >= 0 && this.selected < this.nodes.length ? this.nodes[this.selected] : null;
+  private activate(id: string): void {
+    const node = this.nodes.get(id);
     const onSelect = this.onSelect;
-    if (node === null || onSelect === null) return true;
-    onSelect(node.kind === "orchestrator" ? "orchestrator" : node.session, node.callId);
-    return true;
+    if (node === undefined || onSelect === null) return;
+    if (node.kind === "orchestrator") onSelect("orchestrator", "");
+    else if (node.kind === "session" || node.kind === "subagent") onSelect(node.session, node.callId);
   }
 
-  /** The selected row's session key ("" when the orchestrator is selected). */
+  /** The selected row's session key ("" when the orchestrator or a heading is selected). */
   selectedSession(): string {
-    this.sync();
-    const node = this.selected >= 0 && this.selected < this.nodes.length ? this.nodes[this.selected] : null;
-    return node === null || node.kind === "orchestrator" ? "" : node.session;
+    const node = this.nodes.get(this.view.cursor.value);
+    return node === undefined || node.kind === "orchestrator" ? "" : node.session;
   }
 
   /** Session `key`'s project name and title, for the chat that shows it (empty for the orchestrator or an unknown key). */
@@ -361,7 +301,7 @@ export class AgentsWidget {
   mount(owner: string, title: string, order: number, width: (cols: number) => number, onSelect: (key: string, callId: string) => void): void {
     const screen = screenController.current;
     this.onSelect = onSelect;
-    const column = new Column("agents", title, order, this.view, width, 0, 0, null, this.view);
+    const column = new Column("agents", title, order, this.view, width, 0, 0, null, null);
     screen.addColumn(owner, column);
     screen.addMenuEntry(owner, new MenuEntry("Pane", title, "app.focus.agents", 8.4));
     const bind = new Binder(kernelController.current.actions, owner, "agents");
@@ -369,37 +309,32 @@ export class AgentsWidget {
       screen.focus("agents");
       return true;
     });
-    bind.add("agents.up", ["up"], "move", (_key: KeyEvent) => this.step(-1));
-    bind.add("agents.down", ["down"], "move", (_key: KeyEvent) => this.step(1));
-    bind.add("agents.enter", ["enter"], "select", (_key: KeyEvent) => this.enter());
+    bind.add("agents.up", ["up"], "move", (key: KeyEvent) => this.view.key(key));
+    bind.add("agents.down", ["down"], "move", (key: KeyEvent) => this.view.key(key));
+    bind.add("agents.pageup", ["pageup"], "page up", (key: KeyEvent) => this.view.key(key));
+    bind.add("agents.pagedown", ["pagedown"], "page down", (key: KeyEvent) => this.view.key(key));
+    bind.add("agents.enter", ["enter"], "select", (key: KeyEvent) => this.view.key(key));
     bind.add("agents.home", ["char:h"], "show in home", (_key: KeyEvent) => this.showSelected());
     this.refresh();
   }
 }
 
-/** The column's rows, rebuilt from the widget when its revision or width changes. */
-class AgentsSource extends LineSource {
-  private readonly host: AgentsWidget;
-  private width = -1;
-  private rev = -1;
+/** The tree's nodes, rebuilt from the widget on each refresh. */
+class AgentsSource extends TreeSource {
+  private rootNodes: TreeNode[] = [];
+  private kids = new Map<string, TreeNode[]>();
 
-  constructor(host: AgentsWidget) {
-    super();
-    this.host = host;
+  set(roots: TreeNode[], kids: Map<string, TreeNode[]>): void {
+    this.rootNodes = roots;
+    this.kids = kids;
   }
 
-  override prepare(width: number): void {
-    if (width === this.width && this.host.rev === this.rev) return;
-    this.width = width;
-    this.rev = this.host.rev;
-    this.host.build(width);
+  roots(): TreeNode[] {
+    return this.rootNodes;
   }
 
-  override count(): number {
-    return this.host.rows.length;
-  }
-
-  override line(index: number, _width: number): Line {
-    return index >= 0 && index < this.host.rows.length ? this.host.rows[index] : new Line();
+  children(id: string): TreeNode[] {
+    const kids = this.kids.get(id);
+    return kids === undefined ? [] : kids;
   }
 }

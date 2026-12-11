@@ -148,7 +148,10 @@ const main = async (): Promise<void> => {
   ok("the tree has a Recent section", tree.includes("Recent"));
   ok("the tree lists the running sessions", tree.includes("s1 title") && tree.includes("s2 title"));
   ok("each active session carries its project prefix", tree.includes("proj-a \u00b7 s1 title") && tree.includes("proj-a \u00b7 s2 title"));
-  ok("the waiting session stands out with !", tree.includes("! proj-a \u00b7 s2 title"));
+  const rowOf = (needle: string): string => tree.split("\n").find((l) => l.includes(needle)) ?? "";
+  ok("the waiting session stands out with ! after its title", rowOf("s2 title").includes("s2 title  !"));
+  ok("a session with subagents is an open folder with its mark", rowOf("s1 title").includes("\u25be") && rowOf("s1 title").includes("\u25cf"));
+  ok("a subagent is a leaf under it", !rowOf("find the file").includes("\u25be") && rowOf("find the file").includes("find the file  \u25cf"));
   ok("the waiting session comes first", tree.indexOf("s2 title") < tree.indexOf("s1 title"));
   ok("a past session of the day is listed under Recent", tree.indexOf("Recent") < tree.indexOf("s3 title"));
   ok("the running sessions come before the past one", tree.indexOf("s1 title") < tree.indexOf("s3 title") && tree.indexOf("s2 title") < tree.indexOf("s3 title"));
