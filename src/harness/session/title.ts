@@ -6,7 +6,9 @@ import { ModelClient, ModelRequest, StreamListener } from "../model/client.ts";
 import { END_TURN, Message, textPart } from "../model/message.ts";
 import { ModelRegistry } from "../model/registry.ts";
 
-const CHEAP: Record<string, string> = { anthropic: "anthropic/claude-haiku-4-5", deepseek: "deepseek/deepseek-flash" };
+/** The cheap model of each provider, and the order lightcode tries their keys in. */
+export const CHEAP: Record<string, string> = { anthropic: "anthropic/claude-haiku-4-5", deepseek: "deepseek/deepseek-flash", opencode: "opencode/qwen3.8-flash" };
+export const CHEAP_ORDER: string[] = ["anthropic", "deepseek", "opencode"];
 
 /** The model that names sessions for the one `model` runs on. */
 export const namingModel = (registry: ModelRegistry, model: string): string => {

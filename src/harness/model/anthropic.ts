@@ -59,7 +59,8 @@ export const messagesJson = (messages: Message[], extras: boolean): string => {
 /** The request's body for `model` at `provider`. */
 export const requestBody = (req: ModelRequest, model: ModelInfo, provider: Provider): string => {
   const extras = model.extras === "on" || (model.extras !== "off" && provider.anthropicExtras);
-  const parts: string[] = ['"model":' + JSON.stringify(model.id), '"max_tokens":' + String(model.maxOutput), '"stream":true'];
+  const maxTokens = req.maxTokens > 0 && req.maxTokens < model.maxOutput ? req.maxTokens : model.maxOutput;
+  const parts: string[] = ['"model":' + JSON.stringify(model.id), '"max_tokens":' + String(maxTokens), '"stream":true'];
   const cachedAt = (req.systemCached > 0 ? req.systemCached : req.system.length) - 1;
   if (req.system.length > 0) parts.push('"system":[' + req.system.map((s, i) => textBlock(s, extras && i === cachedAt)).join(",") + "]");
   if (req.toolsJson.length > 0) parts.push('"tools":' + req.toolsJson);

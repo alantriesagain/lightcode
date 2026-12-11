@@ -246,7 +246,6 @@ export class LightcodeController extends Controller {
     this.takeOver(w);
     await host.session.useStore(store);
     host.session.userPermissions = config !== null ? config.permissions : null;
-    host.session.titler.executable = host.conversation.executable;
     // The peers daemon is this binary run again; a selftest runs none. Desktop alerts are the real
     // app's alone: a test or a selftest must not reach the user's screen.
     host.peersLauncher = selftest.length > 0 ? "" : process.execPath;

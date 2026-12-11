@@ -1,10 +1,8 @@
-// Summaries of turns and of a session written by Claude: a separate, small call (`-p`, a cheap model,
-// no tools, nothing saved) from what the journal kept about the turns. Requests queue and run two at a
-// time, in a budget of their own beside the titler's. A failed call leaves the summary out and says
-// why through the note.
-import { homedir } from "node:os";
-import { ProcessRun, spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
-import { claudeExecutable } from "./executable.ts";
+// Summaries of turns and of a session come from a model lightcode asks through a Completer (the
+// harness's model providers), not from Claude Code: a separate, small call from what the journal
+// kept about the turns. Requests queue and run two at a time, in a budget of their own beside the
+// titler's. A failed call leaves the summary out and says why through the note.
+import { Completer } from "./completer.ts";
 
 /** What the model writing a summary is told. */
 export const SUMMARY_SYSTEM =
@@ -13,8 +11,6 @@ export const SUMMARY_SYSTEM =
   "Write one or two plain sentences. For a turn, say what the user asked and what the assistant did and found. For a session, say what the session has done so far and where it stands. " +
   "No lists, labels or quotes, nothing else.";
 
-const TIMEOUT_MS = 30000;
-const ANSWER_MAX = 1024 * 1024;
 const MAX_RUNNING = 2;
 const PROMPT_MAX = 2000;
 const REPLY_MAX = 1200;
@@ -94,8 +90,9 @@ class SummaryJob {
 }
 
 export class Summarizer {
-  /** The CLI as `--claude` named it; empty, the one the agent itself starts. */
-  executable = "";
+  /** Asks a model for the summary; null while the app has no provider with a key. */
+  completer: Completer | null = null;
+  /** A hint passed to the completer; "" lets it choose. */
   model = "haiku";
   /** Summaries are on (the run's setting). */
   enabled = true;
@@ -107,6 +104,7 @@ export class Summarizer {
   onNote: ((text: string) => void) | null = null;
   private queue: SummaryJob[] = [];
   private running = 0;
+  private notedNoCompleter = false;
 
   /** Ask for a turn's summary. Answers whether it was queued. */
   requestTurn(turn: TurnText): boolean {
@@ -121,6 +119,13 @@ export class Summarizer {
 
   private request(scope: string, prompt: string, input: string): boolean {
     if (!this.enabled || !this.allowed || prompt.trim().length === 0) return false;
+    if (this.completer === null) {
+      if (!this.notedNoCompleter) {
+        this.notedNoCompleter = true;
+        this.note("summaries need a model provider with a key");
+      }
+      return false;
+    }
     this.queue.push(new SummaryJob(scope, input));
     this.pump();
     return true;
@@ -141,13 +146,15 @@ export class Summarizer {
   }
 
   private run(job: SummaryJob): void {
-    const args = ["-u", "CLAUDECODE", "-u", "CLAUDE_CODE_ENTRYPOINT", claudeExecutable(this.executable, process.env["PATH"] ?? "", homedir()), "-p", "--model", this.model, "--effort", "low", "--no-session-persistence", "--tools", "", "--system-prompt", SUMMARY_SYSTEM, job.input];
-    const o = new SpawnOptions();
-    o.timeoutMs = TIMEOUT_MS;
-    o.maxBytes = ANSWER_MAX;
-    void spawnCapped("env", args, o).then((run: ProcessRun) => {
-      const why = run.error.length > 0 ? run.error : run.timedOut ? "timed out" : run.code !== 0 ? "exit " + String(run.code) : "empty answer";
-      const summary = why === "empty answer" ? cleanSummary(run.text) : "";
+    const completer = this.completer;
+    if (completer === null) {
+      this.running--;
+      this.pump();
+      return;
+    }
+    void completer.complete(SUMMARY_SYSTEM, job.input, this.model).then((completion) => {
+      const why = completion.error.length > 0 ? completion.error : "empty answer";
+      const summary = why === "empty answer" ? cleanSummary(completion.text) : "";
       this.running--;
       if (summary.length > 0) {
         const fn = this.onSummary;

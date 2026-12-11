@@ -25,6 +25,7 @@ import { ControlServer, HubRegistrar } from "../hub/control.ts";
 import { LiveLightcode } from "../hub/protocol.ts";
 import { Titler } from "../agent/titles.ts";
 import { SessionText, Summarizer, TurnText } from "../agent/summaries.ts";
+import { ProviderCompleter } from "../services/completer.ts";
 import run from "../controllers/run.ts";
 import type { McpTool } from "../agent/mcp.ts";
 import type { SessionsRow, SkillsRow } from "../../.light/models.ts";
@@ -78,6 +79,8 @@ export class SessionController extends Controller {
   readonly titler = new Titler();
   /** The summaries of turns and of the session, written by the same cheap model as the titles. */
   readonly summarizer = new Summarizer();
+  /** The app's one completer, over the harness's providers; null in a test, a selftest or without a store. */
+  completer: ProviderCompleter | null = null;
   /** The conversation's journal, once the store is given (null before). */
   journal: Journal | null = null;
   /** This lightcode's control endpoint (null before the app is composed) and its hub registration. */
@@ -129,8 +132,8 @@ export class SessionController extends Controller {
   /** The journal asks the summarizer for a turn or a session, and its answer becomes the journal's summary. A test turns the summarizer on with a fake; the real app reads config.json's setting. */
   private wireSummaries(journal: Journal): void {
     const summarizer = this.summarizer;
-    summarizer.executable = this.conversation.executable;
-    // A test or a selftest never starts a real Claude for this; a test turns it on with a fake.
+    summarizer.completer = this.completer;
+    // A test or a selftest never starts a real model for this; a test turns it on with a fake.
     summarizer.enabled = run.current.real && (app.args.string("selftest") ?? "").length === 0;
     summarizer.allowed = this.store !== null;
     summarizer.onNote = (text: string) => this.note(text);
@@ -165,6 +168,11 @@ export class SessionController extends Controller {
   /** Give the session its store (the entry does, before the first conversation starts); `folder` is the one open. */
   async useStore(store: Store | null, folder: string = this.conversation.folder): Promise<void> {
     this.store = store;
+    // A test or a selftest never reaches a provider: its completer is null (a test that wants titles
+    // or summaries sets a fake on the titler and the summarizer itself).
+    this.completer = store !== null && run.current.real && (app.args.string("selftest") ?? "").length === 0 ? new ProviderCompleter(store.root, store.configPath) : null;
+    // The titler keeps a fake a test gave it; the app's titler takes each store's completer.
+    if (this.completer !== null) this.titler.completer = this.completer;
     this.harness.userPromptPath = this.userPromptPath();
     this.setTrusted(store === null || store.trusted(folder));
     let historyDir = "";

@@ -66,7 +66,8 @@ export const chatMessagesJson = (system: string[], messages: Message[], reasonin
 
 /** The request's body for `model`. */
 export const chatRequestBody = (req: ModelRequest, model: ModelInfo): string => {
-  const parts: string[] = ['"model":' + JSON.stringify(model.id), '"stream":true', '"stream_options":{"include_usage":true}', '"max_tokens":' + String(model.maxOutput)];
+  const maxTokens = req.maxTokens > 0 && req.maxTokens < model.maxOutput ? req.maxTokens : model.maxOutput;
+  const parts: string[] = ['"model":' + JSON.stringify(model.id), '"stream":true', '"stream_options":{"include_usage":true}', '"max_tokens":' + String(maxTokens)];
   parts.push('"messages":' + chatMessagesJson(req.system, req.messages, model.reasoningField));
   if (req.toolsOpenAiJson.length > 0) parts.push('"tools":' + req.toolsOpenAiJson);
   const effort = model.efforts.includes(req.effort) ? req.effort : "";

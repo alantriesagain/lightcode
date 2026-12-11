@@ -1,15 +1,16 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// Summaries (src/agent/summaries.ts and src/conversation/journal.ts): the summarizer's cheap call
-// against a stand-in CLI, a turn summary after a turn with "turn", a session summary after the idle
+// Summaries (src/agent/summaries.ts and src/conversation/journal.ts): the summarizer against a stand-in
+// completer, a turn summary after a turn with "turn", a session summary after the idle
 // delay with "session" (into the meta), none with "off", the ten-minute gap between session
 // summaries, and a failed call that writes nothing and says why. The journal writes through a fake
 // sink, as test/journal.test.ts does.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Journal } from "../src/conversation/journal.ts";
 import { JournalSink, SessionRecordMeta } from "../src/conversation/journal-types.ts";
-import { Summarizer, TurnText } from "../src/agent/summaries.ts";
+import { SUMMARY_SYSTEM, Summarizer, TurnText } from "../src/agent/summaries.ts";
+import { FakeCompleter } from "./support/fake-completer.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
@@ -57,25 +58,24 @@ const wait = (ms: number): Promise<void> =>
 const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "lightcode-summaries-"));
   const projects = join(folder, ".projects");
-  const stub = join(process.cwd(), "test", "fake-summary.sh");
-  const argsFile = join(folder, "summary-args.txt");
-  process.env["SUMMARY_ARGS"] = argsFile;
 
-  // The summarizer itself: its cheap call and the answer it keeps.
+  // The summarizer itself: the call it makes and the answer it keeps.
   {
     const s = new Summarizer();
-    s.executable = stub;
+    const completer = new FakeCompleter();
+    completer.answer = "The user asked for a fix. The assistant changed the parser and found the bug.\n";
+    s.completer = completer;
     const got: string[] = [];
     s.onSummary = (scope: string, text: string) => got.push(scope + "=" + text);
     const input = new TurnText();
     input.prompt = "Fix the parser";
     input.reply = "Changed the parser.";
     ok("a turn summary is queued", s.requestTurn(input));
-    await wait(500);
-    eq("the stand-in's two sentences, cleaned", got.join(","), "turn=The user asked for a fix. The assistant changed the parser and found the bug.");
-    const args = readFileSync(argsFile, "utf8");
-    ok("a cheap call: -p, haiku, low effort, nothing saved, no tools", args.includes("-p") && args.includes("--model\nhaiku\n--effort\nlow\n--no-session-persistence\n--tools\n\n--system-prompt"));
-    ok("with the turn's prompt and reply", args.includes("Fix the parser") && args.includes("Changed the parser."));
+    await wait(100);
+    eq("the completer's two sentences, cleaned", got.join(","), "turn=The user asked for a fix. The assistant changed the parser and found the bug.");
+    eq("asked with the summary system prompt", completer.calls[0].system, SUMMARY_SYSTEM);
+    ok("with the turn's prompt and reply", completer.calls[0].input.includes("Fix the parser") && completer.calls[0].input.includes("Changed the parser."));
+    eq("the model hint passed through", completer.calls[0].model, "haiku");
   }
 
   const app = await openLightcode({ folder, plugins: { claude: { projects } } });
@@ -163,7 +163,9 @@ const main = async (): Promise<void> => {
     c.reset();
     feed(init("summary-fail"));
     const failing = new Summarizer();
-    failing.executable = "/bin/false";
+    const failingCompleter = new FakeCompleter();
+    failingCompleter.error = "no provider key";
+    failing.completer = failingCompleter;
     const notes: string[] = [];
     failing.onNote = (text: string) => notes.push(text);
     failing.onSummary = (scope: string, text: string) => journal.summary(scope, text);
@@ -181,7 +183,7 @@ const main = async (): Promise<void> => {
     feed(resultRecord("done"));
     await wait(500);
     eq("a failed summary writes no event", String(sink.summaries().length), String(before));
-    ok("and the failure is noted", notes.join(" ").includes("no turn summary"));
+    ok("and the failure is noted with its error", notes.join(" ").includes("no turn summary") && notes.join(" ").includes("no provider key"));
   }
 
   closeLightcode(app);

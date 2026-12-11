@@ -5,8 +5,9 @@
 // broken one falling back with a notice; a project's .lightcode/ ignoring itself; the limits round
 // trip and the ~/.ctui migration (its records read by the folder's records, test/session-records.test.ts
 // for the records themselves); a session's cost added up across CLI processes by Claude Code's plugin; titles from a
-// stand-in CLI (cleaned, asked once, asked again on demand, the right flags); a finished first turn
-// asking for and storing its session's title; the order in which titles are shown.
+// stand-in completer (cleaned, asked once, asked again on demand, the system prompt and the hint); a
+// failed and a missing completer noted; a finished first turn asking for and storing its session's
+// title; the order in which titles are shown.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,13 +17,13 @@ import { Records } from "../src/services/records.ts";
 import type { SessionsRow, SkillsRow } from "../.light/models.ts";
 import { PluginDefault, Store } from "../src/services/store.ts";
 import { signal } from "@lightstart/light/native/tui";
-import { cleanTitle, shownTitle, Titler } from "../src/agent/titles.ts";
+import { cleanTitle, shownTitle, TITLE_SYSTEM, Titler } from "../src/agent/titles.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
+import { FakeCompleter } from "./support/fake-completer.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { openFolderStore } from "./support/records.ts";
 
 const home = mkdtempSync(join(tmpdir(), "lightcode-home-"));
-const stub = join(process.cwd(), "test", "fake-title.sh");
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(() => resolve(), ms);
@@ -148,23 +149,44 @@ const main = async (): Promise<void> => {
   eq("a title cleaned", cleanTitle('\n**Title:** "Rename the helper."\nmore'), "Rename the helper");
   eq("titles shown in order: lightcode's, Claude Code's, the first prompt", [shownTitle("Mine", "Claude's", "prompt"), shownTitle("", "Claude's", "prompt"), shownTitle("", "", "a very long first prompt that goes on and on past fifty characters")].join(" | "), "Mine | Claude's | a very long first prompt that goes on and on past…");
 
-  const argsFile = join(home, "title-args.txt");
-  process.env["TITLE_ARGS"] = argsFile;
   const titler = new Titler();
-  titler.executable = stub;
+  const completer = new FakeCompleter();
+  completer.answer = '**Title:** "Rename the helper."\n';
+  titler.completer = completer;
   const got: string[] = [];
   titler.onTitle = (id: string, title: string) => got.push(id + "=" + title);
   ok("a request is queued", titler.request("s-2", "Please rename the helper function", "Sure, renaming.", false));
   ok("asked once", !titler.request("s-2", "again", "", false));
-  await wait(1500);
-  eq("the stand-in's answer, cleaned", got.join(","), "s-2=Rename the helper");
-  const args = readFileSync(argsFile, "utf8").split("\n");
-  ok("a cheap call: -p, haiku, low effort, nothing saved, no tools", args.includes("-p") && args.join(" ").includes("--model haiku --effort low --no-session-persistence --tools  --system-prompt"));
-  ok("with the first prompt and the reply", readFileSync(argsFile, "utf8").includes("Please rename the helper function") && readFileSync(argsFile, "utf8").includes("Sure, renaming."));
+  await wait(200);
+  eq("the completer's answer, cleaned", got.join(","), "s-2=Rename the helper");
+  eq("asked with the title system prompt", completer.calls[0].system, TITLE_SYSTEM);
+  ok("with the first prompt and the reply", completer.calls[0].input.includes("Please rename the helper function") && completer.calls[0].input.includes("Sure, renaming."));
+  eq("the model hint passed through", completer.calls[0].model, "haiku");
   ok("asked again on demand", titler.request("s-2", "again", "", true));
+  await wait(100);
+  eq("the second request asked the completer again", String(completer.calls.length), "2");
   titler.enabled = false;
   ok("nothing when titles are off", !titler.request("s-3", "x", "", false));
-  await wait(1500);
+  await wait(100);
+  eq("no call when titles are off", String(completer.calls.length), "2");
+
+  const failing = new Titler();
+  const failingCompleter = new FakeCompleter();
+  failingCompleter.error = "no provider key";
+  failing.completer = failingCompleter;
+  const failNotes: string[] = [];
+  failing.onNote = (text: string) => failNotes.push(text);
+  ok("a failing request is queued", failing.request("s-x", "prompt", "", false));
+  await wait(100);
+  eq("a failure is noted with its error", failNotes.join(","), "no title for s-x: no provider key");
+
+  const withoutCompleter = new Titler();
+  const withoutCompleterNotes: string[] = [];
+  withoutCompleter.onNote = (text: string) => withoutCompleterNotes.push(text);
+  ok("no completer: the request is not queued", !withoutCompleter.request("s-y", "prompt", "", false));
+  ok("and neither is the next one", !withoutCompleter.request("s-z", "prompt", "", false));
+  await wait(10);
+  eq("the missing provider is noted once", withoutCompleterNotes.join(","), "titles need a model provider with a key");
 
   // A conversation's turns: cost across processes, the first turn's title.
   const repo = mkdtempSync(join(tmpdir(), "lightcode-repo-"));
@@ -174,7 +196,9 @@ const main = async (): Promise<void> => {
   const conv = app.host.conversation;
   conv.modelName = "";
   const t2 = app.host.session.titler;
-  t2.executable = stub;
+  const t2Completer = new FakeCompleter();
+  t2Completer.answer = '**Title:** "Rename the helper."\n';
+  t2.completer = t2Completer;
   const titles: string[] = [];
   t2.onTitle = (id: string, title: string) => titles.push(id + "=" + title);
   conv.model.send("Fix the flaky test", 0);

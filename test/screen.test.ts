@@ -11,6 +11,7 @@ import type { Lightcode } from "../src/compose.ts";
 import { KeyEvent, MouseEvent, hitTest, insertText } from "@lightstart/light/native/tui";
 import { projectDir } from "./support/claude-records.ts";
 import { Store } from "../src/services/store.ts";
+import { FakeCompleter } from "./support/fake-completer.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { currentLightcode, openLightcode } from "./support/app.ts";
@@ -98,7 +99,9 @@ const main = async (): Promise<void> => {
     load: true,
     before: async (w: Lightcode) => {
       await w.host.session.useStore(store);
-      w.host.session.titler.executable = join(process.cwd(), "test", "fake-title.sh");
+      const completer = new FakeCompleter();
+      completer.answer = '**Title:** "Rename the helper."\n';
+      w.host.session.titler.completer = completer;
       w.shell.resize(W);
       // An /open starts the app again: the new shell is the one drawn.
       if (headless !== null) headless.unmount();

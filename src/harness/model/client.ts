@@ -16,6 +16,8 @@ export class ModelRequest {
   readonly system: string[];
   readonly messages: Message[];
   effort = "";
+  /** The most tokens the answer may take (0: the model's own cap). */
+  maxTokens = 0;
   /** The tools as the API's JSON list ("" for none), as Anthropic's Messages API and as a chat completions API take them. */
   toolsJson = "";
   toolsOpenAiJson = "";
