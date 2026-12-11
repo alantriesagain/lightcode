@@ -77,7 +77,7 @@ const main = async (): Promise<void> => {
   const sink = new FakeSink();
   const journal = new Journal(sink, c, "claude", "project-1", [folder]);
   c.receive(JSON.stringify({ type: "system", subtype: "init", session_id: "session-note", cwd: folder, model: "claude-test", permissionMode: "default", tools: [], slash_commands: [] }));
-  eq("the journal named the session", journal.meta.id, "session-note");
+  eq("the journal named the agent's session", journal.meta.agentSession, "session-note");
 
   const url = await w.js.mcp.start();
   const token = w.js.mcp.tokenFor("claude");
