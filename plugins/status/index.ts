@@ -7,8 +7,8 @@
 // its clock, tools, calls, thinking, cost, time, queued, the message or the message alone); a cell
 // can also run the user's command, which gets Claude Code's status line JSON on stdin and prints
 // colored lines. A press on a cell runs its segment's press (the mode toggles plan mode, the title
-// says how to rename). The message cells read the status message as the core draws, so a new
-// message redraws the table by itself.
+// opens the sessions picker). The message cells read the status message as the core draws, so a
+// new message redraws the table by itself.
 
 type Run = lightcode.Run;
 
@@ -325,7 +325,9 @@ lightcode.plugin({
       mode: () => {
         api.commands.run("/plan");
       },
-      title: () => api.tell("/rename <title> renames the session · /title asks Claude for a new one"),
+      title: () => {
+        api.commands.run("/resume");
+      },
     };
     for (const name of Object.keys(SEGMENTS)) {
       const draw =

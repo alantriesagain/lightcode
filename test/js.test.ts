@@ -76,7 +76,7 @@ const main = async (): Promise<void> => {
   eq("a plugin with a built-in's id replaces it", w.host.screen.message.peek() + " | " + String(w.host.kernel.started.filter((p) => p.id === "models").length), "the JS models | 1");
   w.host.kernel.stop();
 
-  const picker = `lightcode.plugin({ id: "picker", activate(api) { api.commands.add({ name: "/pick", help: "pick one", run: () => { api.ui.choose({ title: "Pick one", items: [{ value: "a", label: "Alpha", detail: "first" }, { value: "b", label: "Beta", detail: "second" }] }).then((v) => api.tell("picked " + v)); } }); } });`;
+  const picker = `lightcode.plugin({ id: "picker", activate(api) { api.commands.add({ name: "/pick", help: "pick one", run: () => { api.ui.choose({ title: "Pick one", items: [{ value: "a", label: "Alpha", detail: "first" }, { value: "b", label: "Beta", detail: "second" }] }).then((v) => api.tell("picked " + v.value)); } }); } });`;
   w = await make([new PluginSource("picker.js", picker)], "{}");
   w.host.roles.chat.submit("/pick");
   ok("a plugin's choose asks in the request panel", await until(() => w.host.conversation.model.openRequests().length === 1));
@@ -88,6 +88,20 @@ const main = async (): Promise<void> => {
   pickReply.answers.push(pickAnswer);
   w.host.conversation.respond(pickAsk, pickReply);
   ok("choose answers the picked value", await until(() => w.host.screen.message.peek() === "picked b"));
+  w.host.kernel.stop();
+
+  const dropper = `lightcode.plugin({ id: "dropper", activate(api) { api.commands.add({ name: "/drop", help: "drop one", run: () => { void api.ui.choose({ title: "Drop", at: "dropdown", filter: true, keys: ["t"], items: [{ value: "a", label: "Alpha", detail: "first" }, { value: "b", label: "Beta", detail: "second" }] }).then((v) => api.tell("picked " + v.value + ":" + v.key)); } }); } });`;
+  w = await make([new PluginSource("dropper.js", dropper)], "{}");
+  w.host.roles.chat.submit("/drop");
+  ok("a dropdown pick opens over the screen", await until(() => w.host.screen.chooser !== null));
+  ok("its rows carry the labels and details", (w.host.screen.chooser?.labels() ?? []).join(",") === "Alpha first,Beta second");
+  w.shell.handleKey(new KeyEvent("char", "t", false, false, false));
+  ok("an extra key closes it answering its name", await until(() => w.host.screen.message.peek() === "picked a:t"));
+  w.host.roles.chat.submit("/drop");
+  await until(() => w.host.screen.chooser !== null);
+  w.shell.handleKey(new KeyEvent("down", "", false, false, false));
+  w.shell.handleKey(new KeyEvent("enter", "", false, false, false));
+  ok("Enter picks the row under the cursor", await until(() => w.host.screen.message.peek() === "picked b:enter"));
   w.host.kernel.stop();
 
   const first = `lightcode.plugin({ id: "twice", activate(api) { api.commands.add({ name: "/which", run: () => api.tell("first") }); } });`;

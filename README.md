@@ -109,10 +109,12 @@ drafts saved with `/queue`, one line each, the tab's badge counting them; a pres
 the composer (what the composer held takes its place in the queue), and it is sent only when you
 send it.
 
-The files column has five tabs on its top edge (a press on one, or Tab in the
-column; F4 or `/resume` opens Sessions). Files: an All │ Changed switch (a press, or `c`), then the tree, changed names in their
-change's color. Sessions: the folder's sessions, ↑↓, Enter resumes (with the file the code column
-showed in it), `n` starts a new one; the terminal's title follows the session's. Git,
+The files column has four tabs on its top edge (a press on one, or Tab in the column). Files: an
+All │ Changed switch (a press, or `c`), then the tree, changed names in their change's color.
+Sessions: F4, a press on the status bar's session title or `/resume` opens a dropdown from there,
+New session first and then the folder's sessions newest first, typed words narrowing it; Enter
+resumes one (with the file the code column showed in it), `t` opens it in a new terminal, and the
+terminal's title follows the session's. Git,
 read-only: what the changes are compared with (`b` cycles: HEAD; where this branch left the main
 branch; where this session started, recorded with its first message), the branches (ahead and behind
 their upstream), and a branch's log with this session's commits marked ●; a commit opens to its
@@ -147,7 +149,7 @@ image back through wl-paste (Wayland) or xclip (X11), writes it under the store'
 and pastes its path as an `[Image #N]` chip.
 
 The columns' widths follow the terminal's: the chat two fifths, the tools column a seventh (32 to 44
-cells), the files column what its tab asks for (Files 24 to 30, Sessions 24 to 48, Git 34 to 60),
+cells), the files column what its tab asks for (Files 24 to 30, Git 34 to 60),
 the code column the rest. config.json's `"columns"` sets them, in cells or as a share of the
 terminal: `{"chat": "35%", "tools": 40, "files": 30}` (the code column takes the rest). A border
 dragged wins over the config until `/columns reset`; when the code column would get under 20 cells,
@@ -165,7 +167,7 @@ removed, how long ago it changed, ● when Claude edited it; a press opens one, 
 and code columns) or Alt+↑↓ (anywhere) walk them.
 
 lightcode is a native core and JavaScript plugins, one per feature (the chat and code columns'
-wiring, the Tools, Agents, Files, Sessions and Git tabs, the changes and status bars, the models,
+wiring, the Tools, Agents, Files and Git tabs, the changes and status bars, the models,
 the languages),
 running in an embedded QuickJS. Each can be switched off in config.json or replaced: a `.js` file in
 `~/.lightcode/plugins/` with a built-in's id overrides it, a new one adds a feature, and a project's
@@ -212,7 +214,7 @@ start, so its own subagent tools step aside; `plugins.claude.keepSubagents` keep
 
 lightcode keeps a project's sessions in the project, in `.lightcode/sessions/<id>.json` (each
 session's title, model, cost across CLI processes, thinking tokens, the commit it started on), so
-the Sessions tab lists every session of the folder; `.lightcode/` holds a `.gitignore` of `*`, so git
+the Sessions picker lists every session of the folder; `.lightcode/` holds a `.gitignore` of `*`, so git
 leaves it out. Settings live in `~/.lightcode` (or `$LIGHTCODE_HOME`): `config.json`, a `"plugins"`
 object with a section per plugin (`false` switches it off; written with every plugin's defaults on
 first run) and `"keymap"`, `keys.json` (the user's key bindings over the keymap: by scope, a key to
@@ -339,7 +341,7 @@ A model that reads images (Anthropic's, Zen's Claude; a configured one with `"vi
 the images attached to a message and those Read gives for an image file; another is told they were
 left out.
 
-Sessions are JSONL files under `~/.lightcode/harness/sessions/`, listed in the Sessions tab, shown
+Sessions are JSONL files under `~/.lightcode/harness/sessions/`, listed in the Sessions picker, shown
 again when opened, named by the provider's cheapest model after the first turn (`/title` asks again
 or takes the words after it). Past the context threshold (the window less a reserve, or
 `harness.compactAt`, 200,000 tokens by default) the earlier messages are summarized; `/compact

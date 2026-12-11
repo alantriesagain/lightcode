@@ -119,13 +119,13 @@ const main = async (): Promise<void> => {
 
   w = await openLightcode({ folder: repo, plugins: JSON.parse('{"agents": false}'), load: true, before: mountApp });
   let lines = show(w);
-  eq("agents off: the side tabs stay on the top edge", tabs(w, lines), "Files 1 Sessions Git");
+  eq("agents off: the side tabs stay on the top edge", tabs(w, lines), "Files 1 Git Peers");
   ok("agents off: no Agents tab, nothing opens a subagent", !w.host.screen.panels.some((p) => p.id === "agents") && w.host.screen.panelsIn("tools").map((p) => p.id).join(" ") === "calls available queue");
   end(w);
 
   w = await openLightcode({ folder: repo, plugins: JSON.parse('{"git": false}'), load: true, before: mountApp });
   lines = show(w);
-  eq("git off: no Git tab", w.host.screen.panelsIn("side").map((p) => p.id).join(" ") + " · " + tabs(w, lines), "files sessions peers skills · Files 1 Sessions");
+  eq("git off: no Git tab", w.host.screen.panelsIn("side").map((p) => p.id).join(" ") + " · " + tabs(w, lines), "files peers skills · Files 1 Peers Skills");
   w.host.screen.showPanel("files");
   ok("no b, no compare row", !press(w, "char", "b") && !lines.some((l) => l.includes(" vs  HEAD ")));
   ok("the languages are back with their plugin", languageForPath("a.ts") === "typescript");

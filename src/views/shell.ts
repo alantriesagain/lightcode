@@ -104,6 +104,8 @@ export class Shell extends View {
   private readonly dropTarget = signal("");
   /** The border the pointer is over or drags, as the column left of it (-1 for none). */
   private readonly edge = signal(-1);
+  /** The cell last pressed, and when: a dropdown pick from a press opens under it. */
+  private lastPress: { x: number; y: number; at: number } | null = null;
 
   constructor() {
     super();
@@ -114,6 +116,16 @@ export class Shell extends View {
     }
     this.addKeys();
     pluginsController.current.configureSizes = (columns: unknown) => this.configureSizes(columns);
+    this.screen.chooseAnchor = (): { x: number; y: number } => {
+      const p = this.lastPress;
+      if (p !== null && Date.now() - p.at < 800) return { x: p.x, y: p.y };
+      const x = this.xOf(this.screen.active.peek());
+      return { x: Math.max(1, (x < 0 ? 0 : x) + 2), y: Math.max(1, (this.box.h > 0 ? this.box.h : 24) - 2) };
+    };
+  }
+
+  private rememberPress(e: MouseEvent): void {
+    this.lastPress = { x: e.x, y: e.y, at: Date.now() };
   }
 
   /** The columns' widths as `sizes` a plugin sets them; answers what could not be used. */
@@ -225,6 +237,11 @@ export class Shell extends View {
     const d = trail.enter("key", keyName(e));
     // Any key but Ctrl+C cancels its pending "again to quit".
     if (!(e.ctrl && e.key === "char" && e.text === "c")) this.lastCtrlC = 0;
+    const chooser = this.screen.chooser;
+    if (chooser !== null && chooser.key(e)) {
+      trail.leave(d);
+      return true;
+    }
     if (this.menuBar.key(e)) {
       trail.leave(d);
       return true;
@@ -634,7 +651,7 @@ export class Shell extends View {
       i = end + 1;
     }
     const edge = this.edge.value;
-    return html`<div flex=1 bg=${palette.screenBg} @mousehover=${() => {
+    return html`<div flex=1 bg=${palette.screenBg} @mousedown=${(e: MouseEvent) => this.rememberPress(e)} @mousehover=${() => {
       this.edge.value = -1;
     }} @copy=${(e: CustomEvent) => {
       const copy = e.detail;
@@ -675,6 +692,7 @@ export class Shell extends View {
           html`<div flex=1>${b.view}</div>`,
         )}</div>`;
       })}</div>
+      ${this.screen.chooser}
     </div>`;
   }
 }

@@ -9,6 +9,7 @@ import { Latest } from "@lightstart/lib/timing.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { Clipboard } from "@lightstart/tui/clipboard.ts";
 import { BandPart, Column, MenuEntry, Panel, Segments } from "./contributions.ts";
+import type { Chooser } from "./chooser.ts";
 
 /** How long a message stays in the status bar before the key hints come back. */
 const MESSAGE_MS = 8000;
@@ -64,6 +65,10 @@ export class ScreenController extends Controller {
   onFocusInput: ((input: TInput | null) => void) | null = null;
   onScreen: ((columns: string[]) => string) | null = null;
   onNote: ((text: string) => void) | null = null;
+  /** A plugin's pick shown over the screen (null for none): its keys come first and it draws a layer. */
+  chooser: Chooser | null = null;
+  /** Where a dropdown pick opens: under the cell last pressed, or the active column when a key asked. */
+  chooseAnchor: (() => { x: number; y: number }) | null = null;
   /** The tab each tab column shows, by column id, and the columns whose tab was shown on purpose: until then the first tab (by order) is the one shown. */
   private readonly shownTab = new Map<string, string>();
   private readonly chosen = new Set<string>();
@@ -81,6 +86,19 @@ export class ScreenController extends Controller {
   /** The screen's parts changed: the shell lays out again on the next frame. */
   relayout(): void {
     this.layout.value = this.layout.peek() + 1;
+  }
+
+  /** Show `chooser` over the screen; the shell draws it and gives it the keys. */
+  showChooser(chooser: Chooser): void {
+    this.chooser = chooser;
+    this.relayout();
+  }
+
+  /** Drop the chooser shown (it answered, or the plugin went). */
+  closeChooser(): void {
+    if (this.chooser === null) return;
+    this.chooser = null;
+    this.relayout();
   }
 
   private retab(): void {

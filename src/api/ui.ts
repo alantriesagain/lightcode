@@ -23,6 +23,8 @@ import { OK } from "@lightstart/plugins/engine.ts";
 import { JsBand, JsPanel, PANEL_FNS, runsOf } from "../runtime/views.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { Ask } from "../conversation/requests.ts";
+import { Chooser } from "../screen/chooser.ts";
+import { SelectItem } from "@lightstart/tui/select.ts";
 import { str, num, strs, list, json, answer, answerText, objectText, refuse, listText } from "./values.ts";
 
 /** A suggestion as a plugin answers one: a string, or { value, label, detail }; every field `unknown`. */
@@ -61,17 +63,20 @@ const tokenizerFor = (name: string): Tokenize | null => {
   return null;
 };
 
+/** A choose's answer: the picked value ("", or the text typed instead) and the key that closed it ("" when dismissed). */
+const chosenText = (value: string, key: string): string => objectText(["value", "key"], [json(value), json(key)]);
+
 /** The value a choose's reply picks: its first answer's label, its typed text, or "" when it was not answered. */
 const chosenValue = (text: string, labels: string[], values: string[]): string => {
   let parsed: unknown = null;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return json("");
+    return chosenText("", "");
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return json("");
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return chosenText("", "");
   const reply = parsed as { state?: unknown; answers?: unknown };
-  if (str(reply.state) !== "answered") return json("");
+  if (str(reply.state) !== "answered") return chosenText("", "");
   let picked = "";
   for (const a of list(reply.answers)) {
     if (a === null || typeof a !== "object" || Array.isArray(a)) continue;
@@ -84,7 +89,7 @@ const chosenValue = (text: string, labels: string[], values: string[]): string =
     const typed = str(answer.text);
     if (picked.length === 0 && typed.length > 0) picked = typed;
   }
-  return json(picked);
+  return chosenText(picked, "enter");
 };
 
 /** A completer's answer (JSON text of an array) as suggestions; strings are their own label. */
@@ -332,13 +337,15 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       return answer(focus < 0 ? null : focus === 1);
     }
     case "ui.choose": {
-      // A plugin's list for the user: the request panel shows a Select of the items, answering the chosen value ("" when dismissed).
+      // A plugin's list for the user: a Select in the request panel, or a dropdown under the cell it
+      // opened from, answering the item's value and the key that closed it ("" when dismissed).
       const owner = str(a[0]);
-      const fn = num(a[3]);
+      const fn = num(a[6]);
       const title = str(a[1]);
       const labels: string[] = [];
       const values: string[] = [];
       const choices: unknown[] = [];
+      const items: SelectItem[] = [];
       for (const v of list(a[2])) {
         if (v === null || typeof v !== "object" || Array.isArray(v)) continue;
         const r = v as { value?: unknown; label?: unknown; detail?: unknown };
@@ -347,8 +354,27 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
         if (label.length === 0) continue;
         labels.push(label);
         values.push(value);
+        items.push(new SelectItem(value, label, str(r.detail)));
         const choice: unknown = { label: label, description: str(r.detail) };
         choices.push(choice);
+      }
+      const filtering = a[3] === true;
+      const at = str(a[4]);
+      if (at === "dropdown") {
+        const keys = strs(a[5]);
+        const anchor = h.screen.chooseAnchor !== null ? h.screen.chooseAnchor() : { x: 2, y: 2 };
+        if (h.screen.chooser !== null) h.screen.chooser.cancel();
+        let settle: (text: string) => void = () => {};
+        const reply = new Promise<string>((resolve) => {
+          settle = resolve;
+        });
+        const chooser = new Chooser(items, filtering, keys, anchor.x, anchor.y, (c) => {
+          h.screen.closeChooser();
+          settle(chosenText(c.value, c.key));
+        });
+        rt.settle(owner, fn, reply);
+        h.screen.showChooser(chooser);
+        return answer(null);
       }
       const question: unknown = { question: title, header: "", options: choices };
       const request: unknown = { category: "question", name: "choose", questions: [question] };
@@ -488,7 +514,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
         menus: (menu, rows) => call("ui.menus", id, String(menu), rows ?? []),
         write: (text) => call("ui.write", String(text)),
         notice: (text, detail) => call("ui.notice", String(text), String(detail ?? "")),
-        choose: (options) => later("ui.choose", id, String(options?.title ?? ""), Array.isArray(options?.items) ? options.items : []),
+        choose: (options) => later("ui.choose", id, String(options?.title ?? ""), Array.isArray(options?.items) ? options.items : [], options?.filter === true, String(options?.at ?? "panel"), Array.isArray(options?.keys) ? options.keys.map(String) : []),
         moveColumn: (column, index) => call("ui.moveColumn", id, String(column), Number(index)),
         bell: () => call("ui.bell"),
         notify: (title, body, protocol) => call("ui.notify", String(title), String(body), String(protocol)),

@@ -1,14 +1,12 @@
-// The folder's sessions with the agent: the Sessions tab (F4 or /resume shows it), one row each,
-// newest first (the title, ● for the chat's; when it was last used and how large it is). The tree
-// is the core's, which owns the cursor; the code column shows the one it is on: when and where it
-// ran, its model and cost, its first and last prompts, and the two ways to open it. Enter opens it
-// here, in place of the chat's session; t opens it in a new terminal window (tmux, guake or the
-// terminal found; "terminal" in the plugin's section or LIGHTCODE_TERMINAL names one, false turns
-// it off); n starts a new session. Titles: the agent's own, else a short one Claude writes after a
-// Claude Code session's first turn and for untitled ones as they are listed (at most 8 a listing),
-// /rename to set one, /title to ask again; they are kept in the project's .lightcode/, and one the
-// user gave is not replaced. The list is read again when a turn ends while the tab shows, and when
-// the agent says it changed. Its section of config.json: { "titles": true, "titleModel": "haiku", "terminal": "" }.
+// The folder's sessions with the agent: one row each, newest first (the title, ● for the chat's,
+// when it was last used and how large it is), opened as a dropdown from the status bar's title, F4
+// or /resume. Enter opens a session here, in place of the chat's; t opens it in a new terminal
+// window (tmux, guake or the terminal found; "terminal" in the plugin's section or
+// LIGHTCODE_TERMINAL names one, false turns it off); the first row starts a new session. Titles:
+// the agent's own, else a short one Claude writes after a Claude Code session's first turn and for
+// untitled ones as they are listed (at most 8 a listing), /rename to set one, /title to ask again;
+// they are kept in the project's .lightcode/, and one the user gave is not replaced. Its section of
+// config.json: { "titles": true, "titleModel": "haiku", "terminal": "" }.
 
 interface Listed extends lightcode.SessionSummary {
   /** The title shown: lightcode's, else Claude Code's, else the first prompt cut short. */
@@ -16,10 +14,8 @@ interface Listed extends lightcode.SessionSummary {
 }
 
 /** Untitled sessions a listing asks Claude to name, newest first. */
-const T = lightcode.theme;
 const TITLES_PER_LISTING = 8;
-const DIM = T.dim;
-const MINE = T.ok;
+const NEW = "__new__";
 
 const ago = (ms: number): string => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -32,14 +28,6 @@ const ago = (ms: number): string => {
 const size = (bytes: number): string => (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : String(Math.max(1, Math.round(bytes / 1024))) + " KB");
 
 const untitled = (s: lightcode.SessionSummary): boolean => s.storedTitle.length === 0 && s.agentTitle.length === 0;
-
-const pad2 = (n: number): string => (n < 10 ? "0" : "") + String(n);
-
-/** When a session was last used: how long ago, and the local date and time. */
-const when = (ms: number): string => {
-  const d = new Date(ms);
-  return ago(ms) + " · " + String(d.getFullYear()) + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
-};
 
 /** `s` quoted for sh. */
 const q = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
@@ -58,32 +46,17 @@ const launchIn = (term: string, run: string, dir: string): string => {
   return q(term) + " -e sh -c " + q("cd " + q(dir) + " && " + run);
 };
 
-/** A row of the session's details. */
-interface InfoRow {
-  row: lightcode.Row;
-  /** What a press on it does: "open", "terminal" or nothing. */
-  act: string;
-}
-
 lightcode.plugin({
   id: "sessions",
   defaults: () => ({ titles: true, titleModel: "haiku", terminal: "" }),
   activate(api) {
     const u = lightcode.util;
-    const wrap = u.wrap;
     const settings = (api.settings.section() ?? {}) as { titles?: unknown; titleModel?: unknown; terminal?: unknown };
     api.titles.configure(settings.titles !== false, typeof settings.titleModel === "string" ? settings.titleModel : "");
     let list: Listed[] = [];
-    let panel: lightcode.PanelHandle;
     let current = api.agent.sessionId();
     /** The terminal a session opens in a new window of ("" for none). */
     let terminal = "";
-    /** The width the details were last drawn at (their count depends on it). */
-    let infoWidth = 80;
-    /** How many there are, for the tab's link before the tab is first listed (no titles asked for). */
-    let known = api.sessions.list().length;
-    let wasRunning = false;
-    let seenRev = api.sessions.rev();
     let seenAgent = api.agent.info().id;
 
     const titleOf = (s: lightcode.SessionSummary): string => {
@@ -100,87 +73,15 @@ lightcode.plugin({
         return { ...s, title: titleOf(s) };
       });
       current = api.agent.sessionId();
-      panel.refresh();
-    };
-
-    /** The session the tree's cursor is on. */
-    const chosen = (): Listed | undefined => {
-      const id = panel.cursor();
-      return list.find((s) => s.id === id);
     };
 
     const resume = (s: Listed | undefined): void => {
       if (s === undefined) return;
-      if (info.shown()) api.code.open(api.code.path());
       api.agent.resume(s.id, s.title);
       if (untitled(s)) api.titles.request(s.id, s.firstPrompt, "");
       api.chat.showChat();
       api.actions.focus("chat");
       api.tell("resumed " + (s.title.length > 0 ? u.clip(s.title.replace(/\s+/g, " "), 40) : s.id));
-    };
-
-    /** The session's details, as rows `width` cells wide: the facts, the prompts, the ways to open it. */
-    const infoRows = (width: number): InfoRow[] => {
-      const s = chosen();
-      const out: InfoRow[] = [];
-      if (s === undefined) return [{ row: { runs: [{ text: " No session chosen.", fg: DIM }] }, act: "" }];
-      const w = Math.max(20, width - 2);
-      const line = (text: string, fg: string, bold: boolean, act: string): void => {
-        out.push({ row: { runs: [{ text: " " + text, fg, bold }] }, act });
-      };
-      const field = (name: string, value: string): void => {
-        if (value.length === 0) return;
-        const parts = wrap(value, Math.max(10, w - 9));
-        for (let i = 0; i < parts.length; i++) out.push({ row: { runs: [{ text: " " + (i === 0 ? name + " ".repeat(Math.max(0, 8 - name.length)) : "        "), fg: DIM }, { text: parts[i] }] }, act: "" });
-      };
-      const kept = api.store.session(s.id);
-      line(s.title.length > 0 ? s.title : "(untitled)", "", true, "");
-      line("", "", false, "");
-      field("when", when(s.mtimeMs));
-      field("size", s.size > 0 ? size(s.size) : "");
-      field("folder", s.cwd);
-      field("model", kept !== null && kept.model.length > 0 ? kept.model + (kept.effort.length > 0 ? " · " + kept.effort : "") : s.model);
-      field("cost", kept !== null && kept.costUsd > 0 ? "$" + kept.costUsd.toFixed(2) : "");
-      field("id", s.id);
-      if (s.firstPrompt.length > 0) {
-        line("", "", false, "");
-        line("First prompt", DIM, false, "");
-        for (const part of wrap(s.firstPrompt, w)) line(part, "", false, "");
-      }
-      if (s.lastPrompt.length > 0 && s.lastPrompt !== s.firstPrompt) {
-        line("", "", false, "");
-        line("Last prompt", DIM, false, "");
-        for (const part of wrap(s.lastPrompt, w)) line(part, "", false, "");
-      }
-      line("", "", false, "");
-      if (s.id === current) line("● the chat has this session open", MINE, false, "");
-      else {
-        line("› Enter  open it here, in place of the chat's session", "", false, "open");
-        if (terminal.length > 0) line("› t      open it in a new terminal", "", false, "terminal");
-        else line("  no terminal to open it in: name one as \"terminal\" in the plugin's section of config.json, or LIGHTCODE_TERMINAL", DIM, false, "");
-      }
-      return out;
-    };
-
-    const info = api.code.view({
-      id: "session",
-      count: () => infoRows(infoWidth).length,
-      rows: (from, count, width) => {
-        infoWidth = width;
-        return infoRows(width).slice(from, from + count).map((r) => r.row);
-      },
-      press: (row) => {
-        const r = infoRows(infoWidth)[row];
-        if (r === undefined) return;
-        if (r.act === "open") resume(chosen());
-        else if (r.act === "terminal") openTerminal(chosen());
-      },
-    });
-
-    /** The chosen session's details in the code column. */
-    const showInfo = (): void => {
-      const s = chosen();
-      info.show("Session · " + (s === undefined ? "none" : s.title.length > 0 ? u.clip(s.title.replace(/\s+/g, " "), 60) : "(untitled)"));
     };
 
     /** Open `s` in a new terminal window running lightcode on it. */
@@ -200,6 +101,37 @@ lightcode.plugin({
         if (r.code === 0) api.tell("opened in a new " + (terminal.includes("/") ? terminal.slice(terminal.lastIndexOf("/") + 1) : terminal) + " window: " + (s.title.length > 0 ? u.clip(s.title.replace(/\s+/g, " "), 40) : s.id));
         else api.tell("could not open a terminal (" + String(r.code) + "): " + (r.err.trim().length > 0 ? u.clip(r.err.trim(), 80) : command));
         api.note("terminal: " + command + " -> " + String(r.code) + " " + r.err.trim());
+      });
+    };
+
+    /** Open a session again by its id (a prefix of it) or by its title. */
+    const resumeNamed = (wanted: string): void => {
+      refresh();
+      const text = wanted.trim();
+      if (text.length === 0) return openSessions();
+      const s = list.find((x) => x.id === text || x.id.startsWith(text) || x.title === text || (x.title.length > 0 && x.title.toLowerCase().includes(text.toLowerCase())));
+      if (s === undefined) return api.tell("no session here matches " + quote(text));
+      resume(s);
+    };
+
+    /** The dropdown: New session first, then the sessions newest first; Enter opens, t opens a terminal. */
+    const openSessions = (): void => {
+      refresh();
+      const items: { value: string; label: string; detail: string }[] = [{ value: NEW, label: "New session", detail: "start a new one" }];
+      for (const s of list) {
+        const title = (s.title.length > 0 ? s.title : "(untitled)").replace(/\s+/g, " ");
+        items.push({ value: s.id, label: (s.id === current ? "● " : "") + title, detail: ago(s.mtimeMs) + (s.size > 0 ? " · " + size(s.size) : "") });
+      }
+      void api.ui.choose({ title: "Sessions", at: "dropdown", filter: true, keys: ["t"], items }).then((picked) => {
+        if (picked.key === "" || picked.value.length === 0) return;
+        if (picked.value === NEW) {
+          if (picked.key === "enter") api.commands.run("/new");
+          return;
+        }
+        const s = list.find((x) => x.id === picked.value);
+        if (s === undefined) return;
+        if (picked.key === "t") openTerminal(s);
+        else if (picked.key === "enter") resume(s);
       });
     };
 
@@ -228,51 +160,10 @@ lightcode.plugin({
       const preferred = api.fs.env("TERMINAL");
       api.process.run("command -v " + (preferred.length > 0 ? q(preferred) + " " : "") + "x-terminal-emulator gnome-terminal kitty alacritty wezterm foot konsole xterm 2>/dev/null | head -n 1", "", 2000).then((r) => {
         const found = r.out.trim().split("\n")[0] ?? "";
-        if (found.length === 0) return;
-        terminal = found;
-        if (info.shown()) info.refresh();
+        if (found.length > 0) terminal = found;
       });
     };
     findTerminal();
-
-    panel = api.ui.panel({
-      id: "sessions",
-      title: "Sessions",
-      order: 1,
-      width: (cols) => Math.max(24, Math.min(48, Math.floor(cols / 6))),
-      nodes: () => {
-        if (list.length === 0) return [{ id: "empty", label: "No sessions yet here.", fg: DIM, enabled: false }];
-        return list.map((s) => {
-          const mine = s.id === current;
-          const title = (s.title.length > 0 ? s.title : "(untitled)").replace(/\s+/g, " ");
-          return {
-            id: s.id,
-            label: (mine ? "● " : "") + title,
-            detail: ago(s.mtimeMs) + (s.size > 0 ? " · " + size(s.size) : ""),
-            fg: mine ? MINE : "",
-            bold: mine,
-          };
-        });
-      },
-      activate: (id) => {
-        if (id !== "empty") resume(list.find((s) => s.id === id));
-      },
-      highlight: () => {
-        if (info.shown()) showInfo();
-      },
-      badge: () => {
-        const n = Math.max(known, list.length);
-        return n > 0 ? [{ text: String(n), fg: T.dim }] : [];
-      },
-      info: () => [{ text: " " + String(list.length) + (list.length === 1 ? " session" : " sessions") + " · n new", fg: DIM }],
-      shown: () => {
-        refresh();
-        showInfo();
-      },
-      hidden: () => {
-        if (info.shown()) api.code.open(api.code.path());
-      },
-    });
 
     api.titles.onTitle((id, title) => {
       const kept = api.store.session(id);
@@ -285,43 +176,19 @@ lightcode.plugin({
           s.storedTitle = title;
           s.title = title;
         }
-      panel.refresh();
     });
 
-    api.on("sessionsChanged", () => {
-      // A record landed (a title, a cost, the model): the list's titles and details follow it.
-      if (api.state.active().panel === "sessions") refresh();
-      else panel.refresh();
-    });
     api.on("conversationChanged", () => {
-      const running = api.agent.running();
-      const rev = api.sessions.rev();
       const agent = api.agent.info().id;
-      const shown = api.state.active().panel === "sessions";
       if (agent !== seenAgent) {
-        // Another agent: its own sessions.
+        // Another agent: its own sessions, read when the list opens.
         seenAgent = agent;
         list = [];
-        if (shown) refresh();
-        else known = api.sessions.list().length;
-        panel.refresh();
-      } else if (((wasRunning && !running) || rev !== seenRev) && shown) refresh();
-      // A turn ended (the list may hold a new session, or a changed one), or the agent said its list
-      // changed (another agent's is read in the background).
-      else if (rev !== seenRev) {
-        known = api.sessions.list().length;
-        panel.refresh();
       }
-      wasRunning = running;
-      seenRev = api.sessions.rev();
-      const id = api.agent.sessionId();
-      if (id !== current) {
-        current = id;
-        panel.refresh();
-      }
+      current = api.agent.sessionId();
     });
 
-    api.commands.add({ name: "/resume", help: "the folder's sessions (also F4)", run: () => api.actions.showPanel("sessions") });
+    api.commands.add({ name: "/resume", usage: "[session]", help: "the folder's sessions (also F4)", run: resumeNamed });
     api.commands.add({
       name: "/rename",
       usage: "<title>",
@@ -350,35 +217,14 @@ lightcode.plugin({
       id: "sessions.toggle",
       key: "f4",
       run: () => {
-        const a = api.state.active();
-        if (a.panel === "sessions" && a.column === "side") {
-          const ids = api.state.panels();
-          api.actions.showPanel(ids[0] === "sessions" && ids.length > 1 ? ids[1] : ids[0]);
-        } else api.actions.showPanel("sessions");
-        return true;
-      },
-    });
-    api.keys.action({
-      id: "sessions.terminal",
-      scope: "sessions",
-      help: "new terminal",
-      key: "char:t",
-      run: () => {
-        openTerminal(chosen());
-        return true;
-      },
-    });
-    api.keys.action({
-      id: "sessions.new",
-      scope: "sessions",
-      help: "new",
-      key: "char:n",
-      run: () => {
-        api.commands.run("/new");
+        openSessions();
         return true;
       },
     });
   },
 });
+
+/** `s` in quotes, for a message. */
+const quote = (s: string): string => "\"" + s + "\"";
 
 export {};

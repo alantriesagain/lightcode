@@ -14,7 +14,6 @@ import { SegmentContext } from "../src/screen/contributions.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { JsBand } from "../src/runtime/views.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
-import { KeyEvent } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
@@ -64,20 +63,26 @@ const main = async (): Promise<void> => {
     return until(() => c.model.turns.length > before && idle());
   };
   const sessionRows = (): string[] => {
-    const p = w.host.screen.findPanel("sessions");
-    const out: string[] = [];
-    if (p === null) return out;
-    const s = p.view.source;
-    s.prepare(60);
-    for (let i = 0; i < s.count(); i++) out.push(s.line(i, 60).runs.map((r: Run) => r.text).join("").trim());
-    return out;
+    const c = w.host.screen.chooser;
+    return c === null ? [] : c.labels();
+  };
+  const refreshSessions = async (): Promise<void> => {
+    const c = w.host.screen.chooser;
+    if (c !== null) c.cancel();
+    w.host.roles.chat.submit("/resume");
+    await until(() => w.host.screen.chooser !== null);
+  };
+  const sessionsUntil = async (what: () => boolean): Promise<boolean> => {
+    for (let i = 0; i < 600; i++) {
+      await refreshSessions();
+      if (what()) return true;
+      await new Promise<void>((settle) => setTimeout(settle, 25));
+    }
+    return false;
   };
   const pressSession = (text: string): void => {
-    const p = w.host.screen.findPanel("sessions");
-    const at = sessionRows().findIndex((l: string) => l.includes(text));
-    if (p !== null && at >= 0) p.press(at, 0);
-    const open = w.host.kernel.actions.find("sessions.resume");
-    if (open !== null) open.onRun(new KeyEvent("enter", "", false, false, false), 1);
+    const c = w.host.screen.chooser;
+    if (c !== null) c.pick(text);
   };
   const segmentText = (name: string): string => {
     const seg = w.host.screen.segments.find(name);
@@ -109,8 +114,8 @@ const main = async (): Promise<void> => {
   ok("named on the screen", w.chat.pane.input.placeholder.startsWith("Write to pi."));
   ok("its session starts with lightcode: its model, efforts and commands before any message", (await until(() => c.info.modelId === "fake/small" && c.started && c.agent.choices().efforts.map((e) => e.value).join(",") === "low,high,default" && c.model.slashCommands.join(",") === "init,review,skill:alpha")) && sent().includes('"type":"get_state"') && !sent().includes('"type":"prompt"'));
   ok("a session file of its own", c.sessionId.startsWith("pi-"));
-  w.host.screen.showPanel("sessions");
-  ok("its sessions in the Sessions tab, from pi's folder", await until(() => sessionRows().some((l: string) => l.includes("Earlier question"))));
+  await refreshSessions();
+  ok("its sessions in the Sessions tab, from pi's folder", await sessionsUntil(() => sessionRows().some((l: string) => l.includes("Earlier question"))));
 
   ok("a turn", await turn("hello"));
   ok("the prompt and the reply from two chunks", await until(() => chat().some((l: string) => l.includes("<Me>: hello")) && chat().some((l: string) => l.includes("Hello, world."))));

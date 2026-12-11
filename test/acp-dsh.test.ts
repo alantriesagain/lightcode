@@ -14,7 +14,6 @@ import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "../src/conversation/mo
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
-import { KeyEvent } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 
@@ -54,20 +53,26 @@ const main = async (): Promise<void> => {
     return until(() => c.model.turns.length > before && idle());
   };
   const sessionRows = (): string[] => {
-    const p = w.host.screen.findPanel("sessions");
-    const out: string[] = [];
-    if (p === null) return out;
-    const s = p.view.source;
-    s.prepare(60);
-    for (let i = 0; i < s.count(); i++) out.push(s.line(i, 60).runs.map((r: Run) => r.text).join("").trim());
-    return out;
+    const c = w.host.screen.chooser;
+    return c === null ? [] : c.labels();
+  };
+  const refreshSessions = async (): Promise<void> => {
+    const c = w.host.screen.chooser;
+    if (c !== null) c.cancel();
+    w.host.roles.chat.submit("/resume");
+    await until(() => w.host.screen.chooser !== null);
+  };
+  const sessionsUntil = async (what: () => boolean): Promise<boolean> => {
+    for (let i = 0; i < 600; i++) {
+      await refreshSessions();
+      if (what()) return true;
+      await new Promise<void>((settle) => setTimeout(settle, 25));
+    }
+    return false;
   };
   const pressSession = (text: string): void => {
-    const p = w.host.screen.findPanel("sessions");
-    const at = sessionRows().findIndex((l: string) => l.includes(text));
-    if (p !== null && at >= 0) p.press(at, 0);
-    const open = w.host.kernel.actions.find("sessions.resume");
-    if (open !== null) open.onRun(new KeyEvent("enter", "", false, false, false), 1);
+    const c = w.host.screen.chooser;
+    if (c !== null) c.pick(text);
   };
 
   eq("the DeepSeek Harness agent, not opencode", c.agent.id() + " " + c.agent.name(), "dsh DeepSeek Harness");
@@ -96,8 +101,8 @@ const main = async (): Promise<void> => {
   ok("resumed with session/resume, not session/load", c.started && c.sessionId === "fake-1" && resumes.length === 1 && resumes[0].includes('"sessionId":"fake-1"') && !sent().includes('"method":"session/load"') && kinds(last().body.children) === "thinking,text");
 
   // A past session pressed in the tab: reopened without replay, and said so.
-  w.host.screen.showPanel("sessions");
-  ok("its sessions listed from the agent", await until(() => sessionRows().some((l: string) => l.includes("An earlier session"))));
+  await refreshSessions();
+  ok("its sessions listed from the agent", await sessionsUntil(() => sessionRows().some((l: string) => l.includes("An earlier session"))));
   pressSession("An earlier session");
   ok("resumed without replaying its turns, with a notice", await until(() => !c.model.running && c.model.lastNoticeIs("DeepSeek Harness resumed the session; its earlier turns are not shown")));
   const past = sent().split("\n").filter((l: string) => l.includes('"method":"session/resume"') && l.includes('"sessionId":"past-1"'));

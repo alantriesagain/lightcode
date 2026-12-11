@@ -69,27 +69,32 @@ const main = async (): Promise<void> => {
   };
   /** The Sessions tab's rows, and a press on the first row naming `text`. */
   const sessionRows = (): string[] => {
-    const p = w.host.screen.findPanel("sessions");
-    const out: string[] = [];
-    if (p === null) return out;
-    const s = p.view.source;
-    s.prepare(60);
-    for (let i = 0; i < s.count(); i++) out.push(s.line(i, 60).runs.map((r: Run) => r.text).join("").trim());
-    return out;
+    const c = w.host.screen.chooser;
+    return c === null ? [] : c.labels();
   };
-  /** A press on the session named `text` in the tab chooses it; Enter there opens it in place of the chat's. */
+  const refreshSessions = async (): Promise<void> => {
+    const c = w.host.screen.chooser;
+    if (c !== null) c.cancel();
+    w.host.roles.chat.submit("/resume");
+    await until(() => w.host.screen.chooser !== null);
+  };
+  const sessionsUntil = async (what: () => boolean): Promise<boolean> => {
+    for (let i = 0; i < 600; i++) {
+      await refreshSessions();
+      if (what()) return true;
+      await new Promise<void>((settle) => setTimeout(settle, 25));
+    }
+    return false;
+  };
   const pressSession = (text: string): void => {
-    const p = w.host.screen.findPanel("sessions");
-    const at = sessionRows().findIndex((l: string) => l.includes(text));
-    if (p !== null && at >= 0) p.press(at, 0);
-    const open = w.host.kernel.actions.find("sessions.resume");
-    if (open !== null) open.onRun(new KeyEvent("enter", "", false, false, false), 1);
+    const c = w.host.screen.chooser;
+    if (c !== null) c.pick(text);
   };
   eq("the agent from the section, and opencode beside it", c.agent.id() + " " + c.agent.name() + " " + String(w.host.session.agents.some((a) => a.id() === "opencode")), "fake Fake true");
   ok("named on the screen", w.chat.pane.input.placeholder.startsWith("Write to Fake."));
   ok("its session starts with lightcode: the model it runs on and its efforts known before any message", (await until(() => c.info.modelId === "fake/small")) && c.started && c.agent.choices().efforts.map((e) => e.value).join(",") === "low,high,default" && sent().includes('"method":"session/new"') && !sent().includes('"method":"session/prompt"'));
-  w.host.screen.showPanel("sessions");
-  ok("its sessions in the Sessions tab, from its command before it runs", await until(() => sessionRows().some((l: string) => l.includes("An earlier session"))));
+  await refreshSessions();
+  ok("its sessions in the Sessions tab, from its command before it runs", await sessionsUntil(() => sessionRows().some((l: string) => l.includes("An earlier session"))));
 
   ok("a turn", await turn("hello"));
   ok("the prompt, and the reply from two chunks", await until(() => chat().some((l: string) => l.includes("<Me>: hello")) && chat().some((l: string) => l.includes("Hello, world."))));
@@ -98,7 +103,8 @@ const main = async (): Promise<void> => {
   const r = last().result;
   eq("the turn's end", r === null ? "none" : r.subtype + " " + String(r.isError), "end_turn false");
   ok("the handshake: initialize, then a session in the folder", sent().includes('"method":"initialize"') && sent().includes('"method":"session/new","params":{"cwd":"' + real + '"'));
-  ok("then from the agent, the new one first", await until(() => sessionRows()[0].startsWith("● Session fake-1") && sessionRows()[1].includes("An earlier session") && sent().includes('"method":"session/list","params":{"cwd":"' + real + '"}')));
+  ok("then from the agent, the new one first", await sessionsUntil(() => sessionRows()[1].startsWith("● Session fake-1") && sessionRows()[2].includes("An earlier session") && sent().includes('"method":"session/list","params":{"cwd":"' + real + '"}')));
+  w.host.screen.chooser?.cancel();
 
   ok("two messages", await turn("two"));
   eq("as two blocks", kinds(last().body.children) + " " + last().body.children.map((i: Item) => i.text).join(" "), "text,text First. Second.");
@@ -205,6 +211,7 @@ const main = async (): Promise<void> => {
   const loads = sent().split("\n").filter((l: string) => l.includes('"method":"session/load"'));
   ok("loaded, its turns not replayed", c.started && c.sessionId === "fake-1" && loads.length === 1 && loads[0].includes('"sessionId":"fake-1"') && kinds(last().body.children) === "thinking,text");
 
+  await refreshSessions();
   pressSession("An earlier session");
   // Its replay and the load's answer may come in different batches of the agent's output.
   ok("a past session pressed in the tab", await until(() => chat().some((l: string) => l.includes("earlier answer")) && !c.model.running));

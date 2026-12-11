@@ -21,7 +21,6 @@ import { skillRuns } from "../src/conversation/skills.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
-import { KeyEvent } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 
@@ -189,26 +188,34 @@ const main = async (): Promise<void> => {
 
   // The sessions: the first one in the Sessions tab with the title the fake model gave, opened again with its turns shown; /title; a fork for a side question, forgotten after.
   const sessionRows = (): string[] => {
-    const p = w.host.screen.findPanel("sessions");
-    const out: string[] = [];
-    if (p === null) return out;
-    const s = p.view.source;
-    s.prepare(60);
-    for (let i = 0; i < s.count(); i++) out.push(s.line(i, 60).runs.map((r: Run) => r.text).join("").trim());
-    return out;
+    const c = w.host.screen.chooser;
+    return c === null ? [] : c.labels();
   };
-  w.host.screen.showPanel("sessions");
-  ok("the first session in the Sessions tab, named by the fake model, from session/list", await until(() => sessionRows().some((l) => l.includes("Fake session title"))));
-  const p = w.host.screen.findPanel("sessions");
-  const row = sessionRows().findIndex((l) => l.includes("Fake session title"));
-  if (p !== null && row >= 0) p.press(row, 0);
-  const open = w.host.kernel.actions.find("sessions.resume");
-  if (open !== null) open.onRun(new KeyEvent("enter", "", false, false, false), 1);
+  const refreshSessions = async (): Promise<void> => {
+    const c = w.host.screen.chooser;
+    if (c !== null) c.cancel();
+    w.host.roles.chat.submit("/resume");
+    await until(() => w.host.screen.chooser !== null);
+  };
+  const sessionsUntil = async (what: () => boolean): Promise<boolean> => {
+    for (let i = 0; i < 600; i++) {
+      await refreshSessions();
+      if (what()) return true;
+      await new Promise<void>((settle) => setTimeout(settle, 25));
+    }
+    return false;
+  };
+  const pickSession = (text: string): void => {
+    const c = w.host.screen.chooser;
+    if (c !== null) c.pick(text);
+  };
+  ok("the first session in the picker, named by the fake model, from session/list", await sessionsUntil(() => sessionRows().some((l) => l.includes("Fake session title"))));
+  pickSession("Fake session title");
   ok("opened again: the same session, its turns shown from the file (session/load)", await until(() => c.sessionId === firstSession && c.model.turns.length >= 5 && chat().some((l) => l.includes("Hello, world.")) && sent().includes('"method":"session/load"')));
   const files = (): string[] => readdirSync(join(home, "harness", "sessions", real.replace(/[^A-Za-z0-9]/g, "-"))).sort();
   eq("one file: the first session's (the one left with /new was never written)", String(files().length), "1");
   w.host.roles.chat.submit("/title Hello world session");
-  ok("/title names it, the tab following", await until(() => sessionRows().some((l) => l.includes("Hello world session"))));
+  ok("/title names it, the picker following", await sessionsUntil(() => sessionRows().some((l) => l.includes("Hello world session"))));
   w.host.roles.chat.submit("/btw what was that?");
   ok("a side question in a fork, answered apart", await until(() => chat().some((l) => l.includes("│ You said: "))));
   ok("the fork's file removed after (--harness-forget)", await until(() => files().length === 1));

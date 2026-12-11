@@ -114,7 +114,7 @@ const main = async (): Promise<void> => {
     const x = app.shell.xOf(column);
     return shown[1].slice(x, x + app.shell.widthOf(column)).replace(/[▏▕]/g, " ").trim().replace(/\s+/g, " ");
   };
-  eq("the tabs on the top edge of the side column, with their badges", tabs(lines), "Files 2 Sessions 2");
+  eq("the tabs on the top edge of the side column, with their badges", tabs(lines), "Files 2 Git Peers");
   ok("and the switch: all files, changed ones", has(lines, " All 3 │ Changed 2 "));
   ok("the tools column beside the chat: its Tools, Available and Agents tabs on its top edge", app.shell.xOf("tools") === app.shell.widthOf("chat") && tabs(lines, "tools") === "Tools Available Agents");
   ok("the calls' status beside them on the band", has(lines, "R 0 W 0 X 0 A 0"));
@@ -224,28 +224,45 @@ const main = async (): Promise<void> => {
   eq("the chat column is active again with F1", String((app.shell.handleKey(key("f1", "")), app.host.screen.active.peek())), "chat");
 
   app.chat.submit("/resume");
+  const chooser = () => app.host.screen.chooser;
+  const chooserRows = (): string[] => {
+    const c = chooser();
+    return c === null ? [] : c.labels();
+  };
+  const untilChooser = async (): Promise<boolean> => {
+    for (let i = 0; i < 200; i++) {
+      if (chooser() !== null) return true;
+      await wait(20);
+    }
+    return false;
+  };
+  ok("/resume opens the sessions dropdown over the screen, New session first", (await untilChooser()) && chooserRows()[0].startsWith("New session"));
   lines = screen();
-  ok("/resume opens the Sessions tab of the files column, sessions by title", tabs(lines).includes("Sessions") && has(lines, "2 sessions · n new") && has(lines, "Helper rename") && app.host.screen.active.peek() === "side");
-  ok("the column widens for them", app.shell.widthOf("side") >= 24);
-  ok("an untitled session shows its first prompt, cut short", has(lines, "Please look at the") && !has(lines, "only fails on Linux"));
+  ok("sessions by title, newest first", chooserRows()[1].includes("Helper rename") && chooserRows()[2].includes("Please look at the"));
+  ok("an untitled session shows its first prompt, cut short", chooserRows()[2].includes("Please look at the") && !chooserRows()[2].includes("only fails on Linux"));
+  ok("a session's detail says when it was used and how large it is", chooserRows()[1].includes("just now") && /KB|MB/.test(chooserRows()[1]));
+  // The title Claude wrote comes to the list while it stands closed; reopening shows it.
+  chooser()?.cancel();
   await wait(1500);
+  app.chat.submit("/resume");
+  ok("the next list opens", await untilChooser());
   lines = screen();
-  ok("then the title Claude wrote for it", has(lines, "Rename the helper") && !has(lines, "Please look at the"));
+  ok("then the title Claude wrote for it", chooserRows()[2].includes("Rename the helper") && !chooserRows().some((r) => r.includes("Please look at the")));
   const records = app.host.session.records;
   if (records !== null) await records.settled();
   const stored = records !== null ? records.session("bbbbbbbb-1111-2222-3333-444444444444", repo) : null;
   ok("kept in the project's session records", stored !== null && stored.title === "Rename the helper" && stored.titleBy === "claude");
-  ok("the highlighted session's details show in the code column, with the ways to open it", has(lines, "Session · Helper rename · Esc back") && has(lines, "when    just now") && has(lines, "Enter  open it here") && has(lines, "no terminal to open it in") && app.host.roles.code.inAgent());
   app.shell.handleKey(key("down", ""));
-  lines = screen();
-  // The folder's row wraps a long path onto the rows under it (macOS's temp folders are long): its start is on the row.
-  ok("↓ shows the next one's: its folder and its first prompt", has(lines, "Session · Rename the helper") && has(lines, "folder  " + repo.slice(0, 16)) && has(lines, "First prompt") && has(lines, "Please look at the failing build on CI"));
-  app.shell.handleKey(key("up", ""));
+  ok("↓ moves over the rows", chooserRows().length === 3);
   app.shell.handleKey(key("enter", ""));
+  await wait(200);
   lines = screen();
   ok("Enter resumes the highlighted one: its history in the chat", has(lines, "<Me>: Rename the helper") && has(lines, "Renamed helper to assist.") && app.host.screen.active.peek() === "chat");
-  ok("and the list marks it as the chat's", has(lines, " ● Helper rename"));
   ok("the status bar names the session", statusOf(lines).includes("Helper rename"));
+  app.chat.submit("/resume");
+  ok("the list opens again", await untilChooser());
+  ok("opening the list again marks the chat's session", chooserRows().some((r) => r.startsWith("● Helper rename")));
+  chooser()?.cancel();
   const agentRow = rowOf(lines, "· Agent Explore: Find callers");
   ok("the subagent's call is one line in the chat", agentRow > 0 && !has(lines, "Found two callers"));
   const agentCol = lines[agentRow].indexOf("Agent");
@@ -275,7 +292,7 @@ const main = async (): Promise<void> => {
   chatSource.prepare(app.chat.pane.view.cols);
   for (let i = 0; i < chatSource.count(); i++) chatLines.push(chatSource.line(i, app.chat.pane.view.cols).runs.map((r) => r.text).join(""));
   const help = chatLines.join(" ").replace(/\s+/g, " ");
-  ok("/help lists what the plugins registered: commands with their help, key hints", help.includes("/effort") && help.includes("/resume (the folder's sessions") && help.includes("/model <name>") && help.includes("Shift+Tab mode") && help.includes("n/p changes"));
+  ok("/help lists what the plugins registered: commands with their help, key hints", help.includes("/effort") && help.includes("/resume [session] (the folder's sessions") && help.includes("/model <name>") && help.includes("Shift+Tab mode") && help.includes("n/p changes"));
   app.chat.submit("/new");
   lines = screen();
   ok("/new starts over", has(lines, "A new session in this folder") && !has(lines, "<Me>: Rename the helper"));
@@ -294,9 +311,9 @@ const main = async (): Promise<void> => {
   lines = screen();
   ok("then back to the files", app.host.screen.shownIn("side") === "files" && has(lines, "app.js") && app.shell.widthOf("side") === 24);
   app.shell.handleKey(key("f4", ""));
-  ok("F4 shows the sessions again", app.host.screen.shownIn("side") === "sessions");
-  app.shell.handleKey(key("f4", ""));
-  ok("and F4 there goes back", app.host.screen.shownIn("side") === "files");
+  ok("F4 opens the sessions picker", app.host.screen.chooser !== null);
+  app.host.screen.chooser?.cancel();
+  ok("a dismiss closes it, the files column as it was", app.host.screen.chooser === null && app.host.screen.shownIn("side") === "files");
   // The tab hidden hands the code column back to its file, which loads again (as Esc has it).
   await wait(200);
   ok("and the code column shows its file again", !app.host.roles.code.inAgent() && app.host.roles.code.path() === "src/app.js");

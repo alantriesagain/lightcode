@@ -92,8 +92,8 @@ lightcode.plugin({
             { value: "plan", label: "plan", detail: "reads only, nothing changes" },
             { value: "full", label: "full", detail: "nothing asks, subagents included" },
           ],
-        }).then((picked: string) => {
-          if (picked.length > 0 && CYCLE.includes(picked)) applyApproval(picked);
+        }).then((picked) => {
+          if (picked.key === "enter" && CYCLE.includes(picked.value)) applyApproval(picked.value);
         });
         return;
       }
