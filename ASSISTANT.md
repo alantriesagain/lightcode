@@ -42,6 +42,7 @@ memory.
 | `projects/<id>/project.json` | any lightcode that sees the project, written whole (each writes the same) | `{id, name, rootCommit, folders, createdMs}`; the id is the repository's root commit, as the peers daemon names a repository, else a hash of the real path; a worktree joins its repository |
 | `sessions/<agent>-<id>/meta.json` | the lightcode running the session, written whole | `{id, agent, project, folder, folders, title, state, task, startedMs, updatedMs, totals, outcome, pid, transcript}`; `state` is working, waiting, idle, failed, limited or stopped |
 | `sessions/<agent>-<id>/events.jsonl` | the same, appended | the session's timeline (below) |
+| `sessions/<agent>-<id>/transcript.jsonl` | the same, appended | the whole conversation, agent-neutral, one batch of events per line `{v, at, events}`; lightcode can draw it without the agent |
 | `projects/<id>/tasks.jsonl` | the hub (`src/hub/tasks.ts`) | task revisions `{id, rev, title, state, sessions, by, note}`, `state` one of todo, doing, blocked, done, dropped |
 | `projects/<id>/history.jsonl` | appended by each lightcode | the prompts sent in the project, for the composer's history; never rewritten in place |
 
@@ -53,8 +54,12 @@ long it waited, who answered), `files`, `commit` (sha, subject), `todos`, `subag
 `message.in` (from the assistant or another session), `folder.add`, `access.request`,
 `access.answer` and `state`.
 
-Transcripts stay where each agent keeps them (`~/.claude/projects`, `~/.lightcode/harness/sessions`)
-and the records point at them. A folder's `.lightcode/` stays its harness (plugins, `prompt.md`,
+`transcript.jsonl` is the conversation itself: the agent-neutral events, one batch per line, with
+streaming text folded and a call's partial input dropped when its whole input follows. Replay
+decodes it and applies it to a fresh model, so resume, the session view and search can read a
+session without the agent. The agents' own transcripts (`~/.claude/projects`,
+`~/.lightcode/harness/sessions`) are still where each agent keeps its file, and `meta.json` points
+at them. A folder's `.lightcode/` stays its harness (plugins, `prompt.md`,
 `config.json`); its `sessions.jsonl`, `skills.jsonl` and `history.jsonl` are imported once into the
 records (`records.ts`, a marker under `records/imported/`) and left in place. `RECORDS.md` is the
 generated guide to all of it.

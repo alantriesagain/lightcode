@@ -15,6 +15,7 @@ running lightcode; a line being written may be incomplete, so skip a line that d
 | `limits/<agent>.jsonl` | The account's rate limits over time, a line each time the agent reports them: `{v, at, fiveHour, fiveHourResets, week, weekResets}` (percent used, epoch seconds). |
 | `sessions/<agent>-<id>/meta.json` | The session now (below), rewritten whole as it changes. |
 | `sessions/<agent>-<id>/events.jsonl` | The session's timeline, one event per line, appended. |
+| `sessions/<agent>-<id>/transcript.jsonl` | The whole conversation, agent-neutral, one batch of events per line, appended (below). |
 
 A session's key is `<agent>-<id>`: the agent (`claude`, or an ACP agent's id such as `opencode` or
 `harness`) and the agent's own session id. The folder under `sessions/` is that key with every
@@ -68,6 +69,18 @@ Every line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`:
 Notes are what the agent or the user chose to keep (decisions and why, findings, outcomes,
 blockers, things to remember). Summaries are a cheap model's. Together with `turn.start` prompts,
 they tell what a session did without reading its transcript; read the transcript for the detail.
+
+## A session's transcript
+
+The events file is a summary. `transcript.jsonl` holds the whole conversation in the same
+agent-neutral events, as the agent plugin sent them, so lightcode can draw it without the agent.
+Every line is `{"v":1,"at":<epoch ms>,"events":[<event>, ...]}`. A line's `at` is its events' time;
+an `at` event inside the list is not kept. Streaming text deltas are folded into one `text` event
+when their block closes, and a call's streaming `partial` input is dropped when its whole `input`
+follows. The process's state and the live status are not written. Events that happen before the
+agent names its session are held and written once the session event names it, as in the journal.
+A turn a Claude Code batch opens from a message the user queued gets a `turn` event written before
+the batch's first block, so a replay keeps the prompt.
 
 ## A task
 

@@ -193,6 +193,8 @@ export class Records extends JournalSink {
   private readonly projectByFolder = new Map<string, ProjectRecord>();
   /** The timeline of a memory store, per session, oldest lines dropped past MEMORY_EVENTS. */
   private readonly memEvents = new Map<string, string[]>();
+  /** A memory store's transcripts, per session, whole for this run. */
+  private readonly memTranscripts = new Map<string, string[]>();
   /** Each session's skill runs as last read from its events file, reread only when the file's size changed. */
   private readonly skillCache = new Map<string, SkillCache>();
   /** The latest limit readings of a memory store, per agent, bounded. */
@@ -224,6 +226,10 @@ export class Records extends JournalSink {
 
   private eventsPath(agent: string, id: string): string {
     return join(this.sessionDir(agent, id), "events.jsonl");
+  }
+
+  private transcriptPath(agent: string, id: string): string {
+    return join(this.sessionDir(agent, id), "transcript.jsonl");
   }
 
   private projectPath(id: string): string {
@@ -358,6 +364,37 @@ export class Records extends JournalSink {
     } catch (err) {
       this.note("cannot append " + path + ": " + errorMessage(err, "error"));
     }
+  }
+
+  /** Append one transcript line, `{"v":1,"at":at,"events":events}` (the events themselves, as the agent plugin sent them), making the folder when missing. A memory store keeps it for this run. */
+  transcriptEvents(agent: string, session: string, at: number, events: unknown): void {
+    const list = JSON.stringify(events);
+    const line = objectText(["v", "at", "events"], [JSON.stringify(JOURNAL_VERSION), JSON.stringify(at), list === undefined ? "[]" : list]) + "\n";
+    if (this.memory) {
+      const key = this.keyOf(agent, session);
+      let kept = this.memTranscripts.get(key);
+      if (kept === undefined) {
+        kept = [];
+        this.memTranscripts.set(key, kept);
+      }
+      kept.push(line);
+      return;
+    }
+    const path = this.transcriptPath(agent, session);
+    try {
+      mkdirSync(this.sessionDir(agent, session), { recursive: true });
+      appendFileSync(path, line);
+    } catch (err) {
+      this.note("cannot append " + path + ": " + errorMessage(err, "error"));
+    }
+  }
+
+  /** A session's transcript text, "" when it has none (or the store is a memory store that never saw it). */
+  transcript(agent: string, id: string): string {
+    const memory = this.memTranscripts.get(this.keyOf(agent, id));
+    if (memory !== undefined) return memory.join("");
+    if (this.memory) return "";
+    return readTextOr(this.transcriptPath(agent, id), "");
   }
 
   /** Keep a skill run as a `skill` event of its session, at its startedMs; a later line of its id replaces it. */

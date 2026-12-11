@@ -3,12 +3,13 @@
 // Events that happen before the agent names its session are held and written once it does; a
 // resumed session's history is read through the same path and produces nothing.
 import { spawnSync } from "node:child_process";
-import { recordOf, str } from "@lightstart/lib/json.ts";
+import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import type { Conversation } from "./conversation.ts";
 import type { ChatModel, Item } from "./model.ts";
 import { AGENT, EDIT, READ, RUN, SEARCH, TOOL } from "./model.ts";
 import { StatusInfo } from "./status-info.ts";
+import { Transcript } from "./transcript.ts";
 import {
   AtEvent,
   BlockEvent,
@@ -270,6 +271,8 @@ export class SubagentRunReport {
 export class Journal {
   readonly sink: JournalSink;
   readonly meta = new SessionRecordMeta();
+  /** The conversation's own events, whole, as transcript.jsonl keeps them. */
+  readonly transcript: Transcript;
   private readonly conversation: Conversation;
   /** Event lines waiting for the session id. */
   private held: HeldEvent[] = [];
@@ -323,6 +326,7 @@ export class Journal {
   constructor(sink: JournalSink, conversation: Conversation, agent: string, project: string, folders: string[], task = "") {
     this.sink = sink;
     this.conversation = conversation;
+    this.transcript = new Transcript(sink, agent);
     this.meta.agent = agent;
     this.meta.project = project;
     this.meta.task = task;
@@ -341,11 +345,42 @@ export class Journal {
     if (this.meta.agent === agent) return;
     this.startSession();
     this.meta.agent = agent;
+    this.transcript.setAgent(agent);
+  }
+
+  /**
+   * One batch of raw events from the agent's plugin, as it sent them, written to the session's
+   * transcript beside the journal's own timeline. A resumed session's history is not written again.
+   */
+  recordTranscript(events: unknown): void {
+    if (this.history) return;
+    // A Claude Code batch opens its turn on its first block, taking the message the user queued:
+    // the turn event the agent never sends is written first, so a replay keeps the prompt.
+    const model = this.conversation.model;
+    if (model.current === null && model.pending.length > 0 && this.opensTurn(events)) {
+      const pending = model.pending[0];
+      this.transcript.observe([{ type: "turn", text: pending.text, images: pending.images }]);
+    }
+    this.transcript.observe(events);
+  }
+
+  /** Whether `events` opens a turn from the model's pending message instead of naming one itself. */
+  private opensTurn(events: unknown): boolean {
+    let block = false;
+    for (const e of listOf(events)) {
+      const r = recordOf(e);
+      if (r === null) continue;
+      const type = str(r["type"]);
+      if (type === "turn" || type === "take" || type === "ensureTurn") return false;
+      if (type === "block" && str(r["parent"]).length === 0) block = true;
+    }
+    return block;
   }
 
   /** A new session (a reset or a resume): what the old one held is dropped, its totals start over. */
   startSession(): void {
     this.processStop("reset");
+    this.transcript.reset();
     this.meta.id = "";
     this.meta.turns = 0;
     this.meta.costUsd = 0;

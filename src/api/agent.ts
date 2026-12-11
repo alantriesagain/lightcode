@@ -46,6 +46,7 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       c.events.add(typeof batch === "string" ? batch : "[]");
       const first = events.length > 0 ? events[0] : null;
       const at = trail.within("events", typeof first === "object" && first !== null ? str((first as { type?: unknown }).type) : "");
+      if (c.journal !== null) c.journal.recordTranscript(a[1]);
       const n = applyEvents(c.model, c.info, a[1], c.journal);
       trail.leave(at);
       const agent = rt.chosenAgent();

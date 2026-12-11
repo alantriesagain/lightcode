@@ -1,8 +1,15 @@
 // What lightcode records about a session, agent-neutral (ASSISTANT.md, Records): the session's
-// meta (a whole record, written over as it changes) and its events (a timeline, appended). The
-// conversation's journal makes them (journal.ts) and hands them to a sink; the app's records store
+// meta (a whole record, written over as it changes), its events (a timeline, appended) and its
+// transcript (the conversation itself, appended). The conversation's journal makes them
+// (journal.ts, transcript.ts) and hands them to a sink; the app's records store
 // (src/services/records.ts) keeps them under ~/.lightcode/records/sessions/<agent>-<id>/, as
-// meta.json and events.jsonl. An event line is `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`.
+// meta.json, events.jsonl and transcript.jsonl. An event line is
+// `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`. A transcript line is
+// `{"v":1,"at":<epoch ms>,"events":[<event>, ...]}`: the agent-neutral events of event-types.ts as
+// the agent plugin sent them, one batch per line. Streaming text deltas are folded into one text
+// event when their block closes, a call's partial input is dropped when its whole input follows,
+// and the process state, the live status and an `at` event are not written (the line's own `at`
+// carries the time).
 //
 // The kinds and their fields (every field always present, "" / 0 / [] when unknown):
 //   turn.start      from ("user" | "assistant" | "queue" | "task" | another sender), text (the
@@ -186,6 +193,8 @@ export class SessionRecordMeta {
 export abstract class JournalSink {
   /** Append event `kind` at `at` (epoch ms) with `fields`, a literal of the kind's fields (no class instances). */
   abstract event(agent: string, session: string, kind: string, at: number, fields: unknown): void;
+  /** Append one transcript line for `session`: `events` at `at` (epoch ms), a literal list of plain events (no class instances). A sink that keeps no transcript does nothing. */
+  transcriptEvents(_agent: string, _session: string, _at: number, _events: unknown): void {}
   /** Write session `m.agent`/`m.id`'s meta whole. */
   abstract meta(m: SessionRecordMeta): void;
 }
