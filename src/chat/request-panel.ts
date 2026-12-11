@@ -12,6 +12,8 @@ import { clipText } from "@lightstart/tui/text.ts";
 import { Item, PLAN } from "../conversation/model.ts";
 import { ChatHost } from "./host.ts";
 import { Answer, Question, Reply } from "../conversation/requests.ts";
+import { OptionList, choiceItems, planItems, questionItems } from "./option-list.ts";
+import { SelectItem } from "@lightstart/tui/select.ts";
 import { type KeyEvent, type MouseEvent, TemplateResult, View, html } from "@lightstart/light/native/tui";
 
 /** The question's cells before the panel has a width (its first frame): the chat column's usual width less the border. */
@@ -35,10 +37,13 @@ export class RequestPanel extends View {
   cursor = 0;
   /** One per question, in the questions' order. */
   drafts: Draft[] = [];
+  /** The option rows, drawn by a Select: the cursor, the marks and the chosen row of the question shown. */
+  private list = new OptionList();
 
   constructor(host: ChatHost) {
     super();
     this.host = host;
+    this.list.onChoose = (row: number) => this.picked(row);
   }
 
   get active(): boolean {
@@ -71,6 +76,7 @@ export class RequestPanel extends View {
     this.cursor = 0;
     this.drafts = [];
     for (let i = 0; i < item.questions.length; i++) this.drafts.push(new Draft());
+    this.prepare();
     this.$requestUpdate();
   }
 
@@ -104,6 +110,7 @@ export class RequestPanel extends View {
       const at = q.options.findIndex((o) => o.label === a.labels[0]);
       if (at >= 0) this.cursor = at;
     } else if (a !== null && a.text.length > 0) this.cursor = q.options.length;
+    this.prepare();
     this.$requestUpdate();
   }
 
@@ -117,6 +124,59 @@ export class RequestPanel extends View {
     if (this.isPlan()) return 2;
     const q = this.questions[this.index];
     return q === undefined ? 0 : q.options.length + (this.isPermission() ? 0 : 1);
+  }
+
+  /** Whether the question shown takes several marks. */
+  private isMulti(): boolean {
+    if (this.isPlan() || this.isPermission()) return false;
+    const q = this.questions[this.index];
+    return q !== undefined && q.multi;
+  }
+
+  /** The chosen option of a single-choice question, as the Select's value. */
+  private singleValue(): string {
+    const q = this.questions[this.index];
+    if (q === undefined) return "";
+    const a = this.draft().answer;
+    if (a === null || a.text.length > 0 || a.labels.length === 0) return "";
+    const at = q.options.findIndex((o) => o.label === a.labels[0]);
+    return at >= 0 ? String(at) : "";
+  }
+
+  /** The rows the request offers, the "Something else" row last unless a permission has no free answer. */
+  private optionItems(): SelectItem[] {
+    if (this.isPlan()) return planItems();
+    const q = this.questions[this.index];
+    if (q === undefined) return [];
+    const labels: string[] = [];
+    const details: string[] = [];
+    for (const o of q.options) {
+      labels.push(o.label);
+      details.push(o.description);
+    }
+    if (this.isPermission()) return choiceItems(labels);
+    const a = this.draft().answer;
+    const something = a !== null && a.text.length > 0 ? "answered: " + a.text : "type it below, Enter sends it";
+    return questionItems(labels, details, something);
+  }
+
+  /** Write the panel's state into the Select before it draws or takes a key. */
+  private prepare(): void {
+    this.list.cursor = this.cursor;
+    this.list.marks = this.chosen;
+    this.list.value = this.singleValue();
+    this.list.setItems(this.optionItems(), this.isMulti());
+    this.list.sync();
+  }
+
+  /** A row chosen, a digit or a press, or one toggled in a multi-select. */
+  private picked(row: number): void {
+    this.cursor = row;
+    if (this.list.multi) {
+      this.$requestUpdate();
+      return;
+    }
+    this.choose(row);
   }
 
   private finish(reply: Reply): void {
@@ -201,9 +261,11 @@ export class RequestPanel extends View {
   /** Keys while the panel is open; answers whether it took the key. */
   key(e: KeyEvent, composerEmpty: boolean): boolean {
     const name = e.key;
+    this.prepare();
     const rows = this.rowCount();
     if (name === "up" || name === "down") {
-      this.cursor = (this.cursor + (name === "up" ? rows - 1 : 1)) % Math.max(1, rows);
+      this.list.key(e);
+      this.cursor = this.list.cursor;
       this.$requestUpdate();
       return true;
     }
@@ -223,9 +285,8 @@ export class RequestPanel extends View {
     if (e.typed(" ") && !this.isPlan()) {
       const q = this.questions[this.index];
       if (q !== undefined && q.multi && this.cursor < q.options.length) {
-        const marks = this.chosen;
-        if (marks.has(this.cursor)) marks.delete(this.cursor);
-        else marks.add(this.cursor);
+        this.list.key(e);
+        this.cursor = this.list.cursor;
         this.$requestUpdate();
         return true;
       }
@@ -235,25 +296,12 @@ export class RequestPanel extends View {
       const row = digit.charCodeAt(0) - 49;
       if (row < rows) {
         this.cursor = row;
-        this.choose(row);
+        if (this.list.multi) this.choose(row);
+        else this.list.key(e);
         return true;
       }
     }
     return false;
-  }
-
-  private press(e: MouseEvent, row: number): void {
-    if (e.button !== 0) return;
-    this.cursor = row;
-    const q = this.questions[this.index];
-    if (q !== undefined && q.multi && row < q.options.length) {
-      const marks = this.chosen;
-      if (marks.has(row)) marks.delete(row);
-      else marks.add(row);
-      this.$requestUpdate();
-      return;
-    }
-    this.choose(row);
   }
 
   /** The strip naming every question of the set: the one shown highlighted, an answered one ticked. */
@@ -269,11 +317,6 @@ export class RequestPanel extends View {
     return html`<p wrap="none">${parts}</p>`;
   }
 
-  private row(index: number, label: string, detail: string, mark: string): TemplateResult {
-    const on = index === this.cursor;
-    return html`<p wrap="none" bg=${on ? palette.selectedBg : "default"} @mousedown=${(e: MouseEvent) => this.press(e, index)}><span fg=${on ? palette.warn : palette.dim}>${(on ? "› " : "  ") + String(index + 1) + ". " + mark}</span><span bold=${on}>${label}</span><span fg=${palette.dim}>${detail.length > 0 ? "  " + detail : ""}</span></p>`;
-  }
-
   override render(): unknown {
     const item = this.item;
     if (item === null) return html``;
@@ -281,24 +324,18 @@ export class RequestPanel extends View {
     if (this.isPlan())
       return html`<div border title=${"Plan ready" + (more > 0 ? " · " + String(more) + " more waiting" : "")} fg=${palette.warn}><div fg=${palette.paneText}>
         <p>${item.text.length > 0 ? "The plan is above. Start working on it?" : this.agentName + " finished planning. Start working on it?"}</p>
-        ${this.row(0, "Yes, start", "leaves plan mode", "")}
-        ${this.row(1, "No, keep planning", "write what to change below, Enter sends it", "")}
+        ${this.list.select}
         <p fg=${palette.dim}>↑↓ or 1–2 choose · Enter · Esc stops here</p>
       </div></div>`;
     const q = this.questions[this.index];
     if (q === undefined) return html``;
     const several = this.questions.length > 1;
-    const a = this.draft().answer;
-    const chosenLabel = a !== null && a.text.length === 0 && !q.multi && a.labels.length > 0 ? a.labels[0] : "";
-    const rows: TemplateResult[] = [];
-    for (let i = 0; i < q.options.length; i++) rows.push(this.row(i, q.options[i].label, q.options[i].description, q.multi ? (this.chosen.has(i) ? "[x] " : "[ ] ") : q.options[i].label === chosenLabel ? "✓ " : ""));
-    if (!this.isPermission()) rows.push(this.row(q.options.length, "Something else", a !== null && a.text.length > 0 ? "answered: " + a.text : "type it below, Enter sends it", ""));
     const title = this.agentName + " asks" + (several ? " (" + String(this.index + 1) + "/" + String(this.questions.length) + ")" : "") + (q.header.length > 0 ? " · " + q.header : "") + (more > 0 ? " · " + String(more) + " more waiting" : "");
     const keys = (q.multi ? "↑↓ move · Space marks · Enter answers" : "↑↓ or a number chooses · Enter answers") + (several ? " · ←→ other questions" : "") + " · Esc declines";
     return html`<div border title=${title} fg=${palette.warn}><div fg=${palette.paneText}>
       ${several ? this.strip() : html``}
       <p wrap="none" bold>${clipText(q.question, this.box.w > 2 ? this.box.w - 2 : QUESTION_CELLS)}</p>
-      ${rows}
+      ${this.list.select}
       <p fg=${palette.dim}>${keys}</p>
     </div></div>`;
   }

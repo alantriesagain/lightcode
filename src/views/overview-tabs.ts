@@ -20,6 +20,7 @@ import { HubClient } from "../hub/client.ts";
 import { TASK_STATES, TASK_TODO } from "../conversation/journal-types.ts";
 import { DaemonClient } from "../peers/client.ts";
 import { DeviceInfo, Devices } from "../services/devices.ts";
+import { OptionList, choiceItems, drawOptionRow, planItems, questionItems } from "../chat/option-list.ts";
 
 const MUTED = palette.dim;
 const VALUE = palette.paneText;
@@ -340,12 +341,14 @@ export class OverviewHost extends ColumnTabHost {
   private inboxStarts: number[] = [];
   private inboxQuestions: InboxQuestion[] = [];
   private inboxDrafts: InboxDraft[] = [];
+  private inboxList = new OptionList();
   private taskSelected = 0;
   private edit: EditState | null = null;
   private notice = "";
 
   constructor(analytics: Analytics, stats: View, onShow: (key: string) => void, hub: HubClient | null = null, peersRoot: string = "") {
     super();
+    this.inboxList.onChoose = (row: number) => this.pickedInbox(row);
     this.analytics = analytics;
     this.hub = hub;
     this.onShow = onShow;
@@ -588,22 +591,24 @@ export class OverviewHost extends ColumnTabHost {
     if (this.active().id !== "inbox") return false;
     const text = e.typedText();
     const req = this.activeRequest();
+    this.ensureInbox();
+    this.prepareInbox();
     if (text === " " && req !== null && req.category === "question") {
-      this.ensureInbox();
       const q = this.inboxQuestions[this.inboxQuestion];
-      const draft = this.inboxDrafts[this.inboxQuestion];
-      if (q === undefined || draft === undefined || !q.multi || this.inboxCursor >= q.options.length) return false;
-      if (draft.marks.has(this.inboxCursor)) draft.marks.delete(this.inboxCursor);
-      else draft.marks.add(this.inboxCursor);
+      if (q === undefined || !q.multi || this.inboxCursor >= q.options.length) return false;
+      this.inboxList.key(e);
+      this.inboxCursor = this.inboxList.cursor;
       this.bump();
       return true;
     }
     if (text.length !== 1 || text < "1" || text > "9") return false;
-    this.ensureInbox();
     const row = text.charCodeAt(0) - 49;
     if (row >= this.inboxRowCount()) return false;
-    this.inboxCursor = row;
-    this.chooseInbox();
+    if (this.inboxList.multi) {
+      this.inboxCursor = row;
+      this.inboxList.cursor = row;
+      this.chooseInbox();
+    } else this.inboxList.key(e);
     return true;
   }
 
@@ -1492,6 +1497,49 @@ export class OverviewHost extends ColumnTabHost {
     return 1;
   }
 
+  /** Write the selected request's rows into the shared option list before it takes a key. */
+  private prepareInbox(): void {
+    const req = this.activeRequest();
+    const list = this.inboxList;
+    list.cursor = this.inboxCursor;
+    list.value = "";
+    list.marks = new Set<number>();
+    if (req === null) list.setItems([], false);
+    else if (req.category === "plan") list.setItems(planItems(), false);
+    else if (req.category === "permission") list.setItems(choiceItems(req.choices), false);
+    else if (req.category === "question") {
+      const q = this.inboxQuestions[this.inboxQuestion];
+      const draft = this.inboxDrafts[this.inboxQuestion];
+      if (q === undefined) list.setItems([], false);
+      else {
+        const labels: string[] = [];
+        const details: string[] = [];
+        for (const o of q.options) {
+          labels.push(o.label);
+          details.push("");
+        }
+        if (draft !== undefined) list.marks = draft.marks;
+        list.setItems(questionItems(labels, details, "type it"), q.multi);
+      }
+    } else list.setItems([], false);
+    list.sync();
+  }
+
+  /** A row chosen, a digit, or one toggled in a multi-select. */
+  private pickedInbox(row: number): void {
+    const req = this.activeRequest();
+    if (req === null) return;
+    this.inboxCursor = clamp(row, this.inboxRowCount());
+    if (req.category === "question") {
+      const q = this.inboxQuestions[this.inboxQuestion];
+      if (q !== undefined && q.multi) {
+        this.bump();
+        return;
+      }
+    }
+    this.chooseInbox();
+  }
+
   private chooseInbox(): void {
     const req = this.activeRequest();
     if (req === null) return;
@@ -1926,12 +1974,18 @@ export class OverviewHost extends ColumnTabHost {
         out.push(this.headerLine("   tool " + req.name));
         for (const line of detailLines(req.detail, 4)) out.push(this.headerLine("   " + truncate(line, Math.max(4, width - 3))));
         for (let c = 0; c < req.choices.length; c++) {
-          out.push(this.answerRow(selected, this.inboxCursor, c, req.choices[c], ""));
+          const line = new Line();
+          drawOptionRow(line, req.choices[c], "", c, selected && this.inboxCursor === c, false, false, false);
+          out.push(line);
         }
       } else if (req.category === "plan") {
         for (const line of detailLines(req.detail, 6)) out.push(this.headerLine("   " + truncate(line, Math.max(4, width - 3))));
-        out.push(this.answerRow(selected, this.inboxCursor, 0, "Approve", ""));
-        out.push(this.answerRow(selected, this.inboxCursor, 1, "Reject", "Enter asks for a message"));
+        const approve = new Line();
+        drawOptionRow(approve, "Approve", "", 0, selected && this.inboxCursor === 0, false, false, false);
+        out.push(approve);
+        const reject = new Line();
+        drawOptionRow(reject, "Reject", "Enter asks for a message", 1, selected && this.inboxCursor === 1, false, false, false);
+        out.push(reject);
       } else if (req.category === "question") {
         const qs = decodeQuestions(req.questions);
         let rowAt = 0;
@@ -1939,38 +1993,25 @@ export class OverviewHost extends ColumnTabHost {
           const q = qs[qi];
           out.push(this.headerLine("   " + (q.header.length > 0 ? q.header + ": " : "") + q.question));
           const draft = selected ? this.inboxDrafts[qi] : undefined;
+          const current = selected && qi === this.inboxQuestion;
           for (let oi = 0; oi < q.options.length; oi++) {
-            let mark = "";
-            if (q.multi && draft !== undefined) mark = draft.marks.has(oi) ? "[x] " : "[ ] ";
-            if (selected && qi === this.inboxQuestion) {
-              out.push(this.answerRow(true, this.inboxCursor, rowAt, q.options[oi].label, mark));
-            } else {
-              out.push(this.headerLine("     " + mark + q.options[oi].label));
-            }
+            const line = new Line();
+            const marked = draft !== undefined && draft.marks.has(oi);
+            if (current) drawOptionRow(line, q.options[oi].label, "", rowAt, this.inboxCursor === rowAt, q.multi, marked, false);
+            else line.add("     " + (q.multi && draft !== undefined ? (marked ? glyphs.checked : glyphs.unchecked) + " " : "") + q.options[oi].label, MUTED);
+            out.push(line);
             rowAt++;
           }
-          if (selected && qi === this.inboxQuestion) {
-            out.push(this.answerRow(true, this.inboxCursor, rowAt, "Something else", "type it"));
-          } else {
-            out.push(this.headerLine("     Something else"));
-          }
+          const line = new Line();
+          if (current) drawOptionRow(line, "Something else", "type it", rowAt, this.inboxCursor === rowAt, false, false, false);
+          else line.add("     Something else", MUTED);
+          out.push(line);
           rowAt++;
         }
       }
     }
     if (this.edit !== null) out.push(this.editLine(width));
     return out;
-  }
-
-  private answerRow(selected: boolean, cursor: number, index: number, label: string, detail: string): Line {
-    const line = new Line();
-    const on = selected && cursor === index;
-    if (on) line.bg = SELECTED;
-    line.add(on ? "\u203a " : "  ", on ? AMBER : MUTED);
-    line.add(String(index + 1) + ". ", on ? AMBER : MUTED);
-    line.add((on ? "\u25b8 " : "") + label, on ? VALUE : MUTED);
-    if (detail.length > 0) line.add("  " + detail, MUTED);
-    return line;
   }
 
   private editLine(width: number): Line {

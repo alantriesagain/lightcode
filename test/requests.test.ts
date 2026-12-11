@@ -110,22 +110,22 @@ const main = async (): Promise<void> => {
   eq("a single choice by number: the exact response", single, recorded("ask"));
 
   const multi = await run("ask-multi", (app: Lightcode) => {
-    ok("two questions, the first a multi-select", screen().includes("Claude asks (1/2) · Fruits") && screen().includes("[ ] Apple"));
+    ok("two questions, the first a multi-select", screen().includes("Claude asks (1/2) · Fruits") && screen().includes("□ Apple"));
     ok("the strip names every question of the set", screen().includes("Fruits  Color"));
     app.shell.handleKey(key("char", " "));
     app.shell.handleKey(key("down", ""));
     app.shell.handleKey(key("char", " "));
-    ok("Space marks options", screen().includes("[x] Apple") && screen().includes("[x] Pear"));
+    ok("Space marks options", screen().includes("▣ Apple") && screen().includes("▣ Pear"));
     app.shell.handleKey(key("enter", ""));
     ok("then the second question, the first ticked in the strip", screen().includes("Claude asks (2/2) · Color") && screen().includes("✓ Fruits  Color"));
     app.shell.handleKey(key("left", ""));
-    ok("← goes back to the answered question with its marks", screen().includes("Claude asks (1/2) · Fruits") && screen().includes("[x] Apple") && screen().includes("[x] Pear"));
+    ok("← goes back to the answered question with its marks", screen().includes("Claude asks (1/2) · Fruits") && screen().includes("▣ Apple") && screen().includes("▣ Pear"));
     app.shell.handleKey(key("down", ""));
     app.shell.handleKey(key("down", ""));
     app.shell.handleKey(key("char", " "));
-    ok("a mark changed", screen().includes("[x] Plum"));
+    ok("a mark changed", screen().includes("▣ Plum"));
     app.shell.handleKey(key("char", " "));
-    ok("and changed back", screen().includes("[ ] Plum"));
+    ok("and changed back", screen().includes("□ Plum"));
     app.shell.handleKey(key("enter", ""));
     ok("answering again replaces the answer and moves to the question still open", screen().includes("Claude asks (2/2) · Color"));
     app.shell.handleKey(key("right", ""));

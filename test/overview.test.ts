@@ -545,6 +545,24 @@ const main = async (): Promise<void> => {
     eq("Inbox: the cancelled state", a !== null ? str(a["state"]) : "", "cancelled");
   }
 
+  const multiQuestions = JSON.stringify([{ question: "Pick fruit", header: "Fruit", multi: true, options: [{ label: "Apple" }, { label: "Pear" }] }]);
+  const multiReq: unknown = { session: "claude-s5", id: "r-multi", category: "question", name: "", summary: "Pick fruit", detail: "", questions: multiQuestions, choices: [], openedMs: now - 10000 };
+  openRequests = [multiReq];
+  await fakeUntil("Pick fruit");
+  fakeKey("char", " ");
+  fakeKey("down", "");
+  fakeKey("char", " ");
+  const multiPaint = fakePaint(200, 50);
+  ok("Inbox: Space marks a multi question's rows", multiPaint.includes("▣ Apple") && multiPaint.includes("▣ ▸ Pear"));
+  fakeKey("enter", "");
+  await fakeGone("Pick fruit");
+  eq("Inbox: the multi question posts its marks", String(answers.length), "5");
+  {
+    const a = recordOf(answers[4]);
+    eq("Inbox: the multi question's target", a !== null ? str(a["target"]) : "", "claude-s5");
+    ok("Inbox: the multi question's answers keep both marks", a !== null && str(a["answers"]).includes("Apple") && str(a["answers"]).includes("Pear"));
+  }
+
   fakeKey("tab", "");
   fakeKey("tab", "");
   eq("Inbox: two tabs reach Tasks", String(fakeHost.activeIndex()), "2");
