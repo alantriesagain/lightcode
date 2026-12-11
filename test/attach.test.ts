@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { ALT_SCREEN_OFF, CURSOR_SHOW, FOCUS_OFF, MOUSE_OFF, PASTE_OFF } from "@lightstart/light/native/tui/ansi.ts";
 import { HubPaths, HubState } from "../src/hub/protocol.ts";
-import { AttachClient, AttachRun, RESTORE, attachTarget, main, splitDetach } from "../src/modes/attach.ts";
+import { AttachClient, AttachRun, RESTORE, attachTarget, main, splitDetach, type AttachTerminal } from "../src/modes/attach.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const wait = (ms: number): Promise<void> =>
@@ -143,7 +143,7 @@ const mainTest = async (): Promise<void> => {
   await opened;
 
   const input = new PassThrough();
-  const terminalInput = {
+  const terminalInput: AttachTerminal["input"] = {
     isTTY: false,
     on: (event: "data", listener: (chunk: Buffer) => void): unknown => input.on(event, listener),
     removeListener: (event: "data", listener: (chunk: Buffer) => void): unknown => input.removeListener(event, listener),

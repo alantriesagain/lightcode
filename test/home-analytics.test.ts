@@ -1,4 +1,3 @@
-// ffi: @lightstart/plugins/native/ffi.json
 // The analytics view the Overview column draws: five tiles, the activity chart and heatmap at 160
 // columns, the heatmap gone at 120, and the view's text on the painted screen.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
