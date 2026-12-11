@@ -16,18 +16,29 @@ import type { Limits } from "../conversation/session-store.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
 
+/** How long a miss in the agent session index waits before the store is read again (ms). */
+const REINDEX_MS = 5000;
+
 /** A part of a file or folder name: every character outside [A-Za-z0-9._-] becomes "_". */
 const namePart = (text: string): string => text.replace(/[^A-Za-z0-9._-]/g, "_");
 
-/** A session's folder name: the agent and the id, sanitized as one. */
-const sessionPart = (agent: string, id: string): string => namePart(agent + "-" + id);
-
-const metaOf = (value: unknown): SessionRecordMeta | null => {
+/**
+ * A meta as `meta.json` holds it, `folder` the name under sessions/ it was read from. A record
+ * from before lightcode ids has no `agentSession`: its folder `<agent>-<id>` is its lightcode id
+ * and its meta's id is the agent's, so it is read that way without moving the file.
+ */
+const metaOf = (value: unknown, folder: string): SessionRecordMeta | null => {
   const r = recordOf(value);
   if (r === null) return null;
   const m = new SessionRecordMeta();
   m.id = str(r["id"]);
   m.agent = str(r["agent"]);
+  const named = r["agentSession"] !== undefined;
+  m.agentSession = str(r["agentSession"]);
+  if (!named && m.id.length > 0) {
+    m.agentSession = m.id;
+    m.id = folder;
+  }
   m.project = str(r["project"]);
   m.folder = str(r["folder"]);
   m.folders = strs(r["folders"]);
@@ -178,7 +189,7 @@ const skillRunsOf = (lines: string[]): Map<string, SkillRunRecord> => {
   return runs;
 };
 
-/** The records store: sessions/<agent>-<id>/meta.json and events.jsonl, projects/<id>/project.json. */
+/** The records store: sessions/<id>/meta.json and events.jsonl (lightcode's id; `<agent>-<id>` for an old folder), projects/<id>/project.json. */
 export class Records extends JournalSink {
   readonly root: string;
   /** Whether this run's records live in memory only (an empty root): nothing is written. */
@@ -189,6 +200,10 @@ export class Records extends JournalSink {
   onChange: (() => void) | null = null;
   /** The last meta known per agent and id: loaded from disk on first touch, merged on each write. */
   private readonly cache = new Map<string, SessionRecordMeta>();
+  /** Records by their agent's session id (`agent\u0000agentSession`), built once and kept as metas are written, so a resume does not read every meta. */
+  private agentIndex: Map<string, SessionRecordMeta> | null = null;
+  /** When the index was last built from the store (epoch ms). */
+  private indexedMs = 0;
   /** Each folder's project, so a listing reads git once per folder. */
   private readonly projectByFolder = new Map<string, ProjectRecord>();
   /** The timeline of a memory store, per session, oldest lines dropped past MEMORY_EVENTS. */
@@ -216,8 +231,36 @@ export class Records extends JournalSink {
     return agent + "\u0000" + id;
   }
 
-  private sessionDir(agent: string, id: string): string {
-    return join(this.root, "sessions", sessionPart(agent, id));
+  /** A meta is cached by the id its folder is named for; the agent is a field, not part of the path. */
+  private metaKey(id: string): string {
+    return id;
+  }
+
+  /** The key a record's agent session id indexes it under. */
+  private agentKey(agent: string, agentSession: string): string {
+    return agent + "\u0000" + agentSession;
+  }
+
+  /** The index of records by agent session id, built by reading the store once. */
+  private index(): Map<string, SessionRecordMeta> {
+    let index = this.agentIndex;
+    if (index !== null) return index;
+    index = new Map<string, SessionRecordMeta>();
+    this.indexedMs = Date.now();
+    for (const m of this.sessions()) if (m.agentSession.length > 0) index.set(this.agentKey(m.agent, m.agentSession), m);
+    this.agentIndex = index;
+    return index;
+  }
+
+  /** Put `m` in the index once it is built; a new session with no agent name yet is not there. */
+  private indexMeta(m: SessionRecordMeta): void {
+    const index = this.agentIndex;
+    if (index === null || m.agentSession.length === 0) return;
+    index.set(this.agentKey(m.agent, m.agentSession), m);
+  }
+
+  private sessionDir(_agent: string, id: string): string {
+    return join(this.root, "sessions", namePart(id));
   }
 
   private metaPath(agent: string, id: string): string {
@@ -246,11 +289,11 @@ export class Records extends JournalSink {
 
   /** The meta for `agent` and `id`, or a blank one (cached once it is written). */
   private load(agent: string, id: string): SessionRecordMeta {
-    const key = this.keyOf(agent, id);
+    const key = this.metaKey(id);
     const hit = this.cache.get(key);
     if (hit !== undefined) return hit;
     if (this.memory) return new SessionRecordMeta();
-    const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")));
+    const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")), namePart(id));
     if (m !== null) {
       this.cache.set(key, m);
       return m;
@@ -258,8 +301,9 @@ export class Records extends JournalSink {
     return new SessionRecordMeta();
   }
 
-  private wrote(agent: string, id: string, m: SessionRecordMeta): void {
-    this.cache.set(this.keyOf(agent, id), m);
+  private wrote(_agent: string, id: string, m: SessionRecordMeta): void {
+    this.cache.set(this.metaKey(id), m);
+    this.indexMeta(m);
     const fn = this.onChange;
     if (fn !== null) fn();
   }
@@ -389,12 +433,27 @@ export class Records extends JournalSink {
     }
   }
 
+  /** The folder a read of session `id` means: `id` itself when it names a folder, else the record its agent session id names. */
+  private resolveId(agent: string, id: string): string {
+    if (id.length === 0 || this.memory) return this.resolveMemory(agent, id);
+    if (existsSync(this.metaPath(agent, id))) return id;
+    const m = this.findByAgentSession(agent, id);
+    return m !== null ? m.id : id;
+  }
+
+  private resolveMemory(agent: string, id: string): string {
+    if (id.length === 0 || !this.memory) return id;
+    const m = this.findByAgentSession(agent, id);
+    return m !== null ? m.id : id;
+  }
+
   /** A session's transcript text, "" when it has none (or the store is a memory store that never saw it). */
   transcript(agent: string, id: string): string {
-    const memory = this.memTranscripts.get(this.keyOf(agent, id));
+    const session = this.resolveId(agent, id);
+    const memory = this.memTranscripts.get(this.keyOf(agent, session));
     if (memory !== undefined) return memory.join("");
     if (this.memory) return "";
-    return readTextOr(this.transcriptPath(agent, id), "");
+    return readTextOr(this.transcriptPath(agent, session), "");
   }
 
   /** Keep a skill run as a `skill` event of its session, at its startedMs; a later line of its id replaces it. */
@@ -408,7 +467,7 @@ export class Records extends JournalSink {
       endedMs: r.endedMs,
       calls: r.calls,
     };
-    this.event(agent, session, SKILL, r.startedMs, fields);
+    this.event(agent, this.resolveId(agent, session), SKILL, r.startedMs, fields);
   }
 
   /**
@@ -417,15 +476,16 @@ export class Records extends JournalSink {
    * quiet session is a stat; a memory store reads its bounded timeline.
    */
   skillRuns(agent: string, id: string): SkillRunRecord[] {
-    if (this.memory) return [...skillRunsOf(this.memEvents.get(this.keyOf(agent, id)) ?? []).values()];
-    const path = this.eventsPath(agent, id);
+    const session = this.resolveId(agent, id);
+    if (this.memory) return [...skillRunsOf(this.memEvents.get(this.keyOf(agent, session)) ?? []).values()];
+    const path = this.eventsPath(agent, session);
     let size = 0;
     try {
       size = statSync(path).size;
     } catch {
       size = 0;
     }
-    const key = this.keyOf(agent, id);
+    const key = this.keyOf(agent, session);
     let hit = this.skillCache.get(key);
     if (hit === undefined || hit.size !== size) {
       const runs = skillRunsOf(size > 0 ? readTextOr(path, "").split("\n") : []);
@@ -450,6 +510,7 @@ export class Records extends JournalSink {
     copyStore(kept.id.length > 0 || kept.agent.length > 0 ? kept : m, merged);
     merged.id = m.id;
     merged.agent = m.agent;
+    merged.agentSession = m.agentSession.length > 0 ? m.agentSession : kept.agentSession;
     this.writeMeta(merged);
   }
 
@@ -462,6 +523,7 @@ export class Records extends JournalSink {
     if (m.model.length === 0) merged.model = kept.model;
     merged.id = m.id;
     merged.agent = m.agent;
+    merged.agentSession = m.agentSession.length > 0 ? m.agentSession : kept.agentSession;
     if (merged.project.length === 0) merged.project = m.project;
     if (merged.folder.length === 0) merged.folder = m.folder;
     if (merged.folders.length === 0) for (const f of m.folders) merged.folders.push(f);
@@ -523,15 +585,33 @@ export class Records extends JournalSink {
     return kept;
   }
 
-  /** A session's meta, or null when it is not written or does not parse. */
+  /** A session's meta by lightcode id, or by the agent's session id when no folder has that name, or null. */
   readMeta(agent: string, id: string): SessionRecordMeta | null {
-    const key = this.keyOf(agent, id);
+    const key = this.metaKey(id);
     const hit = this.cache.get(key);
     if (hit !== undefined) return hit;
-    if (this.memory) return null;
-    const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")));
-    if (m !== null) this.cache.set(key, m);
-    return m;
+    if (this.memory) return agent.length > 0 ? this.findByAgentSession(agent, id) : null;
+    const m = metaOf(parseJson(readTextOr(this.metaPath(agent, id), "")), namePart(id));
+    if (m !== null) {
+      this.cache.set(key, m);
+      return m;
+    }
+    return agent.length > 0 ? this.findByAgentSession(agent, id) : null;
+  }
+
+  /** The record whose agent named `agentSession`, or null; the index is read once, then follows each write. */
+  findByAgentSession(agent: string, agentSession: string): SessionRecordMeta | null {
+    if (agentSession.length === 0) return null;
+    const key = this.agentKey(agent, agentSession);
+    let hit = this.index().get(key);
+    if (hit !== undefined) return hit;
+    // Another lightcode may have written it since the index was built: read the store once more,
+    // at most every few seconds, so a listing of sessions lightcode never recorded stays one read.
+    const now = Date.now();
+    if (now - this.indexedMs < REINDEX_MS) return null;
+    this.agentIndex = null;
+    hit = this.index().get(key);
+    return hit !== undefined ? hit : null;
   }
 
   /** The journal's look at a session it is about to continue: its meta on disk, or null. */
@@ -615,6 +695,7 @@ export class Records extends JournalSink {
       const m = new SessionRecordMeta();
       m.id = id;
       m.agent = agent;
+      m.agentSession = id;
       m.project = project.id;
       m.folder = real;
       m.folders.push(real);
@@ -681,7 +762,7 @@ export class Records extends JournalSink {
         names = [];
       }
       for (const name of names) {
-        const m = metaOf(parseJson(readTextOr(join(this.root, "sessions", name, "meta.json"), "")));
+        const m = metaOf(parseJson(readTextOr(join(this.root, "sessions", name, "meta.json"), "")), name);
         if (m !== null) out.push(m);
       }
     }
@@ -710,12 +791,15 @@ export class Records extends JournalSink {
     return out;
   }
 
-  /** Session `id` in `folder`'s project or folders, or null. */
+  /** Session `id` (a lightcode id, or an agent session id) in `folder`'s project or folders, or null. */
   findSession(id: string, folder: string): SessionRecordMeta | null {
+    if (id.length === 0) return null;
     const real = realPath(folder);
     const project = this.project(folder).id;
-    for (const m of this.sessions()) {
-      if (m.id !== id) continue;
+    const direct = this.readMeta("", id);
+    if (direct !== null && direct.id === id && (hasString(direct.folders, real) || direct.project === project)) return direct;
+    for (const m of this.index().values()) {
+      if (m.agentSession !== id) continue;
       if (hasString(m.folders, real) || m.project === project) return m;
     }
     return null;
@@ -808,8 +892,9 @@ export class Records extends JournalSink {
   /** The raw event lines at or after `sinceMs`, in order. */
   events(agent: string, id: string, sinceMs: number): string[] {
     const out: string[] = [];
-    const memory = this.memEvents.get(this.keyOf(agent, id));
-    const text = memory !== undefined ? memory.join("") : this.memory ? "" : readTextOr(this.eventsPath(agent, id), "");
+    const session = this.resolveId(agent, id);
+    const memory = this.memEvents.get(this.keyOf(agent, session));
+    const text = memory !== undefined ? memory.join("") : this.memory ? "" : readTextOr(this.eventsPath(agent, session), "");
     for (const line of text.split("\n")) {
       if (line.length === 0) continue;
       const r = recordOf(parseJson(line));

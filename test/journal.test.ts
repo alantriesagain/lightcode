@@ -1,9 +1,9 @@
 // ffi: @lightstart/plugins/native/ffi.json
 // A conversation's journal (src/conversation/journal.ts) over a fake sink: a turn that ends ok with
 // its cost and tokens, one that ends in error, a permission answered by the user and one the agent
-// cancels, a todo list written twice, a subagent started and done, a rate limit, events held until
-// the session id arrives, and a resumed session whose history writes nothing. The meta's state,
-// totals and last outcome follow each step.
+// cancels, a todo list written twice, a subagent started and done, a rate limit, a turn written
+// before the agent names its session, and a resumed session whose history writes nothing. The
+// meta's state, totals and last outcome follow each step.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -61,7 +61,7 @@ const main = async (): Promise<void> => {
   const app = await openLightcode({ folder, plugins: { claude: { projects } } });
   const c = app.host.conversation;
   const sink = new FakeSink();
-  new Journal(sink, c, "claude", "project-1", [folder]);
+  const journal = new Journal(sink, c, "claude", "project-1", [folder]);
 
   /** A record as the CLI wrote it, into the conversation. */
   const feed = (value: unknown): void => c.receive(JSON.stringify(value));
@@ -145,7 +145,8 @@ const main = async (): Promise<void> => {
     ok("every event has a positive time", sink.events[from].at > 0 && sink.events[from + 1].at >= sink.events[from].at);
     const meta = sink.lastMeta();
     eq("meta after the turn: idle, one turn, its totals", str(meta?.state) + " " + String(num(meta?.turns)) + " " + [num(meta?.costUsd), num(meta?.tokensIn), num(meta?.tokensOut), num(meta?.cacheRead), num(meta?.cacheWrite), num(meta?.thinking)].join(","), IDLE + " 1 0.5,10,5,2,3,1");
-    eq("meta names the session and its model", str(meta?.id) + " / " + str(meta?.model), "session-1 / claude-test");
+    eq("meta names the agent's session and its model", str(meta?.agentSession) + " / " + str(meta?.model), "session-1 / claude-test");
+    ok("and lightcode's own id", str(meta?.id).length > 0 && str(meta?.id) !== "session-1");
 
     // A second turn in the same process: Claude Code's result carries the process's running cost
     // (0.75 after 0.5), and the turn's own is the difference.
@@ -370,19 +371,19 @@ const main = async (): Promise<void> => {
     eq("meta stays limited", str(sink.lastMeta()?.state), LIMITED);
   }
 
-  // Events held until the agent names the session.
+  // A turn is written from its first event, under lightcode's id; the agent's id fills in later.
   {
     c.reset();
+    const id = journal.meta.id;
     const from = sink.events.length;
     c.send("early", []);
     feed(userRecord("early"));
-    eq("nothing is written before the session id", String(sink.events.length - from), "0");
+    eq("the turn is written before the agent names the session", kindsSince(from), "turn.start");
+    eq("under lightcode's session id", sink.events[from].session, id);
+    eq("with no agent session yet", str(sink.lastMeta()?.agentSession), "");
     feed(init("session-6"));
-    eq("the held turn is written once the id arrives", kindsSince(from), "turn.start");
-    const held = ev(from, 0);
-    eq("the held event has a positive time and its own fields", str(held?.from) + " " + str(held?.text) + " " + String(sink.events[from].at > 0), "user early true");
-    eq("the held event names the session", sink.events[from].session, "session-6");
-    eq("and its meta", str(sink.lastMeta()?.id), "session-6");
+    eq("the agent's id fills the same record", str(sink.lastMeta()?.id) + " " + str(sink.lastMeta()?.agentSession), id + " session-6");
+    eq("and the event still names lightcode's id", sink.events[from].session, id);
   }
 
   // A resumed session: its history is applied to the model but writes nothing.
@@ -407,7 +408,8 @@ const main = async (): Promise<void> => {
     let recorded = 0;
     for (let i = from; i < sink.events.length; i++) if (sink.events[i].kind !== "process") recorded++;
     eq("a resumed session's history writes no events", String(recorded), "0");
-    eq("its meta is the resumed session, with no turns yet", str(sink.lastMeta()?.id) + " " + String(num(sink.lastMeta()?.turns)), sid + " 0");
+    eq("its meta is the resumed agent session, with no turns yet", str(sink.lastMeta()?.agentSession) + " " + String(num(sink.lastMeta()?.turns)), sid + " 0");
+    ok("under a lightcode id of its own", str(sink.lastMeta()?.id).length > 0 && str(sink.lastMeta()?.id) !== sid);
     eq("and no tokens from the history", String(num(sink.lastMeta()?.tokensIn)), "0");
   }
 

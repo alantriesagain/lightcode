@@ -50,8 +50,9 @@ const main = async (): Promise<void> => {
   if (records === null) throw new Error("no records");
   const rr = records.records;
   if (rr === null) throw new Error("no records root");
-  const metaPath = join(root, "sessions", "claude-sess-1", "meta.json");
-  const eventsPath = join(root, "sessions", "claude-sess-1", "events.jsonl");
+  const sid = w.host.session.journal !== null ? w.host.session.journal.meta.id : "";
+  const metaPath = join(root, "sessions", sid, "meta.json");
+  const eventsPath = join(root, "sessions", sid, "events.jsonl");
   const meta = (): Meta => JSON.parse(readFileSync(metaPath, "utf8")) as Meta;
 
   eq("the old row was imported", records.session("old-1", folder)?.title ?? "none", "Old session");
@@ -94,8 +95,9 @@ const main = async (): Promise<void> => {
   c2.receive(JSON.stringify(init("sess-2")));
   c2.receive(JSON.stringify(userRecord("second")));
   c2.receive(JSON.stringify(resultRecord(0.25)));
+  const sid2 = w2.host.session.journal !== null ? w2.host.session.journal.meta.id : "";
   ok("the first session's meta stays", existsSync(metaPath) && String(meta().title) === "My own title");
-  ok("and the second's is written", existsSync(join(root, "sessions", "claude-sess-2", "meta.json")));
+  ok("and the second's is written", sid2 !== sid && existsSync(join(root, "sessions", sid2, "meta.json")));
   const again = new Records(root);
   again.project(folder);
   again.importFolder(folder, again.project(folder));

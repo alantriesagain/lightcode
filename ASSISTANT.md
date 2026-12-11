@@ -40,9 +40,9 @@ memory.
 | Path | Writer | What it holds |
 |---|---|---|
 | `projects/<id>/project.json` | any lightcode that sees the project, written whole (each writes the same) | `{id, name, rootCommit, folders, createdMs}`; the id is the repository's root commit, as the peers daemon names a repository, else a hash of the real path; a worktree joins its repository |
-| `sessions/<agent>-<id>/meta.json` | the lightcode running the session, written whole | `{id, agent, project, folder, folders, title, state, task, startedMs, updatedMs, totals, outcome, pid, transcript}`; `state` is working, waiting, idle, failed, limited or stopped |
-| `sessions/<agent>-<id>/events.jsonl` | the same, appended | the session's timeline (below) |
-| `sessions/<agent>-<id>/transcript.jsonl` | the same, appended | the whole conversation, agent-neutral, one batch of events per line `{v, at, events}`; lightcode can draw it without the agent |
+| `sessions/<id>/meta.json` | the lightcode running the session, written whole | `{id, agent, agentSession, project, folder, folders, title, state, task, startedMs, updatedMs, totals, outcome, pid, transcript}`; `id` is lightcode's session id (the folder), `agentSession` the agent's own ("" until it names one); `state` is working, waiting, idle, failed, limited or stopped |
+| `sessions/<id>/events.jsonl` | the same, appended | the session's timeline (below) |
+| `sessions/<id>/transcript.jsonl` | the same, appended | the whole conversation, agent-neutral, one batch of events per line `{v, at, events}`; lightcode can draw it without the agent |
 | `projects/<id>/tasks.jsonl` | the hub (`src/hub/tasks.ts`) | task revisions `{id, rev, title, state, sessions, by, note}`, `state` one of todo, doing, blocked, done, dropped |
 | `projects/<id>/history.jsonl` | appended by each lightcode | the prompts sent in the project, for the composer's history; never rewritten in place |
 

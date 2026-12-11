@@ -9,7 +9,7 @@ import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { num, recordOf } from "@lightstart/lib/json.ts";
-import { TASK_STATES } from "../conversation/journal-types.ts";
+import { TASK_STATES, sessionKeyOf } from "../conversation/journal-types.ts";
 import { SubagentRunReport } from "../conversation/journal.ts";
 import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
 import type { Records } from "../services/records.ts";
@@ -29,7 +29,7 @@ const LISTS_MAX = 200;
 const EVENTS_MAX = 200;
 const EVENTS_DEFAULT = 100;
 
-const sessionKey = (m: SessionRecordMeta): string => m.agent + "-" + m.id;
+const sessionKey = (m: SessionRecordMeta): string => sessionKeyOf(m);
 
 const sessionText = (m: SessionRecordMeta): string =>
   objectText(

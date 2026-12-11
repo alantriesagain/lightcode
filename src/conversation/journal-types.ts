@@ -2,8 +2,9 @@
 // meta (a whole record, written over as it changes), its events (a timeline, appended) and its
 // transcript (the conversation itself, appended). The conversation's journal makes them
 // (journal.ts, transcript.ts) and hands them to a sink; the app's records store
-// (src/services/records.ts) keeps them under ~/.lightcode/records/sessions/<agent>-<id>/, as
-// meta.json, events.jsonl and transcript.jsonl. An event line is
+// (src/services/records.ts) keeps them under ~/.lightcode/records/sessions/<lightcode id>/, as
+// meta.json, events.jsonl and transcript.jsonl. lightcode names the session when it starts and the
+// agent's own id follows in the meta's `agentSession`; an event line is
 // `{"v":1,"at":<epoch ms>,"kind":<kind>, ...fields}`. A transcript line is
 // `{"v":1,"at":<epoch ms>,"events":[<event>, ...]}`: the agent-neutral events of event-types.ts as
 // the agent plugin sent them, one batch per line. Streaming text deltas are folded into one text
@@ -65,6 +66,14 @@
 /** The version an event line and a meta carry (`v`). */
 export const JOURNAL_VERSION = 1;
 
+/** A new lightcode session id: the start time in base36, a dash, and six random base36 characters (time-sortable and short). */
+export const newSessionId = (): string => {
+  const chars = "0123456789abcdefghijklmnopqrstuvwxyz";
+  let tail = "";
+  for (let i = 0; i < 6; i++) tail += chars.charAt(Math.floor(Math.random() * chars.length));
+  return Date.now().toString(36) + "-" + tail;
+};
+
 export const TURN_START = "turn.start";
 export const TURN_END = "turn.end";
 export const REQUEST_OPEN = "request.open";
@@ -101,9 +110,11 @@ export const STOPPED = "stopped";
 
 /** A session's record as meta.json keeps it (toJson builds the literal written). */
 export class SessionRecordMeta {
-  /** The agent's session id, and the agent's id ("claude", or a plugin agent's). */
+  /** lightcode's session id (the records folder `sessions/<id>/`), and the agent's id ("claude", or a plugin agent's). */
   id = "";
   agent = "";
+  /** The agent's own session id (Claude Code's, the ACP agent's): "" until it names one. */
+  agentSession = "";
   /** The project's id (records' projects/<id>/) and the folder the session started in (its real path). */
   project = "";
   folder = "";
@@ -157,6 +168,7 @@ export class SessionRecordMeta {
       v: JOURNAL_VERSION,
       id: this.id,
       agent: this.agent,
+      agentSession: this.agentSession,
       project: this.project,
       folder: this.folder,
       folders,
@@ -189,13 +201,16 @@ export class SessionRecordMeta {
   }
 }
 
+/** A session's key in listings and queries: the agent and its own session id (a record from before lightcode ids keeps its id). */
+export const sessionKeyOf = (m: SessionRecordMeta): string => m.agent + "-" + (m.agentSession.length > 0 ? m.agentSession : m.id);
+
 /** Where a session's journal goes: the app's records store, or a test's. */
 export abstract class JournalSink {
   /** Append event `kind` at `at` (epoch ms) with `fields`, a literal of the kind's fields (no class instances). */
   abstract event(agent: string, session: string, kind: string, at: number, fields: unknown): void;
   /** Append one transcript line for `session`: `events` at `at` (epoch ms), a literal list of plain events (no class instances). A sink that keeps no transcript does nothing. */
   transcriptEvents(_agent: string, _session: string, _at: number, _events: unknown): void {}
-  /** Write session `m.agent`/`m.id`'s meta whole. */
+  /** Write session `m.id`'s meta whole, for `m.agent`. */
   abstract meta(m: SessionRecordMeta): void;
 }
 

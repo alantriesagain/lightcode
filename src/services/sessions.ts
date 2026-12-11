@@ -31,7 +31,8 @@ export interface RowSignal<T> {
 
 const sessionOf = (m: SessionRecordMeta): SessionMeta => {
   const s = new SessionMeta();
-  s.id = m.id;
+  s.id = m.agentSession.length > 0 ? m.agentSession : m.id;
+  s.recordId = m.id;
   s.folder = m.folder;
   for (const f of m.folders) s.folders.push(f);
   s.title = m.title;
@@ -139,6 +140,7 @@ export class SessionRecords extends SessionStore {
     if (found !== null) return found;
     const m = new SessionMeta();
     m.id = id;
+    m.recordId = id;
     m.folder = folder;
     m.createdMs = Date.now();
     this.pending.set(id, m);
@@ -153,8 +155,9 @@ export class SessionRecords extends SessionStore {
     const project = records.project(m.folder);
     const real = realPath(m.folder);
     const sm = new SessionRecordMeta();
-    sm.id = id;
+    sm.id = m.recordId.length > 0 ? m.recordId : id;
     sm.agent = m.agent;
+    sm.agentSession = id;
     sm.project = project.id;
     sm.folder = real;
     sm.folders.push(real);

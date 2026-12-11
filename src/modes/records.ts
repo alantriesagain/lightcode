@@ -254,19 +254,15 @@ export const runRecords = (argv: readonly string[], out: (line: string) => void,
 
   if (command === "show") {
     const spec = positional.length > 1 ? positional[1] : "";
+    // A lightcode id names its folder; an older `<agent>-<agent session id>` key is looked up by the agent's id.
+    let m = records.readMeta("", spec);
     const dash = spec.indexOf("-");
-    if (dash <= 0 || dash === spec.length - 1) {
-      out(USAGE);
-      return 2;
-    }
-    const agent = spec.slice(0, dash);
-    const id = spec.slice(dash + 1);
-    const m = records.readMeta(agent, id);
+    if (m === null && dash > 0 && dash !== spec.length - 1) m = records.findByAgentSession(spec.slice(0, dash), spec.slice(dash + 1));
     if (m === null) {
       out("no session " + spec);
       return 1;
     }
-    const timeline = sessionTimeline(records, agent, id);
+    const timeline = sessionTimeline(records, m.agent, m.id);
     if (json) {
       out(JSON.stringify(metaJson(m)));
       for (const e of timeline) out(JSON.stringify(eventJson(e)));

@@ -13,19 +13,25 @@ running lightcode; a line being written may be incomplete, so skip a line that d
 | `projects/<project>/tasks.jsonl` | The project's tasks, one line per revision; the last line of an id is the task now. Written by the hub alone. |
 | `projects/<project>/history.jsonl` | The prompts sent in the project's sessions, for the composer's history. |
 | `limits/<agent>.jsonl` | The account's rate limits over time, a line each time the agent reports them: `{v, at, fiveHour, fiveHourResets, week, weekResets}` (percent used, epoch seconds). |
-| `sessions/<agent>-<id>/meta.json` | The session now (below), rewritten whole as it changes. |
-| `sessions/<agent>-<id>/events.jsonl` | The session's timeline, one event per line, appended. |
-| `sessions/<agent>-<id>/transcript.jsonl` | The whole conversation, agent-neutral, one batch of events per line, appended (below). |
+| `sessions/<id>/meta.json` | The session now (below), rewritten whole as it changes. |
+| `sessions/<id>/events.jsonl` | The session's timeline, one event per line, appended. |
+| `sessions/<id>/transcript.jsonl` | The whole conversation, agent-neutral, one batch of events per line, appended (below). |
 
-A session's key is `<agent>-<id>`: the agent (`claude`, or an ACP agent's id such as `opencode` or
-`harness`) and the agent's own session id. The folder under `sessions/` is that key with every
-character outside `A-Za-z0-9._-` replaced by `_`.
+A session's folder is lightcode's own session id: `<epoch ms in base36>-<six random base36
+characters>`, made when the session starts, with every character outside `A-Za-z0-9._-` replaced by
+`_`. The meta says which agent ran it (`agent`: `claude`, or an ACP agent's id such as `opencode` or
+`harness`) and the agent's own session id (`agentSession`, "" until the agent names one). A session
+key in listings and queries is `<agent>-<agentSession>`, the agent and the agent's own id.
+
+A folder from before lightcode ids is named `<agent>-<id>` and its meta has no `agentSession`: it is
+read with the folder name as lightcode's id and its meta's `id` as the agent's session id, without
+moving the file.
 
 ## A session's meta
 
 | Field | Meaning |
 |---|---|
-| `id`, `agent` | The agent's session id and the agent. |
+| `id`, `agent`, `agentSession` | lightcode's session id (the folder), the agent (`claude`, or an ACP agent's id), and the agent's own session id ("" until it names one). |
 | `project`, `folder`, `folders` | The project id, the folder the session started in, every folder it may write in. |
 | `title`, `titleBy` | The title, and who gave it (`claude` for the cheap model's, `user` for /rename). |
 | `state` | `working` (a turn runs), `waiting` (a request waits for the user), `idle`, `failed` (the last turn ended in error), `limited` (a rate limit holds it), `stopped` (its process ended). A session whose lightcode quit without saying so may still read `working`; the hub's live list is the truth for what runs now. |
@@ -77,8 +83,8 @@ agent-neutral events, as the agent plugin sent them, so lightcode can draw it wi
 Every line is `{"v":1,"at":<epoch ms>,"events":[<event>, ...]}`. A line's `at` is its events' time;
 an `at` event inside the list is not kept. Streaming text deltas are folded into one `text` event
 when their block closes, and a call's streaming `partial` input is dropped when its whole `input`
-follows. The process's state and the live status are not written. Events that happen before the
-agent names its session are held and written once the session event names it, as in the journal.
+follows. The process's state and the live status are not written. The session's id is lightcode's
+from the first event, so every event is written as it comes, before the agent names its own session.
 A turn a Claude Code batch opens from a message the user queued gets a `turn` event written before
 the batch's first block, so a replay keeps the prompt.
 

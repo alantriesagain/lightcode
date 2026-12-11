@@ -1,7 +1,8 @@
 // One conversation's journal (ASSISTANT.md, Records and The journal): it follows the live events the
 // conversation applies and hands the session's meta and timeline to a JournalSink, agent-neutral.
-// Events that happen before the agent names its session are held and written once it does; a
-// resumed session's history is read through the same path and produces nothing.
+// lightcode names the session itself when it starts, so its events are written from the first one;
+// the agent's own id is a field of the meta, filled when the agent names it. A resumed session's
+// history is read through the same path and produces nothing.
 import { spawnSync } from "node:child_process";
 import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
@@ -58,20 +59,8 @@ import {
   TURN_START,
   WAITING,
   WORKING,
+  newSessionId,
 } from "./journal-types.ts";
-
-/** An event line held until the session has an id. */
-class HeldEvent {
-  kind: string;
-  at: number;
-  fields: unknown;
-
-  constructor(kind: string, at: number, fields: unknown) {
-    this.kind = kind;
-    this.at = at;
-    this.fields = fields;
-  }
-}
 
 /** A message sent, waiting for the turn it opens (its sender travels with it). */
 class Sender {
@@ -274,9 +263,8 @@ export class Journal {
   /** The conversation's own events, whole, as transcript.jsonl keeps them. */
   readonly transcript: Transcript;
   private readonly conversation: Conversation;
-  /** Event lines waiting for the session id. */
-  private held: HeldEvent[] = [];
-  private known = false;
+  /** Whether a session has begun (an event, a name or a resume): its meta is written only then. */
+  private begun = false;
   /** Reading a resumed session's history: its events are applied but not recorded. */
   private history = false;
   private totals = new TurnTotals();
@@ -327,6 +315,8 @@ export class Journal {
     this.sink = sink;
     this.conversation = conversation;
     this.transcript = new Transcript(sink, agent);
+    this.meta.id = newSessionId();
+    this.transcript.setSession(this.meta.id);
     this.meta.agent = agent;
     this.meta.project = project;
     this.meta.task = task;
@@ -377,11 +367,13 @@ export class Journal {
     return block;
   }
 
-  /** A new session (a reset or a resume): what the old one held is dropped, its totals start over. */
-  startSession(): void {
+  /** A new session (a reset, or a resume before its record is adopted): a fresh lightcode id, its totals start over. */
+  startSession(write = false): void {
     this.processStop("reset");
     this.transcript.reset();
-    this.meta.id = "";
+    this.meta.id = newSessionId();
+    this.meta.agentSession = "";
+    this.transcript.setSession(this.meta.id);
     this.meta.turns = 0;
     this.meta.costUsd = 0;
     this.meta.tokensIn = 0;
@@ -392,9 +384,8 @@ export class Journal {
     this.meta.outcome = "";
     this.meta.reason = "";
     this.meta.startedMs = Date.now();
-    this.known = false;
+    this.begun = false;
     this.history = false;
-    this.held = [];
     this.totals = new TurnTotals();
     this.end = null;
     this.senders = [];
@@ -419,6 +410,24 @@ export class Journal {
     this.lastSummaryTurns = 0;
     this.meta.summary = "";
     this.clearIdleSummary();
+    if (write) {
+      this.begun = true;
+      this.writeMeta();
+    }
+  }
+
+  /**
+   * Continue the lightcode session `id` (existing, or the fresh one `startSession` just made) as the
+   * agent's session `agentSession`: its transcript goes on in the same folder and the totals it had
+   * are kept.
+   */
+  continueSession(id: string, agentSession: string, costUsd: number, thinking: number): void {
+    this.meta.id = id;
+    this.meta.agentSession = agentSession;
+    this.meta.costUsd = costUsd;
+    this.meta.thinking = thinking;
+    this.transcript.setSession(id);
+    this.begun = true;
     this.writeMeta();
   }
 
@@ -426,7 +435,7 @@ export class Journal {
   setFolders(folders: string[]): void {
     this.meta.folders = [];
     for (const f of folders) this.meta.folders.push(f);
-    this.writeMeta();
+    if (this.begun) this.writeMeta();
   }
 
   /** The session gained folder `path` (api.folders.add): recorded now, and in its meta. */
@@ -535,7 +544,7 @@ export class Journal {
   processStart(): void {
     if (this.processRunning) return;
     this.processRunning = true;
-    const why = this.lastStopWhy === "restart" ? "restart" : this.meta.id.length === 0 && this.conversation.resumeId.length > 0 ? "resume" : "new";
+    const why = this.lastStopWhy === "restart" ? "restart" : this.conversation.resumeId.length > 0 && this.meta.agentSession === this.conversation.resumeId ? "resume" : "new";
     this.lastStopWhy = "";
     this.emit(PROCESS, Date.now(), { phase: "start", why: why, pid: process.pid });
   }
@@ -686,27 +695,12 @@ export class Journal {
     if (event.id.length > 0) this.nameSession(event.id);
   }
 
-  /** The agent named its session: events held for it are written now. */
+  /** The agent named its session: its id becomes the meta's `agentSession`, the lightcode id stays. */
   private nameSession(id: string): void {
-    if (!this.known) {
-      this.meta.id = id;
-      this.known = true;
-      // A resumed session keeps the cost and thinking it already had: the journal is their source.
-      const store = this.conversation.store;
-      const prior = store !== null ? store.session(id, this.meta.folder) : null;
-      if (prior !== null) {
-        this.meta.costUsd += prior.costUsd;
-        this.meta.thinking += prior.thinkingTokens;
-      }
-      for (const held of this.held) this.sink.event(this.meta.agent, this.meta.id, held.kind, held.at, held.fields);
-      this.held = [];
-      this.writeMeta();
-      return;
-    }
-    if (this.meta.id !== id) {
-      this.meta.id = id;
-      this.writeMeta();
-    }
+    if (this.meta.agentSession === id) return;
+    this.meta.agentSession = id;
+    this.begun = true;
+    this.writeMeta();
   }
 
   private openRequest(id: string, kind: string, name: string, summary: string, at: number): void {
@@ -998,15 +992,12 @@ export class Journal {
 
   private emit(kind: string, at: number, fields: unknown): void {
     const time = at > 0 ? at : Date.now();
-    if (!this.known) {
-      this.held.push(new HeldEvent(kind, time, fields));
-      return;
-    }
+    this.begun = true;
     this.sink.event(this.meta.agent, this.meta.id, kind, time, fields);
   }
 
   private writeMeta(): void {
-    if (!this.known) return;
+    if (!this.begun) return;
     const conversation = this.conversation;
     const info = this.info;
     this.meta.folder = conversation.folder;

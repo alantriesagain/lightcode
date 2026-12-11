@@ -286,7 +286,7 @@ export class SessionController extends Controller {
     if (j !== null) {
       l.project = j.meta.project;
       l.agent = j.meta.agent.length > 0 ? j.meta.agent : l.agent;
-      l.session = j.meta.id.length > 0 ? j.meta.id : l.session;
+      l.session = j.meta.agentSession.length > 0 ? j.meta.agentSession : l.session;
       l.state = j.meta.state;
       l.task = j.meta.task;
       l.turns = j.meta.turns;

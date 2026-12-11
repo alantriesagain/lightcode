@@ -1,7 +1,7 @@
 // The conversation itself, agent-neutral (REMOTE.md, The transcript): it follows the live events the
 // conversation applies and writes them to a session's transcript.jsonl through a JournalSink, one
-// line per batch. Streaming text is folded into one event when its block closes, and events that
-// happen before the agent names its session are held until it does, as the journal's are. A reader
+// line per batch. Streaming text is folded into one event when its block closes. lightcode names the
+// session before the first event, so the transcript is written from that first event. A reader
 // rebuilds a ChatModel and StatusInfo from the lines without the agent.
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { ChatModel } from "./model.ts";
@@ -24,76 +24,45 @@ class Fold {
   }
 }
 
-/** The session an event names, "" when it names none. */
-const sessionOf = (e: unknown): string => {
-  const r = recordOf(e);
-  if (r === null) return "";
-  const type = str(r["type"]);
-  if (type === "session") return str(r["id"]);
-  if (type === "info") {
-    const fields = recordOf(r["fields"]);
-    return fields !== null ? str(fields["sessionId"]) : "";
-  }
-  return "";
-};
-
 /**
  * Writes a conversation's events to a session's transcript.jsonl, one line
  * `{"v":1,"at":<epoch ms>,"events":[...]}` per event. Text deltas are accumulated per block and
  * written once, when the block closes or the turn ends; a call's partial input is dropped when its
- * whole input follows. Events before the session id are held and written once it is known.
+ * whole input follows. lightcode names the session before the first event, so every one is written.
  */
 export class Transcript {
   private readonly sink: JournalSink;
   private agent: string;
-  private id = "";
-  private known = false;
+  private id: string;
   /** The time an `at` event set, used for the lines written until the next one (0: write now). */
   private clock = 0;
-  /** Raw events waiting for the session id. */
-  private held: unknown[] = [];
   private readonly folds = new Map<string, Fold>();
 
-  constructor(sink: JournalSink, agent: string) {
+  constructor(sink: JournalSink, agent: string, id = "") {
     this.sink = sink;
     this.agent = agent;
+    this.id = id;
   }
 
   setAgent(agent: string): void {
     this.agent = agent;
   }
 
-  /** A new session (a reset, a resume or an agent change): what the old one held is written to it, then dropped. */
+  /** The lightcode session the lines now go to. */
+  setSession(id: string): void {
+    this.id = id;
+  }
+
+  /** A new session (a reset, a resume or an agent change): the old session's open folds are written to it, then dropped. */
   reset(): void {
     this.flushAll();
-    this.held = [];
     this.folds.clear();
-    this.known = false;
-    this.id = "";
     this.clock = 0;
   }
 
   /** One batch of raw event objects, as the agent's plugin sent them. */
   observe(events: unknown): void {
-    for (const e of listOf(events)) this.raw(e);
-  }
-
-  private raw(e: unknown): void {
-    if (!this.known) {
-      const id = sessionOf(e);
-      if (id.length === 0) {
-        this.held.push(e);
-        return;
-      }
-      this.id = id;
-      this.known = true;
-      const held = this.held;
-      this.held = [];
-      for (const h of held) this.handle(h);
-      this.handle(e);
-      return;
-    }
-    this.handle(e);
+    for (const e of listOf(events)) this.handle(e);
   }
 
   private handle(e: unknown): void {
@@ -218,10 +187,7 @@ export class Transcript {
   }
 
   private write(e: unknown): void {
-    if (!this.known) {
-      this.held.push(e);
-      return;
-    }
+    if (this.id.length === 0) return;
     const at = this.clock > 0 ? this.clock : Date.now();
     this.sink.transcriptEvents(this.agent, this.id, at, [e]);
   }

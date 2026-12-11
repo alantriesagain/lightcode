@@ -3,7 +3,7 @@
 // `records.events`, parses each line only long enough to read it into a class, and answers classes
 // (never interfaces in arrays). Times are epoch ms; a `since` of 0 means everything.
 import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-import { TASK_STATES, TURN_END } from "../conversation/journal-types.ts";
+import { TASK_STATES, TURN_END, sessionKeyOf } from "../conversation/journal-types.ts";
 import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
 import type { Records } from "./records.ts";
 
@@ -157,7 +157,7 @@ const addTurn = (row: CostRow, session: string, t: TurnEnd): void => {
 };
 
 const keyOf = (m: SessionRecordMeta, by: string, t: TurnEnd): string => {
-  const session = m.agent + "-" + m.id;
+  const session = sessionKeyOf(m);
   if (by === "session") return session;
   if (by === "day") return dayOf(t.at);
   return m.project;
@@ -210,7 +210,7 @@ export const sessionTimeline = (records: Records, agent: string, id: string): Ti
 export const costBy = (records: Records, by: string, since: number): CostRow[] => {
   const rows: CostRow[] = [];
   for (const m of records.sessions()) {
-    const session = m.agent + "-" + m.id;
+    const session = sessionKeyOf(m);
     for (const line of records.events(m.agent, m.id, since)) {
       const r = recordOf(parseJson(line));
       if (r === null || str(r["kind"]) !== TURN_END) continue;
@@ -232,7 +232,7 @@ export const outcomes = (records: Records, since: number, project: string): Outc
   }
   for (const m of records.sessions()) {
     if (project !== "" && m.project !== project) continue;
-    const session = m.agent + "-" + m.id;
+    const session = sessionKeyOf(m);
     for (const line of records.events(m.agent, m.id, since)) {
       const r = recordOf(parseJson(line));
       if (r === null || str(r["kind"]) !== TURN_END) continue;

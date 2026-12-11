@@ -64,7 +64,7 @@ journal.updatedMs = Date.now();
 records.meta(journal);
 const saved = records.readMeta("claude", "s-1");
 ok("a record saved lands in the records store at once", saved !== null && saved.title === "Fix the parser" && saved.titleBy === "user" && saved.costUsd === 0.5);
-ok("in its meta.json", readFileSync(join(root, "sessions", "claude-s-1", "meta.json"), "utf8").includes("Fix the parser"));
+ok("in its meta.json", readFileSync(join(root, "sessions", "s-1", "meta.json"), "utf8").includes("Fix the parser"));
 m.contextWindow = 1000000;
 m.baseCommit = "abc123";
 kept.saveSession(m);

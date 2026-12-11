@@ -6,7 +6,10 @@
 import type { SessionsRow } from "../../.light/models.ts";
 
 export class SessionMeta {
+  /** The agent's session id. */
   id = "";
+  /** lightcode's own record id (the records folder), when a record has one ("" before it is known). */
+  recordId = "";
   folder = "";
   /** Every folder the session may write in, the one it started in first. */
   folders: string[] = [];

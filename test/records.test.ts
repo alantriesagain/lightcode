@@ -110,7 +110,7 @@ const main = async (): Promise<void> => {
   eq("no note on a good write", noted, "");
 
   records.event("claude", "a/b c", "note", 500, { kind: "finding", tag: "finding", text: "slash", by: "user" });
-  ok("id with slash and space names a folder", existsSync(join(root, "sessions", "claude-a_b_c", "events.jsonl")));
+  ok("id with slash and space names a folder", existsSync(join(root, "sessions", "a_b_c", "events.jsonl")));
   const guarded = JSON.parse(records.events("claude", "a/b c", 0)[0]) as EventLine;
   eq("a field named kind leaves the line's kind", String(guarded.kind) + " " + String(guarded.tag), "note finding");
   eqn("event read under the sanitized folder", records.events("claude", "a/b c", 0).length, 1);

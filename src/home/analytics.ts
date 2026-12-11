@@ -21,6 +21,7 @@ import {
   TURN_START,
   WAITING,
   WORKING,
+  sessionKeyOf,
 } from "../conversation/journal-types.ts";
 import type { SessionRecordMeta } from "../conversation/journal-types.ts";
 import type { Limits } from "../conversation/session-store.ts";
@@ -505,7 +506,8 @@ export class Analytics {
   private events(agent: string, id: string): Ev[] {
     if (this.records.memory) return eventsOf(this.records.events(agent, id, 0));
     const key = this.keyOf(agent, id);
-    const path = join(this.records.root, "sessions", namePart(agent + "-" + id), "events.jsonl");
+    const record = this.records.readMeta(agent, id);
+    const path = join(this.records.root, "sessions", namePart(record !== null ? record.id : id), "events.jsonl");
     let size = 0;
     try {
       size = statSync(path).size;
@@ -573,7 +575,7 @@ export class Analytics {
     let openNow = 0;
 
     for (const m of this.records.sessions()) {
-      const key = m.agent + "-" + m.id;
+      const key = sessionKeyOf(m);
       const events = this.eventsOfMeta(m);
       const answered = new Set<string>();
       for (const e of events) if (e.kind === REQUEST_ANSWER && e.id.length > 0) answered.add(e.id);
@@ -691,7 +693,7 @@ export class Analytics {
     }
     const markers: ActivityMarker[] = [];
     for (const m of this.records.sessions()) {
-      const key = m.agent + "-" + m.id;
+      const key = sessionKeyOf(m);
       for (const e of this.eventsOfMeta(m)) {
         if (e.at < start || e.at > now) continue;
         if (e.kind === TURN_END) {
@@ -758,7 +760,7 @@ export class Analytics {
     const todayStart = startOfDay(now);
     const marks: LiveMark[] = [];
     for (const m of this.records.sessions()) {
-      const key = m.agent + "-" + m.id;
+      const key = sessionKeyOf(m);
       let prompt = "";
       for (const e of this.eventsOfMeta(m)) {
         if (e.kind === TURN_START) prompt = e.text;
@@ -856,7 +858,7 @@ export class Analytics {
   private rowOfMeta(meta: SessionRecordMeta, live: LiveLightcode | null, now: number): SessionRow {
     const todayStart = startOfDay(now);
     const names = this.projectNames();
-    const key = meta.agent + "-" + meta.id;
+    const key = sessionKeyOf(meta);
     const project = live !== null && live.project.length > 0 ? live.project : meta.project;
     const row = new SessionRow();
     row.key = key;
@@ -909,7 +911,7 @@ export class Analytics {
     const seen = new Set<string>();
     const rows: SessionRow[] = [];
     for (const m of this.records.sessions()) {
-      const key = m.agent + "-" + m.id;
+      const key = sessionKeyOf(m);
       seen.add(key);
       const l = live.get(key);
       rows.push(this.rowOfMeta(m, l !== undefined ? l : null, now));
@@ -1064,7 +1066,7 @@ export class Analytics {
     for (const l of this.lightcodes) if (l.agent.length > 0 || l.session.length > 0) live.set(l.key(), l);
     const rows: DoneRow[] = [];
     for (const m of this.records.sessions()) {
-      const key = m.agent + "-" + m.id;
+      const key = sessionKeyOf(m);
       const l = live.get(key);
       const state = l !== undefined ? l.state : m.state;
       if (state !== IDLE && state !== STOPPED) continue;
@@ -1136,7 +1138,7 @@ export class Analytics {
 
   /** Session `key`'s subagents, oldest first. */
   subagentsOf(key: string): SubagentRow[] {
-    for (const m of this.records.sessions()) if (m.agent + "-" + m.id === key) return this.subagents(m.agent, m.id);
+    for (const m of this.records.sessions()) if (sessionKeyOf(m) === key) return this.subagents(m.agent, m.id);
     return [];
   }
 
@@ -1146,7 +1148,7 @@ export class Analytics {
     for (const l of this.lightcodes) if (l.agent.length > 0 || l.session.length > 0) live.set(l.key(), l);
     const names = this.projectNames();
     for (const m of this.records.sessions()) {
-      if (m.agent + "-" + m.id !== key) continue;
+      if (sessionKeyOf(m) !== key) continue;
       const l = live.get(key);
       const row = new SessionDetail();
       row.key = key;
@@ -1192,7 +1194,7 @@ export class Analytics {
     const names = this.projectNames();
     const out: WaitingRequest[] = [];
     for (const m of this.records.sessions()) {
-      const key = m.agent + "-" + m.id;
+      const key = sessionKeyOf(m);
       const events = this.eventsOfMeta(m);
       const answered = new Set<string>();
       for (const e of events) if (e.kind === REQUEST_ANSWER && e.id.length > 0) answered.add(e.id);

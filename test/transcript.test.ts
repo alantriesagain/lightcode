@@ -3,7 +3,7 @@
 // thinking, tool calls with results and an edit) is applied live through the plugin while the
 // writer fills an in-memory sink, then the written lines rebuild the same model without the agent.
 // An ACP-shaped stream that sends only text deltas renders the same, and its file is shorter than
-// the stream. Events before the session id are held and written once it is known.
+// the stream. A line is written from the first event, under lightcode's id, before the agent names its session.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,22 +153,24 @@ const main = async (): Promise<void> => {
     ok("the folded transcript has fewer lines than the stream had events", sink.lines.length < fed);
   }
 
-  // Events before the session id are held, then written to the session the id names.
+  // The first event is written at once, under lightcode's id, before the agent names its session.
   {
     c.reset();
     const sink = new FakeSink();
     const journal = new Journal(sink, c, "claude", "project-1", [folder]);
+    const id = journal.meta.id;
     const model = c.model;
     journal.recordTranscript([{ type: "turn", text: "early" }]);
     applyEvents(model, c.info, [{ type: "turn", text: "early" }], journal);
-    eq("nothing is written before the session id", String(sink.lines.length), "0");
+    eq("the first event is written before the agent names its session", sink.sessions.join(","), "claude-" + id);
     const session: unknown[] = [{ type: "session", id: "early-1", model: "claude-test", cwd: folder }];
     journal.recordTranscript(session);
     applyEvents(model, c.info, session, journal);
     const end: unknown[] = [{ type: "end", error: false, reason: "", status: "success", durationMs: 1, costUsd: 0, text: "ok" }];
     journal.recordTranscript(end);
     applyEvents(model, c.info, end, journal);
-    eq("the held event is written for the session", sink.sessions.join(","), "claude-early-1,claude-early-1,claude-early-1");
+    eq("every line goes to lightcode's session, before and after the agent's id", sink.sessions.join(","), "claude-" + id + ",claude-" + id + ",claude-" + id);
+    eq("and the agent's id is in the meta", journal.meta.agentSession, "early-1");
     const replay = replayTranscript(sink.text());
     eq("the replay has the early prompt", String(replay.model.turns.length), "1");
     ok("and its text", replay.model.turns.length > 0 && replay.model.turns[0].prompt !== null && replay.model.turns[0].prompt?.text === "early");

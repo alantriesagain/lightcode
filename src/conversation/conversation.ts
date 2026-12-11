@@ -153,10 +153,18 @@ export class Conversation {
 
   /** Stop the agent and start over with an empty chat. */
   reset(): void {
+    this.startOver();
+    if (this.journal !== null) {
+      this.journal.startSession();
+      this.journal.setFolders(this.folders);
+    }
+    this.changed();
+  }
+
+  /** What a reset and a resume both do: an empty chat, no agent running, no session named. */
+  private startOver(): void {
     this.events.reset();
-    if (this.journal !== null) this.journal.startSession();
     this.folders = [this.folder];
-    if (this.journal !== null) this.journal.setFolders(this.folders);
     this.agent.reset();
     this.settleAsks(true);
     this.info = this.freshInfo();
@@ -164,7 +172,6 @@ export class Conversation {
     this.resumeId = "";
     this.title = "";
     this.headAtStart = "";
-    this.changed();
   }
 
   /** Add `path`, a real folder not among the session's, to its folders (api.folders.add); false when it is already one. The agent gets it when its turn ends. */
@@ -177,9 +184,9 @@ export class Conversation {
     return true;
   }
 
-  /** Show session `id`; the next message resumes it. */
+  /** Show session `id` (the agent's session id); the next message resumes it, in its lightcode record when one matches. */
   resume(id: string, title: string): void {
-    this.reset();
+    this.startOver();
     this.resumeId = id;
     this.title = title;
     // The model the session ran on, as lightcode last started or switched it.
@@ -188,13 +195,18 @@ export class Conversation {
     if (meta !== null && meta.folders.length > 0) {
       this.folders = [];
       for (const f of meta.folders) this.folders.push(f);
-      if (this.journal !== null) this.journal.setFolders(this.folders);
     }
     if (meta !== null && meta.model.length > 0) this.modelName = meta.model;
     // Named by that model until the agent reports one, its window the one stored.
     this.info.modelHint = this.modelHintFor(this.modelName);
     if (meta !== null && meta.contextWindow > 0) this.info.knownWindow = meta.contextWindow;
-    if (this.journal !== null) this.journal.beginHistory();
+    const journal = this.journal;
+    if (journal !== null) {
+      journal.startSession();
+      journal.setFolders(this.folders);
+      journal.continueSession(meta !== null && meta.recordId.length > 0 ? meta.recordId : journal.meta.id, id, meta !== null ? meta.costUsd : 0, meta !== null ? meta.thinkingTokens : 0);
+      journal.beginHistory();
+    }
     this.agent.resume(id);
     this.changed();
   }
