@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stringWidth } from "@lightstart/light/native/tui/width.ts";
-import { meterRuns } from "@lightstart/tui/meter.ts";
+import { meterRuns, segmentRuns } from "@lightstart/tui/meter.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 import { PluginSource, sourcesIn } from "@lightstart/plugins/sources.ts";
 import { NoStateFile } from "@lightstart/kernel/settings.ts";
@@ -90,6 +90,7 @@ const main = async (): Promise<void> => {
     api.commands.add({ name: "/util", run: () => api.tell([u.width("日本a"), u.clip("abcdef", 4), u.clip("👨‍👩‍👧👨‍👩‍👧x", 3), u.runsWidth(u.pad([{ text: "ab" }], 5)), [12000, 200000, 8400000, 25 * 86400000].map(u.age).join(" "), u.elapsed(65000), u.tokens(1234567)].join(" ")) });
     api.commands.add({ name: "/widths", run: (list) => api.tell(JSON.stringify(JSON.parse(list).map(u.width))) });
     api.commands.add({ name: "/meter", run: () => api.tell(JSON.stringify(u.meter(0.42, 8, "#ff0000"))) });
+    api.commands.add({ name: "/metersmooth", run: () => api.tell(JSON.stringify(u.meter(0.42, 8, "#ff0000", { style: "smooth" }))) });
     api.commands.add({ name: "/seg", run: () => api.tell(JSON.stringify(u.segmented(["All 120", "Changed 3"], 1))) });
     api.commands.add({ name: "/segat", run: (x) => api.tell(String(u.segmentAt(["All 120", "Changed 3"], Number(x)))) });
   } });`;
@@ -100,8 +101,11 @@ const main = async (): Promise<void> => {
   w.host.roles.chat.submit("/widths " + JSON.stringify(samples));
   eq("widths as the screen counts them", w.host.screen.message.peek(), JSON.stringify(samples.map(stringWidth)));
   w.host.roles.chat.submit("/meter");
-  const meter = meterRuns(0.42, 8, "#ff0000", palette.track).map((r) => ({ text: r.text, fg: r.fg, bg: r.bg }));
-  eq("the meter is light's meter, cell for cell", w.host.screen.message.peek(), JSON.stringify(meter));
+  const meter = segmentRuns(0.42, 8, "#ff0000", palette.dim).map((r) => ({ text: r.text, fg: r.fg }));
+  eq("the segmented meter is light's segmented meter, cell for cell", w.host.screen.message.peek(), JSON.stringify(meter));
+  w.host.roles.chat.submit("/metersmooth");
+  const smooth = meterRuns(0.42, 8, "#ff0000", palette.track).map((r) => ({ text: r.text, fg: r.fg, bg: r.bg }));
+  eq("the smooth meter is light's smooth meter, cell for cell", w.host.screen.message.peek(), JSON.stringify(smooth));
   w.host.roles.chat.submit("/seg");
   eq(
     "the segmented toggle: the active label bold on the selected background",

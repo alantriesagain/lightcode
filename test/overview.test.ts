@@ -267,7 +267,7 @@ const main = async (): Promise<void> => {
   ok("Inbox: the placeholder", inbox.includes("Inbox"));
   ok("the status line: today's cost, tokens and turns", inbox.includes("$") && inbox.includes("tok") && inbox.includes("turns"));
   ok("the status line: the 5-hour and week limits with resets", inbox.includes("5h") && inbox.includes("@") && inbox.includes("wk"));
-  ok("the status line: a meter before each percent", inbox.includes("5h ████▎") && inbox.includes(" 42% @") && inbox.includes("wk ███████▏") && inbox.includes(" 71%"));
+  ok("the status line: a meter before each percent", inbox.includes("5h ▰▰▰▰▱▱▱▱▱▱") && inbox.includes(" 42% @") && inbox.includes("wk ▰▰▰▰▰▰▰▱▱▱") && inbox.includes(" 71%"));
   ok("the status line: running, waiting and stuck", inbox.includes("run ") && inbox.includes("wait ") && inbox.includes("stuck "));
 
   eq("Tab goes to Sessions", String((tab(), host.activeIndex())), "1");

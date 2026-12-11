@@ -1722,8 +1722,8 @@ declare namespace lightcode {
     elapsed(ms: number): string;
     /** "950", "12k", "1.2M". */
     tokens(n: number): string;
-    /** A bar of `cells` cells for `fraction` (0 to 1): full cells, one eighth-cell partial, the rest spaces, all on `trackBg` (the theme's `track` by default). */
-    meter(fraction: number, cells: number, fg: string, trackBg?: string): Run[];
+    /** A bar of `cells` cells for `fraction` (0 to 1). `style` "segments" (the default) fills `Math.round(fraction * cells)` cells with `▰` and the rest with `▱` in `empty` (the theme's `dim` by default), no background; "smooth" draws full cells, one eighth-cell partial and the rest spaces, on `track` (the theme's `track` by default). */
+    meter(fraction: number, cells: number, fg: string, opts?: { style?: "segments" | "smooth"; track?: string; empty?: string }): Run[];
     /** A segmented toggle: each label between spaces, separated by "│", the active one bold on `bg` (the theme's `selected`) in `fg` (the theme's `link`), the others dim. */
     segmented(labels: string[], active: number, opts?: { fg?: string; bg?: string }): Run[];
     /** The segment of `segmented(labels, …)` at cell `x`, or -1 (a separator is no segment). */

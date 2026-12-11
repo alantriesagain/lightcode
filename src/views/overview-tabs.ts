@@ -12,7 +12,7 @@ import { LinePress, LineView } from "@lightstart/tui/line-view.ts";
 import { type CustomEvent, type KeyEvent, View, html, signal } from "@lightstart/light/native/tui";
 import { palette } from "@lightstart/tui/palette.ts";
 import { glyphs } from "@lightstart/tui/glyphs.ts";
-import { levelColor, meterRuns } from "@lightstart/tui/meter.ts";
+import { levelColor, segmentRuns } from "@lightstart/tui/meter.ts";
 import { clipText } from "@lightstart/tui/text.ts";
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
@@ -1387,7 +1387,7 @@ export class OverviewHost extends ColumnTabHost {
     };
     const meter = (target: Line, fraction: number): void => {
       const f = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction;
-      for (const run of meterRuns(f, 10, levelColor(f), palette.track)) target.runs.push(run);
+      for (const run of segmentRuns(f, 10, levelColor(f), palette.dim)) target.runs.push(run);
     };
     const limits = (target: Line): void => {
       target.add("5h ", MUTED);
