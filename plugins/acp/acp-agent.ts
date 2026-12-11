@@ -525,6 +525,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   };
 
   const newSessionWith = (mcpServers: unknown[]): void => {
+    // A session made earlier and not written to is replaced: it will not be used, so it goes now.
+    if (fresh.length > 0) forgetFresh();
     const gen = generation;
     rpc("session/new", { cwd, mcpServers, ...metaOf() }, (result, error) => {
       if (gen !== generation) return;
@@ -1272,8 +1274,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       cancel();
       clearUi();
       generation++;
-      // One made and never written to is not worth keeping.
-      if (fresh.length > 0 && fresh === session) forgetFresh();
+      // One made and never written to is left fresh: the next load, resume or new session decides.
       if (session.length > 0) dead.add(session);
       queue.splice(0);
       replaying = false;
