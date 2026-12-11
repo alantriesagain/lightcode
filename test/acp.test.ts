@@ -89,7 +89,7 @@ const main = async (): Promise<void> => {
   ok("named on the screen", w.chat.pane.input.placeholder.startsWith("Write to Fake."));
   ok("its session starts with lightcode: the model it runs on and its efforts known before any message", (await until(() => c.info.modelId === "fake/small")) && c.started && c.agent.choices().efforts.map((e) => e.value).join(",") === "low,high,default" && sent().includes('"method":"session/new"') && !sent().includes('"method":"session/prompt"'));
   w.host.screen.showPanel("sessions");
-  ok("its sessions in the Sessions tab, from its command before it runs", await until(() => sessionRows().includes("An earlier session")));
+  ok("its sessions in the Sessions tab, from its command before it runs", await until(() => sessionRows().some((l: string) => l.includes("An earlier session"))));
 
   ok("a turn", await turn("hello"));
   ok("the prompt, and the reply from two chunks", await until(() => chat().some((l: string) => l.includes("<Me>: hello")) && chat().some((l: string) => l.includes("Hello, world."))));
@@ -98,7 +98,7 @@ const main = async (): Promise<void> => {
   const r = last().result;
   eq("the turn's end", r === null ? "none" : r.subtype + " " + String(r.isError), "end_turn false");
   ok("the handshake: initialize, then a session in the folder", sent().includes('"method":"initialize"') && sent().includes('"method":"session/new","params":{"cwd":"' + real + '"'));
-  ok("then from the agent, the new one first", await until(() => sessionRows()[0] === "● Session fake-1" && sessionRows()[2] === "An earlier session" && sent().includes('"method":"session/list","params":{"cwd":"' + real + '"}')));
+  ok("then from the agent, the new one first", await until(() => sessionRows()[0].startsWith("● Session fake-1") && sessionRows()[1].includes("An earlier session") && sent().includes('"method":"session/list","params":{"cwd":"' + real + '"}')));
 
   ok("two messages", await turn("two"));
   eq("as two blocks", kinds(last().body.children) + " " + last().body.children.map((i: Item) => i.text).join(" "), "text,text First. Second.");

@@ -97,7 +97,7 @@ const main = async (): Promise<void> => {
 
   // A past session pressed in the tab: reopened without replay, and said so.
   w.host.screen.showPanel("sessions");
-  ok("its sessions listed from the agent", await until(() => sessionRows().includes("An earlier session")));
+  ok("its sessions listed from the agent", await until(() => sessionRows().some((l: string) => l.includes("An earlier session"))));
   pressSession("An earlier session");
   ok("resumed without replaying its turns, with a notice", await until(() => !c.model.running && c.model.lastNoticeIs("DeepSeek Harness resumed the session; its earlier turns are not shown")));
   const past = sent().split("\n").filter((l: string) => l.includes('"method":"session/resume"') && l.includes('"sessionId":"past-1"'));

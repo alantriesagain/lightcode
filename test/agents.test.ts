@@ -44,8 +44,9 @@ const main = async (): Promise<void> => {
   const tab = w.host.screen.findPanel("agents");
   const rows = tab instanceof JsPanel ? tab.rows : null;
   const text = (index: number): string => (rows !== null ? rows.line(index, 60).runs.map((r: Run) => r.text).join("") : "");
-  eq("the Agents tab: its kind and task", text(0), " ● general-purpose Read notes.txt and report first line");
-  ok("then where it stands and what it reported", text(1).startsWith("   done · "));
+  ok("the Agents tab: its kind and task", text(0).includes("general-purpose Read notes.txt and report first line"));
+  ok("then where it stands and what it reported", text(0).includes("done · "));
+  ok("its status is marked", text(0).includes("●"));
   eq("its link's badge counts it", tab !== null ? tab.badge().map((r: Run) => r.text).join("") : "", "1");
 
   if (tab !== null) tab.press(0, 3);
