@@ -21,6 +21,10 @@ export class SystemFacts {
   platform = "";
   /** The project's text from the client ("" for none). */
   harnessText = "";
+  /** Whether the project's folder is the worker's (empty): its instructions come in `context`, not from files. */
+  remote = false;
+  /** The project's instructions the client sends in remote mode, where the context files would go ("" for none). */
+  context = "";
   trusted = false;
   /** The user's home ("" for none: no user skills) and the harness's folder under the store. */
   home = "";
@@ -31,8 +35,21 @@ export class SystemFacts {
 export const systemBlocks = (f: SystemFacts): string[] => {
   const out: string[] = [BASE + "\n\nThe folder: " + f.cwd + "\nThe platform: " + f.platform];
   if (f.harnessText.trim().length > 0) out.push(f.harnessText.trim());
-  const context = contextSection(contextFiles(f.cwd, f.trusted, f.harnessRoot.length > 0 ? join(f.harnessRoot, "AGENTS.md") : ""));
-  const skills = skillsSection(scanSkills(f.cwd, f.trusted, f.home, f.harnessRoot));
+  let context = "";
+  let skills = "";
+  if (f.remote) {
+    // The worker's folder holds nothing of the project: its instructions arrive from the client, and
+    // its skills and context files are not read there. The user's own harness instructions stay.
+    const given = f.context.trim();
+    const userFile = f.harnessRoot.length > 0 ? join(f.harnessRoot, "AGENTS.md") : "";
+    const fromUser = contextSection(contextFiles("", false, userFile));
+    if (given.length > 0) context = "The project's instructions, which you follow:\n\n" + given + (fromUser.length > 0 ? "\n\n" + fromUser : "");
+    else context = fromUser;
+    skills = skillsSection(scanSkills("", false, f.home, f.harnessRoot));
+  } else {
+    context = contextSection(contextFiles(f.cwd, f.trusted, f.harnessRoot.length > 0 ? join(f.harnessRoot, "AGENTS.md") : ""));
+    skills = skillsSection(scanSkills(f.cwd, f.trusted, f.home, f.harnessRoot));
+  }
   const tail = [context, skills].filter((s) => s.length > 0).join("\n\n");
   if (tail.length > 0) out.push(tail);
   return out;

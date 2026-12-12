@@ -34,9 +34,9 @@ import { seedMessages } from "../session/seed.ts";
 import { replayPaced, replayUpdates } from "../session/replay.ts";
 import { SessionFile, SessionStore, sessionsJson } from "../session/store.ts";
 import { titleFor } from "../session/title.ts";
-import { McpLink, McpListing } from "../tools/mcp.ts";
+import { McpCallEnd, McpLink, McpListing } from "../tools/mcp.ts";
 import { BashJob, backgroundEndText } from "../tools/proc.ts";
-import { Tool, ToolOutcome, ToolSet } from "../tools/tool.ts";
+import { ExtraTool, Tool, ToolContext, ToolOutcome, ToolSet } from "../tools/tool.ts";
 import { WebSettings } from "../tools/web.ts";
 import { parseRules, rulesIn } from "../tools/permissions.ts";
 import { ExtContext } from "../ext/context.ts";
@@ -50,6 +50,39 @@ import { DiffBlock, chunkUpdate, commandsUpdate, modeUpdate, optionsUpdate, sess
 
 /** The context window the usage is reported against while no model says otherwise. */
 const DEFAULT_WINDOW = 200000;
+/** The harness tools a remote session gets from the client's MCP server instead: their plain names. */
+const REMOTE_NAMES = ["Read", "Write", "Edit", "Bash", "BashOutput", "BashStop", "Grep", "Glob", "LS"];
+
+/** The ACP kind a remote tool's calls show as. */
+const remoteKind = (name: string): string => (name === "Write" || name === "Edit" ? "edit" : name === "Bash" || name === "BashStop" ? "execute" : name === "Grep" || name === "Glob" ? "search" : "read");
+
+/** Whether a remote tool changes the world (its batch runs one call at a time). */
+const remoteMutating = (name: string): boolean => name === "Write" || name === "Edit" || name === "Bash" || name === "BashStop";
+
+/** The tools an agent on the worker keeps when its file and shell tools come from the client. */
+const withoutRemote = (tools: ToolSet): ToolSet => new ToolSet(tools.tools.filter((t) => !REMOTE_NAMES.includes(t.name)));
+
+/** What a remote tool answered: its text, and for an edit the diff the client put in a json block after it. */
+const remoteOutcome = (name: string, got: McpCallEnd): ToolOutcome => {
+  const o = new ToolOutcome();
+  o.text = got.text;
+  o.isError = got.isError;
+  if (name !== "Edit" || got.isError) return o;
+  const at = got.text.lastIndexOf("```json");
+  if (at < 0) return o;
+  const start = at + "```json".length;
+  const end = got.text.indexOf("```", start);
+  if (end < 0) return o;
+  const block = recordOf(parseJson(got.text.slice(start, end).trim()));
+  if (block === null) return o;
+  o.text = got.text.slice(0, at).replace(/\s+$/, "");
+  o.diffPath = str(block["path"]);
+  o.oldText = str(block["oldText"]);
+  o.newText = str(block["newText"]);
+  o.patch = str(block["patch"]);
+  o.created = o.oldText.length === 0 && o.newText.length > 0;
+  return o;
+};
 /** The commands a session answers in the composer. */
 const COMMANDS = [
   ["compact", "summarize the conversation so far, freeing context"],
@@ -75,6 +108,8 @@ export class HarnessSession {
   mcpServersText = "[]";
   /** The project's prompt text and trust, from `_meta.lightcode`. */
   harnessText = "";
+  /** The project's instructions the client sends in remote mode (_meta.lightcode.context). */
+  projectContext = "";
   trusted = false;
   /** A transcript this new session starts from (a handed-over session; "" when none). */
   seed = "";
@@ -182,14 +217,17 @@ export class AcpAgent {
   readonly paths: HarnessPaths;
   /** What the web tools have (the browser, the search backends), set by the daemon. */
   web = new WebSettings();
+  /** Whether the agent runs on a worker whose folder holds nothing: its file and shell tools come from the client's `lightcode` MCP server. */
+  readonly remoteTools: boolean;
   /** Whether the client said it takes `_lightcode/ui` (initialize's `clientCapabilities._meta.lightcode.ui`). */
   hasUI = false;
   private readonly sessions = new Map<string, HarnessSession>();
   readonly extensions: ExtensionsRegistry;
 
-  constructor(server: AcpServer, client: ModelClient, tools: ToolSet, registry: ModelRegistry, config: HarnessConfig, build: string, platform: string, paths: HarnessPaths, builtins: PluginSource[] = []) {
+  constructor(server: AcpServer, client: ModelClient, tools: ToolSet, registry: ModelRegistry, config: HarnessConfig, build: string, platform: string, paths: HarnessPaths, builtins: PluginSource[] = [], remoteTools = false) {
     this.server = server;
-    this.loop = new AgentLoop(client, tools);
+    this.remoteTools = remoteTools;
+    this.loop = new AgentLoop(client, remoteTools ? withoutRemote(tools) : tools);
     this.loop.compactAt = config.compactAt;
     this.loop.fetchModel = config.fetchModel;
     this.registry = registry;
@@ -432,6 +470,10 @@ export class AcpAgent {
         return;
       }
       case "session/new": {
+        if (this.remoteTools && !this.lightcodeGiven(p)) {
+          this.server.refuse(m.idText, -32602, "remote tools need the client's MCP server: session/new names no server called lightcode");
+          return;
+        }
         const made = this.make(p);
         this.announce(m.idText, made);
         this.sessionStarted(made, "new");
@@ -490,8 +532,18 @@ export class AcpAgent {
     const meta = p !== null ? recordOf(recordOf(p["_meta"])?.["lightcode"]) : null;
     if (meta === null) return;
     if (typeof meta["systemPrompt"] === "string") s.harnessText = str(meta["systemPrompt"]);
+    if (typeof meta["context"] === "string") s.projectContext = str(meta["context"]);
     if (typeof meta["trusted"] === "boolean") s.trusted = meta["trusted"] === true;
     if (typeof meta["seed"] === "string") s.seed = str(meta["seed"]);
+  }
+
+  /** Whether `session/new`'s or a load's servers include the client's `lightcode` one. */
+  private lightcodeGiven(p: Record<string, unknown> | null): boolean {
+    for (const v of listOf(p !== null ? p["mcpServers"] : null)) {
+      const s = recordOf(v);
+      if (s !== null && str(s["name"]) === "lightcode") return true;
+    }
+    return false;
   }
 
   private make(p: Record<string, unknown> | null): HarnessSession {
@@ -526,7 +578,20 @@ export class AcpAgent {
       const tools: Tool[] = [];
       for (let i = 0; i < listings.length; i++) {
         if (listings[i].error.length > 0) log("session " + s.id + ": the tools of " + links[i].name + " not listed: " + listings[i].error);
+        const link = links[i];
+        const fromClient = this.remoteTools && link.name === "lightcode";
         for (const info of listings[i].tools) {
+          if (fromClient) {
+            // The client's own Read, Edit and kin, offered under the plain names the prompt knows.
+            const t = new Tool(info.name, info.description, info.schemaJson, remoteKind(info.name), remoteMutating(info.name));
+            t.title = info.name;
+            const extra = new ExtraTool();
+            const toolName = info.name;
+            extra.runExtra = (inputJson: string, _ctx: ToolContext, abort: Abort) => link.callTool(toolName, inputJson, abort).then((got: McpCallEnd) => remoteOutcome(toolName, got));
+            t.extra = extra;
+            tools.push(t);
+            continue;
+          }
           const t = new Tool(info.calledAs(), info.description, info.schemaJson, "other", true);
           t.title = info.titledAs();
           tools.push(t);
@@ -578,6 +643,8 @@ export class AcpAgent {
     f.trusted = s.trusted;
     f.home = this.paths.userHome;
     f.harnessRoot = this.paths.root();
+    f.remote = this.remoteTools;
+    f.context = s.projectContext;
     return systemBlocks(f);
   }
 
@@ -590,7 +657,7 @@ export class AcpAgent {
     s.loop.effort = s.options.effort;
     s.loop.mode = s.options.mode;
     s.loop.cwd = s.cwd;
-    s.loop.trusted = s.trusted;
+    s.loop.trusted = this.remoteTools ? false : s.trusted;
     s.loop.home = this.paths.userHome;
     s.loop.harnessRoot = this.paths.root();
     s.loop.web = this.web;
@@ -721,6 +788,10 @@ export class AcpAgent {
 
   /** A session reopened: one this process holds in place, else from its file; a load shows its turns again first. One with no file is refused, and the client starts a new one. */
   private reopen(idText: string, p: Record<string, unknown> | null, replay: boolean): void {
+    if (this.remoteTools && !this.lightcodeGiven(p)) {
+      this.server.refuse(idText, -32602, "remote tools need the client's MCP server: the session names no server called lightcode");
+      return;
+    }
     const held = this.sessionOf(p);
     const id = p !== null ? str(p["sessionId"]) : "";
     const found = held !== null ? held : this.restore(id, p !== null ? str(p["cwd"]) : "", p);

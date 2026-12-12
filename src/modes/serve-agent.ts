@@ -162,7 +162,9 @@ export const main = async (argv: readonly string[]): Promise<number> => {
     // The harness reads the folder it runs in; a native process has no chdir through spawn, so
     // move this one and call the same entry `--harness` does.
     process.chdir(folder);
-    return harnessMode.main(["--harness", ...a.rest]);
+    // The worker's folder holds nothing of the project: the harness reads and writes it through the
+    // client's MCP tools and takes the project's context from session/new.
+    return harnessMode.main(["--harness", "--harness-remote-tools", ...a.rest]);
   }
   nameLog("lightcode-serve-agent");
   openLogIn(new HarnessPaths(Store.defaultRoot()).logsDir(), 10);

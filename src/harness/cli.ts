@@ -199,7 +199,7 @@ export const harnessMain = (storeRoot: string, args: string[], build: string, bu
     const client = new ModelClient(registry, auth, config.http, fake);
     const server = new AcpServer();
     server.tracePath = argValue(args, "--log") ?? "";
-    const agent = new AcpAgent(server, client, new ToolSet(builtInTools()), registry, config, build, process.platform, paths, builtins);
+    const agent = new AcpAgent(server, client, new ToolSet(builtInTools()), registry, config, build, process.platform, paths, builtins, args.includes("--harness-remote-tools"));
     agent.web = webSettings(config, auth, paths);
     log("the web: " + (agent.web.browser.length > 0 ? "the browser " + agent.web.browser : "no browser, curl") + "; search " + (agent.web.order.length > 0 ? agent.web.order.join(", ") : "none"));
     server.onIncoming = (m: Incoming) => {
