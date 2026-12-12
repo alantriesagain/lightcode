@@ -6,6 +6,9 @@ import { resolved } from "./agents.ts";
 import type { Entry } from "./agents.ts";
 import { quote } from "./shell.ts";
 
+/** A device entry's command as one shell line: `{lightcode}` is the worker's binary under its home. */
+export const deviceLine = (words: string[]): string => words.map((w) => (w === "{lightcode}" ? "\"$HOME/.local/bin/lightcode\"" : quote(w))).join(" ");
+
 /** What a side question's fork is told before the question. */
 export const SIDE_PROMPT = "Answer briefly, from what you know of this session so far and without tools:\n\n";
 
@@ -66,8 +69,16 @@ const alive = (api: lightcode.Api, pid: number): boolean => pid > 0 && api.fs.st
 /** Delete session `sid` of `entry` with its forget command, run in `folder`, the outcome noted as `what`. */
 export const deleteSession = (api: lightcode.Api, entry: Entry, folder: string, sid: string, what: string): void => {
   if (entry.forget.length === 0) return;
-  const words = resolved(api, entry.forget).map((w) => w.split("{session}").join(sid));
-  api.process.run("cd " + quote(folder) + " && " + words.map(quote).join(" "), "", 15000).then(
+  const words = entry.forget.map((w) => w.split("{session}").join(sid));
+  if (entry.device.length > 0) {
+    api.devices.run(entry.device, deviceLine(words), folder, 15000).then(
+      (r) => api.note(entry.name + ": " + (r.ok && r.code === 0 ? "deleted " + what + " " + sid : "could not delete " + what + " " + sid + ": " + (r.why.length > 0 ? r.why : r.err.trim()))),
+      (e) => api.note(entry.name + ": could not delete " + what + " " + sid + ": " + String(e)),
+    );
+    return;
+  }
+  const local = resolved(api, entry.forget).map((w) => w.split("{session}").join(sid));
+  api.process.run("cd " + quote(folder) + " && " + local.map(quote).join(" "), "", 15000).then(
     (r) => api.note(entry.name + ": " + (r.code === 0 ? "deleted " + what + " " + sid : "could not delete " + what + " " + sid + ": " + (r.timedOut ? "timed out" : r.err.trim()))),
     (e) => api.note(entry.name + ": could not delete " + what + " " + sid + ": " + String(e)),
   );
@@ -79,6 +90,11 @@ export const sweep = (api: lightcode.Api, agents: Record<string, Entry>, except:
   for (const f of freshOf(api)) {
     const entry = agents[f.agent];
     if (f.id === except) continue;
+    // A device entry keeps its sessions on the worker: nothing here reads `/proc` for it or deletes them locally.
+    if (entry !== undefined && entry.device.length > 0) {
+      dropFresh(api, f.id);
+      continue;
+    }
     if (entry === undefined || entry.forget.length === 0 || f.pid === own || !alive(api, f.pid)) dropFresh(api, f.id);
     if (entry !== undefined && entry.forget.length > 0 && (f.pid === own || !alive(api, f.pid))) deleteSession(api, entry, f.folder, f.id, "unused session");
   }

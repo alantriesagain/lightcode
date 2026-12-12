@@ -437,6 +437,19 @@ ACP on stdio, and its side commands answer the entry's `tools`, `skills`, `sessi
 An entry with `own: true` gets the project's prompt text and trust in `_meta.lightcode` with each
 session and prompt. An entry with the id of a default replaces it.
 
+An entry may name a registry device (`device`, DEVICES.md): its command then runs there over the
+device's shared SSH connection instead of here, and lightcode's MCP server is forwarded back to the
+worker so the agent still gets the tools. With no `command`, the worker's lightcode serves the agent:
+`$HOME/.local/bin/lightcode --serve-agent <agent> --session <name>`, where the agent is `serves`
+(`harness` or `opencode`) and the session name is a short hash of the folder. `session/new` names the
+worker's folder for the session (`<home>/lightcode-work/<name>`), and the entry's `sessions` and
+`forget` commands run on the worker. A device entry is not checked for liveness on this machine and
+takes no new folders from here. For example:
+
+```json
+{ "id": "harness@lc-mac", "name": "Harness on lc-mac", "device": "vm-lc-mac@Alans-MacBook-Pro.local", "serves": "harness" }
+```
+
 The session's approval mode (`api.agent.approval()`, `api.agent.setApproval(mode)`, `/mode`, and
 Shift+Tab in the chat) decides what asks for permission. `ask` puts every permission request to
 the request panel. `auto` lets a read, edit, search or think whose paths are all inside the

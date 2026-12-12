@@ -9,8 +9,8 @@ import type { Entry } from "./agents.ts";
 import { accessOf, listedOf, skillsOf } from "./rules.ts";
 import type { Rule } from "./rules.ts";
 import { CATEGORY, NAME, OWN_NAME, ownSummary, cutText, resultOf, unifiedHunks, hunksOf, MAX_WHOLE } from "./calls.ts";
-import { throughFile } from "./shell.ts";
-import { SIDE_PROMPT, LISTING_MS, sessionsOf, rememberFresh, dropFresh, ownPid, deleteSession, sweep } from "./sessions.ts";
+import { throughFile, quote } from "./shell.ts";
+import { SIDE_PROMPT, LISTING_MS, sessionsOf, rememberFresh, dropFresh, ownPid, deleteSession, sweep, deviceLine } from "./sessions.ts";
 import { setting, optionsOf } from "./settings.ts";
 import type { Setting, Option } from "./settings.ts";
 import { TaskCalls } from "./tasks.ts";
@@ -45,6 +45,12 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   let session = "";
   let shown = "";
   let cwd = "";
+  /** A device entry's home on the worker (read once), the MCP server's port here, and the worker port ssh gave its forward. */
+  let remoteHome = "";
+  let mcpLocalPort = 0;
+  let forwardPort = 0;
+  /** Counts the starts, so a device's home lookup and MCP forward that answer late are dropped. */
+  let starting = 0;
   /** The session is made or loaded: prompts can go. */
   let ready = false;
   /** A session being loaded replays its turns; one already shown is loaded without them. */
@@ -143,6 +149,56 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
 
   /** `path` relative to the folder when it is inside it. */
   const relative = (path: string): string => (cwd.length > 0 && path.startsWith(cwd + "/") ? path.slice(cwd.length + 1) : path);
+
+  /** A short, stable name for the session of `folder` (the worker's `lightcode-work/<name>`). */
+  const sessionNameOf = (folder: string): string => {
+    let h = 2166136261;
+    for (let i = 0; i < folder.length; i++) {
+      h ^= folder.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16);
+  };
+
+  /** The port an MCP URL names. */
+  const portOf = (url: string): number => {
+    const colon = url.lastIndexOf(":");
+    const slash = url.indexOf("/", colon);
+    return parseInt(url.slice(colon + 1, slash > colon ? slash : url.length), 10) || 0;
+  };
+
+  /** A device entry's default command: the worker's lightcode serves the agent, in its folder for the session. */
+  const serveCommand = (name: string): string[] => {
+    const words = entry.command.join(" ");
+    const agent = entry.serves.length > 0 ? entry.serves : words.includes("opencode") ? "opencode" : "harness";
+    return ["sh", "-c", "exec \"$HOME/.local/bin/lightcode\" --serve-agent " + quote(agent) + " --session " + quote(name)];
+  };
+
+  /** Wait up to `ms` for the forward's worker port; 0 when none came. */
+  const waitForward = (ms: number): Promise<number> =>
+    new Promise((resolve) => {
+      const start = Date.now();
+      const check = (): void => {
+        if (forwardPort > 0) return resolve(forwardPort);
+        if (Date.now() - start >= ms) return resolve(0);
+        api.after(50, check);
+      };
+      check();
+    });
+
+  /** Run one of an entry's side commands in `folder`: on the worker for a device entry, else here through a file. */
+  const runSide = (words: string[], folder: string, timeout: number): Promise<{ code: number; out: string }> => {
+    if (entry.device.length > 0) {
+      return api.devices.run(entry.device, deviceLine(words), folder, timeout).then(
+        (r) => ({ code: r.ok ? r.code : -1, out: r.out }),
+        () => ({ code: -1, out: "" }),
+      );
+    }
+    return api.process.run(throughFile(folder, resolved(api, words)), "", timeout).then(
+      (r) => ({ code: r.code, out: r.out }),
+      () => ({ code: -1, out: "" }),
+    );
+  };
 
   /** The text or thinking block being streamed is complete. */
   const closeBlock = (): void => {
@@ -443,8 +499,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       flush();
     };
     if (entry.tools.length === 0 || (mode.length === 0 && entry.tools.some((w) => w.includes("{mode}")))) return told(null);
-    const words = resolved(api, entry.tools).map((w) => w.split("{mode}").join(mode));
-    api.process.run(throughFile(cwd, words), "", 15000).then(
+    const words = entry.tools.map((w) => w.split("{mode}").join(mode));
+    runSide(words, cwd, 15000).then(
       (r) => {
         let v: unknown = null;
         try {
@@ -468,7 +524,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       flush();
     };
     if (entry.skills.length === 0) return told(null);
-    api.process.run(throughFile(cwd, resolved(api, entry.skills)), "", 15000).then(
+    runSide(entry.skills, cwd, 15000).then(
       (r) => {
         let v: unknown = null;
         try {
@@ -511,7 +567,18 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     api.tools.server().then(
       (s) => {
         own = s === null ? [] : s.tools;
-        then(s === null ? [] : [{ type: "http", name: "lightcode", url: s.url, headers: s.headers }]);
+        if (s === null) return then([]);
+        const servers = (url: string): unknown[] => [{ type: "http", name: "lightcode", url, headers: s.headers }];
+        if (entry.device.length === 0) return then(servers(s.url));
+        // The worker reaches the server through the reverse forward, so it gets the port ssh gave it.
+        if (mcpLocalPort === 0) mcpLocalPort = portOf(s.url);
+        waitForward(15000).then((workerPort) => {
+          if (workerPort <= 0) {
+            notice(entry.name + " could not forward lightcode's tools to " + entry.device + " (no port in 15 s)", "error");
+            return then([]);
+          }
+          then(servers("http://127.0.0.1:" + String(workerPort) + "/mcp"));
+        });
       },
       () => then([]),
     );
@@ -550,7 +617,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       listedAt = 0;
       // Nothing written to it yet: deleted if it is left so.
       fresh = session;
-      rememberFresh(api, { agent: id, id: session, pid: ownPid(api), folder: cwd });
+      if (entry.device.length === 0) rememberFresh(api, { agent: id, id: session, pid: ownPid(api), folder: cwd });
       sessionInfo(r);
       sessionReady();
     });
@@ -1005,16 +1072,10 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   };
 
   /** Start the process and initialize it, then `then`; "" or why it could not start. */
-  const spawn = (folder: string, then: () => void): string => {
-    // The folder as the agent's own commands name it (a child's process.cwd, pwd, git): its links resolved, so the sessions and skills it reports compare with it.
-    const where = api.fs.realpath(folder);
-    cwd = where;
-    // Sessions made and left by processes before this one go (not the one this process loads again).
-    sweep(api, entries, fresh);
+  const launch = (command: string[], options: { cwd?: string; scoped?: boolean; device?: string; forwards?: { remotePort: number; localPort: number }[] }, then: () => void): string => {
     // Its lines and its end are heard while it is the process (one killed is replaced at once).
     const seq = ++processes;
-    const command = resolved(api, entry.command);
-    const p = api.process.spawn(command, { cwd: where, scoped: true }, {
+    const p = api.process.spawn(command, options, {
       lines: (ls) => {
         if (seq === processes) lines(ls);
       },
@@ -1022,26 +1083,94 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
         if (seq === processes) exited(code);
       },
       error: (text) => api.note(id + ": " + text.trimEnd()),
+      forward: (remotePort, localPort) => {
+        if (seq === processes && localPort === mcpLocalPort) forwardPort = remotePort;
+      },
     });
     if (!p.started) return "cannot start " + command.join(" ");
     proc = p;
     emit({ type: "process", state: "running" });
-    rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { lightcode: { ui: true } } }, clientInfo: { name: "lightcode", version: String(lightcode.version) } }, (result, error) => {
-      if (error.length > 0) {
-        notice(entry.name + " did not start", "error", error);
+    const init = (): void => {
+      rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { lightcode: { ui: true } } }, clientInfo: { name: "lightcode", version: String(lightcode.version) } }, (result, error) => {
+        if (error.length > 0) {
+          notice(entry.name + " did not start", "error", error);
+          failQueue();
+          return;
+        }
+        const caps = obj(obj(result)?.agentCapabilities);
+        canLoad = caps?.loadSession === true;
+        canResume = obj(caps?.sessionCapabilities)?.resume !== undefined;
+        canImages = obj(caps?.promptCapabilities)?.image === true;
+        canList = obj(caps?.sessionCapabilities)?.list !== undefined;
+        canMcp = obj(caps?.mcpCapabilities)?.http === true;
+        canFork = obj(caps?.sessionCapabilities)?.fork !== undefined;
+        initialized = true;
+        then();
+      });
+    };
+    // A device's spawn is answered before ssh starts the command: give the start its turn first.
+    if (entry.device.length > 0) api.after(10, init);
+    else init();
+    return "";
+  };
+
+  /** Start the agent's process and initialize it, then `then`; "" or why it could not start. */
+  const spawn = (folder: string, then: () => void): string => {
+    // The folder as the agent's own commands name it (a child's process.cwd, pwd, git): its links resolved, so the sessions and skills it reports compare with it.
+    const where = api.fs.realpath(folder);
+    const mine = ++starting;
+    if (entry.device.length === 0) {
+      cwd = where;
+      // Sessions made and left by processes before this one go (not the one this process loads again).
+      sweep(api, entries, fresh);
+      return launch(resolved(api, entry.command), { cwd: where, scoped: true }, then);
+    }
+    // A device entry runs in the worker's folder for the session; its command goes there, with a
+    // reverse forward of lightcode's MCP port when there is a server for the agent.
+    const name = sessionNameOf(where);
+    const command = entry.command.length > 0 ? entry.command : serveCommand(name);
+    const run = (home: string): void => {
+      if (mine !== starting) return;
+      remoteHome = home;
+      const remoteFolder = home.replace(/\/+$/, "") + "/lightcode-work/" + name;
+      cwd = remoteFolder;
+      api.tools.server().then(
+        (s) => {
+          if (mine !== starting) return;
+          mcpLocalPort = s !== null ? portOf(s.url) : 0;
+          forwardPort = 0;
+          launch(command, { device: entry.device, ...(mcpLocalPort > 0 ? { forwards: [{ remotePort: 0, localPort: mcpLocalPort }] } : {}) }, then);
+        },
+        () => {
+          if (mine !== starting) return;
+          mcpLocalPort = 0;
+          forwardPort = 0;
+          launch(command, { device: entry.device }, then);
+        },
+      );
+    };
+    if (remoteHome.length > 0) {
+      run(remoteHome);
+      return "";
+    }
+    api.devices.run(entry.device, 'printf %s "$HOME"', "", 15000).then(
+      (r) => {
+        const home = r.out.trim();
+        if (home.length === 0) {
+          if (mine === starting) {
+            notice(entry.name + " could not find its home on " + entry.device + (r.why.length > 0 ? ": " + r.why : ""), "error");
+            failQueue();
+          }
+          return;
+        }
+        run(home);
+      },
+      (e) => {
+        if (mine !== starting) return;
+        notice(entry.name + " could not reach " + entry.device + ": " + String(e), "error");
         failQueue();
-        return;
-      }
-      const caps = obj(obj(result)?.agentCapabilities);
-      canLoad = caps?.loadSession === true;
-      canResume = obj(caps?.sessionCapabilities)?.resume !== undefined;
-      canImages = obj(caps?.promptCapabilities)?.image === true;
-      canList = obj(caps?.sessionCapabilities)?.list !== undefined;
-      canMcp = obj(caps?.mcpCapabilities)?.http === true;
-      canFork = obj(caps?.sessionCapabilities)?.fork !== undefined;
-      initialized = true;
-      then();
-    });
+      },
+    );
     return "";
   };
 
@@ -1127,7 +1256,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     }
     if (entry.sessions.length === 0) return;
     listing = true;
-    api.process.run(throughFile(folder, resolved(api, entry.sessions)), "", 10000).then(
+    runSide(entry.sessions, folder, 10000).then(
       (r) => {
         let v: unknown = [];
         try {
@@ -1307,8 +1436,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       flush();
     },
     sessions(folder) {
-      // The folder as the agent's own commands name it, as `spawn` sets `cwd`.
-      const where = api.fs.realpath(folder);
+      // The folder as the agent's own commands name it, as `spawn` sets `cwd`; a device entry's is on the worker.
+      const where = entry.device.length > 0 && cwd.length > 0 ? cwd : api.fs.realpath(folder);
       if (where !== listedFolder || Date.now() - listedAt > LISTING_MS) readSessions(where);
       return where === listedFolder ? listed : [];
     },
@@ -1334,6 +1463,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       return true;
     },
     restartAtTurnEnd() {
+      // A device agent runs in its worker's folder: the client's new folders change nothing there.
+      if (entry.device.length > 0) return;
       if (proc === null) return;
       if (inTurn) restartWanted = true;
       else restartProcess();

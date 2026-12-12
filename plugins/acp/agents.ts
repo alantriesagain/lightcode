@@ -18,6 +18,10 @@ export interface Entry {
   midTurn: boolean;
   /** lightcode's own agent, the harness: the project's prompt and trust go to it in `_meta.lightcode`, and `{lightcode}` in its commands is the running binary. */
   own: boolean;
+  /** A registry device id: the entry's command runs there over SSH ("" for this machine). */
+  device: string;
+  /** For a device entry without a command, the agent `--serve-agent` serves: "harness" or "opencode" ("" to read it from the command). */
+  serves: string;
 }
 
 export const DEFAULT_AGENTS: Record<string, Entry> = {
@@ -30,6 +34,8 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     forget: ["opencode", "session", "delete", "{session}"],
     midTurn: true,
     own: false,
+    device: "",
+    serves: "",
   },
   dsh: {
     name: "DeepSeek Harness",
@@ -40,6 +46,8 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     forget: [],
     midTurn: false,
     own: false,
+    device: "",
+    serves: "",
   },
   harness: {
     name: "harness",
@@ -50,6 +58,8 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     forget: ["{lightcode}", "--harness-forget", "{session}"],
     midTurn: true,
     own: true,
+    device: "",
+    serves: "",
   },
 };
 
@@ -65,8 +75,10 @@ export const agentsOf = (section: unknown): Record<string, Entry> => {
     const e = obj(agents[id]);
     const words = (v: unknown): string[] => list(v).filter((w): w is string => typeof w === "string" && w.length > 0);
     const command = words(e?.command);
-    if (e === null || command.length === 0) continue;
-    out[id] = { name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true };
+    const device = str(e?.device);
+    // A device entry may leave its command to the plugin: it starts `lightcode --serve-agent` there.
+    if (e === null || (command.length === 0 && device.length === 0)) continue;
+    out[id] = { name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: str(e.serves) };
   }
   return out;
 };
