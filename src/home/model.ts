@@ -9,8 +9,9 @@ import { basename } from "node:path";
 import { signal } from "@lightstart/light/signals";
 import { trail } from "@lightstart/lib/log.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
+import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { HubClient, AttachHandle, HubStatus } from "../hub/client.ts";
-import { DispatchRequest, HubChild, LiveLightcode } from "../hub/protocol.ts";
+import { DispatchRequest, HubChild, LiveLightcode, WorkerInfo } from "../hub/protocol.ts";
 import { BUILD_ID } from "../build.ts";
 import { Records } from "../services/records.ts";
 import { prepareAssistant } from "../services/assistant.ts";
@@ -52,6 +53,10 @@ export class HomeRow {
   /** The session waits for the user. */
   waiting = false;
   assistant = false;
+  /** A hub worker, not a session: it is listed and never shown in the pane, and `detail` says what it is. */
+  worker = false;
+  /** A worker's line: online or stale, its load, the agents it can run and its session count. */
+  detail = "";
 }
 
 /** The rows under one heading: the assistant, or a project. */
@@ -81,6 +86,10 @@ export class HomeOptions {
 /** The assistant's group name and key. */
 const ASSISTANT = "assistant";
 const ASSISTANT_NAME = "Assistant";
+
+/** The workers' group: after the projects, one row per worker the hub polls. */
+const WORKERS = "workers";
+const WORKERS_NAME = "Workers";
 
 /** What home says when it restarted a hub from another build. */
 const RESTARTED_MESSAGE = "The hub was from an older lightcode and was restarted; earlier sessions can be resumed from the assistant or /resume.";
@@ -207,13 +216,37 @@ export class HomeModel {
         status = await this.hub.state();
         children = await this.hub.children();
       }
+      const workers = await this.hub.workers();
+      const devices = await this.devices(status.lightcodes);
       const before = this.showable();
-      this.groups.value = this.build(status.lightcodes, children);
+      this.groups.value = this.build(status.lightcodes, children, workers, devices);
       this.reconcile(before);
       this.openAssistant();
     } finally {
       this.refreshing = false;
     }
+  }
+
+  /**
+   * The device each live lightcode runs on, by pid, read from the hub's own state: a lightcode's
+   * `device` when the build has one ("" before and after). The typed rows would hide a field this
+   * build does not know yet, so the raw answer is kept short-lived.
+   */
+  private async devices(live: LiveLightcode[]): Promise<Map<number, string>> {
+    const found = new Map<number, string>();
+    for (const l of live) found.set(l.pid, deviceOf(l));
+    const answer = await this.hub.request("GET", "/api/state", null);
+    if (!answer.ok) return found;
+    const r = recordOf(parseJson(answer.text));
+    if (r === null) return found;
+    for (const v of listOf(r["lightcodes"])) {
+      const lr = recordOf(v);
+      if (lr === null) continue;
+      const pid = num(lr["pid"], 0);
+      const device = str(lr["device"]);
+      if (pid > 0 && device.length > 0) found.set(pid, device);
+    }
+    return found;
   }
 
   /**
@@ -290,7 +323,7 @@ export class HomeModel {
     }
   }
 
-  private build(live: LiveLightcode[], children: HubChild[]): HomeGroup[] {
+  private build(live: LiveLightcode[], children: HubChild[], workers: WorkerInfo[], devices: Map<number, string>): HomeGroup[] {
     const groups: HomeGroup[] = [];
     const assistant = new HomeGroup();
     assistant.key = ASSISTANT;
@@ -299,15 +332,17 @@ export class HomeModel {
     const byPid = new Map<number, HubChild>();
     for (const c of children) byPid.set(c.pid, c);
     const seen = new Set<number>();
+    const workerNames = new Map<string, string>();
+    for (const w of workers) workerNames.set(w.id, w.name.length > 0 ? w.name : w.id);
     for (const l of live) {
       const child = byPid.get(l.pid) ?? null;
       if (child !== null) seen.add(child.pid);
       if (realPath(l.folder) === this.assistantFolder || l.pid === this.assistantPid) {
-        assistant.rows.push(this.rowOfLive(l, child, true));
+        assistant.rows.push(this.rowOfLive(l, child, true, devices, workerNames));
         continue;
       }
       const group = this.groupOf(groups, l.project, "", l.folder);
-      group.rows.push(this.rowOfLive(l, child, false));
+      group.rows.push(this.rowOfLive(l, child, false, devices, workerNames));
     }
     for (const c of children) {
       if (c.exited || seen.has(c.pid)) continue;
@@ -323,10 +358,11 @@ export class HomeModel {
     }
     this.sortGroups(groups);
     groups.unshift(assistant);
+    if (workers.length > 0) groups.push(this.workersGroup(workers));
     return groups;
   }
 
-  private rowOfLive(l: LiveLightcode, child: HubChild | null, assistant: boolean): HomeRow {
+  private rowOfLive(l: LiveLightcode, child: HubChild | null, assistant: boolean, devices: Map<number, string>, workerNames: Map<string, string>): HomeRow {
     const row = new HomeRow();
     row.key = l.session.length > 0 ? l.key() : String(l.pid);
     row.pid = l.pid;
@@ -337,6 +373,31 @@ export class HomeModel {
     row.started = child !== null && !child.exited;
     row.assistant = assistant;
     row.title = l.title.length > 0 ? l.title : this.titleOf(l.agent, l.session, l.folder);
+    const device = devices.get(l.pid) ?? "";
+    if (device.length > 0) row.title += " @" + (workerNames.get(device) ?? device);
+    return row;
+  }
+
+  /** The workers' group, after the projects: one row per worker, in the hub's order. */
+  private workersGroup(workers: WorkerInfo[]): HomeGroup {
+    const group = new HomeGroup();
+    group.key = WORKERS;
+    group.name = WORKERS_NAME;
+    for (const w of workers) group.rows.push(this.rowOfWorker(w));
+    return group;
+  }
+
+  /** A worker's row: its name, and a line saying its state, load, agents and session count. */
+  private rowOfWorker(w: WorkerInfo): HomeRow {
+    const row = new HomeRow();
+    row.key = "worker:" + w.id;
+    row.worker = true;
+    row.title = w.name.length > 0 ? w.name : w.id;
+    row.state = w.stale ? "stale" : w.online ? "online" : "offline";
+    const load = w.load.length > 0 ? w.load[0] : 0;
+    const agents = workerAgents(w);
+    const sessions = String(w.hubSessions) + (w.hubSessions === 1 ? " session" : " sessions");
+    row.detail = row.state + " · load " + shortLoad(load) + "/" + String(w.cpus) + " · " + (agents.length > 0 ? agents.join(", ") : "no agents") + " · " + sessions;
     return row;
   }
 
@@ -415,6 +476,10 @@ export class HomeModel {
     const row = this.rowOf(target);
     if (row === null) {
       this.message.value = "no session " + target;
+      return false;
+    }
+    if (row.worker) {
+      this.message.value = row.title + " is a worker: " + row.detail + "; its sessions are not shown here";
       return false;
     }
     if (!row.started) {
@@ -530,6 +595,28 @@ class AssistStart {
 
 /** The key a column's OSC names, sent to the shown session so it focuses that column itself. */
 const columnKey = (column: string): string => (column === "overview" ? "\x1bOS" : "");
+
+/** A live lightcode's device, from the row it writes; "" for a build whose rows have no device. */
+const deviceOf = (l: LiveLightcode): string => {
+  const r = recordOf(l.toJson());
+  return r !== null ? str(r["device"]) : "";
+};
+
+/** A load average as a short figure (2 decimals at most). */
+const shortLoad = (load: number): string => String(Math.round(load * 100) / 100);
+
+/** The agents a worker can run: claude and opencode when logged in, the harness with its providers. */
+const workerAgents = (w: WorkerInfo): string[] => {
+  const out: string[] = [];
+  for (const a of w.agents) {
+    if (a.id === "harness") {
+      out.push(w.providers.length > 0 ? "harness(" + w.providers.join(", ") + ")" : "harness");
+      continue;
+    }
+    if ((a.id === "claude" || a.id === "opencode") && a.login) out.push(a.id);
+  }
+  return out;
+};
 
 /** The groups without the row `key`, its group too when it is left empty. */
 const withoutRow = (groups: HomeGroup[], key: string): HomeGroup[] => {

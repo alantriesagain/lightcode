@@ -4,7 +4,7 @@
 // waiting mark and a separator, and a chosen row writes home's private OSC. Switched off it does
 // nothing even with the variable set.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KeyEvent, TRoot, mount } from "@lightstart/light/native/tui";
@@ -14,6 +14,8 @@ import { closeLightcode, openLightcode } from "./support/app.ts";
 import { HubAnswer, HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { LiveLightcode } from "../src/hub/protocol.ts";
+import { DeviceInfo, DeviceResult } from "../src/services/devices.ts";
+import { Workers } from "../src/hub/workers.ts";
 import type { MenuEntry } from "../src/screen/contributions.ts";
 
 const wait = (ms: number): Promise<void> =>
@@ -61,8 +63,41 @@ const main = async (): Promise<void> => {
   const betaProcess = sleeper();
   const assistantProcess = sleeper();
 
+  // A worker poller a test answers, so the hub lists one worker in its Sessions menu.
+  const registry: unknown = {
+    devices: [{ id: "alpha", name: "Alpha", kind: "ssh", address: "alpha", via: "", role: "", trusted: false }],
+    grants: [],
+  };
+  writeFileSync(join(store, "devices.json"), JSON.stringify(registry, null, 2) + "\n");
+  const workers = new Workers(store, 1000000);
+  workers.runNodeInfo = (_d: DeviceInfo): Promise<DeviceResult> => {
+    const info: unknown = {
+      v: 1,
+      lightcode: "1.2.3",
+      os: "linux",
+      arch: "x86_64",
+      host: "alpha-host",
+      cpus: 8,
+      memoryMb: 16384,
+      load: [0.5, 0.4, 0.3],
+      agents: [
+        { id: "claude", version: "2.0.0", login: true },
+        { id: "harness", providers: ["anthropic"] },
+      ],
+      box: true,
+      hub: { running: true, sessions: 2 },
+    };
+    const result = new DeviceResult();
+    result.ok = true;
+    result.code = 0;
+    result.out = JSON.stringify(info);
+    return Promise.resolve(result);
+  };
+  await workers.pollNow();
+
   const options = new HubOptions();
   options.recordsRoot = records;
+  options.workers = workers;
   // A dispatched child is a sleep: the hub starts it in a pty and lists it like any session.
   const hub = await startHub(store, options);
   if (typeof hub === "string") throw new Error(hub);
@@ -87,7 +122,8 @@ const main = async (): Promise<void> => {
   const labels = entries.map((e: MenuEntry) => e.label);
   ok("a waiting session has its mark under its project", labels.includes(" ! Alpha · Waiting one"));
   ok("another project's session follows a separator", labels.includes("   Beta · Idle two") && labels.includes("-"));
-  ok("each row runs an action", entries.filter((e: MenuEntry) => e.label !== "-").every((e: MenuEntry) => w.host.kernel.actions.find(e.action) !== null));
+  ok("each session and New row runs an action", entries.filter((e: MenuEntry) => /^[ ●!]/.test(e.label) || e.label === "Overview" || e.label.startsWith("New session")).every((e: MenuEntry) => w.host.kernel.actions.find(e.action) !== null));
+  ok("after the sessions, a Workers section lists the hub's worker", labels.includes("Workers") && labels.includes("Alpha · claude, harness(anthropic) · load 0.5/8"));
   ok("after the sessions and a separator, New session here and New session in…", labels.slice(-3).join("|") === "-|New session here|New session in…");
   ok("the Sessions menu starts with Overview", labels[0] === "Overview");
 

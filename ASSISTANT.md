@@ -180,7 +180,8 @@ terminal.
 `lightcode --home` (`src/modes/home.ts`) is its own light app, opening no project and loading no
 plugins itself. It shows one session at a time, filling the window, and opens on the assistant; until
 the assistant appears it draws the model's message. `src/home/model.ts` keeps a hub running and
-refreshes each second, following the live lightcodes the hub lists and the children it started.
+refreshes each second, following the live lightcodes the hub lists and the children it started,
+grouped by project, and the hub's workers in a group after the projects.
 `src/home/screen.ts` draws the shown session's `VtScreen` as styled runs with its cursor, holding a
 frame while the session's output is synchronized (100 ms at most); with no session to show it draws
 the model's message centered in the empty window. Ctrl+Shift+Left and Ctrl+Shift+Right show the
@@ -192,6 +193,8 @@ The hub starts each child with `LIGHTCODE_IN_HOME=1` (`src/hub/children.ts`). Th
 `Sessions` in the child's menu bar every few seconds (`api.ui.menus`) from `api.hub.live()`: an
 Overview row first, then one row per session, grouped by project with a `-` separator, a `●` on this
 lightcode's own session and a `!` on one waiting for the user, each row `<project> · <title or key>`.
+A session that runs on a worker shows `@<worker>` after its title. After the sessions, a Workers
+section lists the hub's workers, one row `<name> · <agents> · load <load>/<cpus>`.
 There is no New session row, since home has no folder picker; sessions start with the assistant or
 `lightcode --dir <folder>`. Choosing a row writes `ESC ] 7737 ; show ; <key> BEL` through
 `api.ui.write` to the terminal, and home's `VtScreen` hands OSC numbers it does not handle to
