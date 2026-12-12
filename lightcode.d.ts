@@ -907,7 +907,25 @@ declare namespace lightcode {
        * writable; the rest of the disk reads as usual and the network is open. An agent plugin
        * starts its agent scoped. Without a lock available (or with "scope": "off") it runs as usual.
        */
-      spawn(command: string[], options?: { cwd?: string; scoped?: boolean }, handlers?: { lines?(lines: string[]): void; exit?(code: number): void; error?(text: string): void }): ProcessHandle;
+      /**
+       * With `device`, the command runs on that device of the registry (`Devices`, DEVICES.md), an
+       * `ssh` or `vm` one, over its shared connection: the ssh client stays open here and its stdin,
+       * stdout and stderr are the process's. `cwd` is ignored (the command runs on the worker: put a
+       * `cd` in it or pass a folder flag) and `scoped` is off (the session's folder lock cannot wrap
+       * a process on another machine). A stopped VM is started first. `forwards` are reverse
+       * forwards from a worker port to a local one; `forward(remotePort, localPort)` hears the port
+       * ssh allocated when `remotePort` is 0, and ssh's own stderr lines do not reach `error`.
+       */
+      spawn(
+        command: string[],
+        options?: { cwd?: string; scoped?: boolean; device?: string; forwards?: { remotePort: number; localPort: number }[] },
+        handlers?: {
+          lines?(lines: string[]): void;
+          exit?(code: number): void;
+          error?(text: string): void;
+          forward?(remotePort: number, localPort: number): void;
+        },
+      ): ProcessHandle;
     };
     /** Whether the session's agent is locked to its folders, and how (ASSISTANT.md, Folders and access). */
     scope: {

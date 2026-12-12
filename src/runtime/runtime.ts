@@ -35,6 +35,9 @@ import { ProcessTable } from "./processes.ts";
 import { HostRouter } from "./router.ts";
 import { ViewTable } from "./view-registry.ts";
 import { Scope, scopeSettingOf } from "../services/scope.ts";
+import { DeviceInfo, Devices } from "../services/devices.ts";
+import { Forward, parseAllocatedPort } from "../services/vm/ssh.ts";
+import { Store } from "../services/store.ts";
 import { McpCall, McpServer } from "../agent/mcp.ts";
 import { ProcessRun, spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { Closer, Latest } from "@lightstart/lib/timing.ts";
@@ -592,8 +595,9 @@ export class JsRuntime extends Bridge {
     return this.processes.find(id);
   }
 
-  /** Start plugin `owner`'s long-running `command` in `cwd`; its lines, exit and errors go to `onLines`, `onExit`, `onError`. Answers its handle, -1 when it could not start (`onError` hears why). With `scoped`, it runs locked to the session's folders and the config's writable paths (services/scope.ts). */
-  spawnProcess(owner: string, command: string[], cwd: string, scoped: boolean, onLines: number, onExit: number, onError: number): number {
+  /** Start plugin `owner`'s long-running `command` in `cwd`; its lines, exit and errors go to `onLines`, `onExit`, `onError`. Answers its handle, -1 when it could not start (`onError` hears why). With `scoped`, it runs locked to the session's folders and the config's writable paths (services/scope.ts). With `device`, it runs on that registry device over its shared connection (REMOTE.md, "What crosses a link"). */
+  spawnProcess(owner: string, command: string[], cwd: string, scoped: boolean, device: string, forwards: Forward[], onLines: number, onExit: number, onError: number, onForward: number): number {
+    if (device.length > 0) return this.spawnDeviceProcess(owner, command, device, forwards, onLines, onExit, onError, onForward);
     const l = this.life(owner);
     let argv = command;
     if (scoped) {
@@ -625,6 +629,79 @@ export class JsRuntime extends Bridge {
       return -1;
     }
     this.processes.add(p);
+    return p.id;
+  }
+
+  /**
+   * Start `command` on registry device `device`, the ssh client here kept open (REMOTE.md, "What
+   * crosses a link"). A stopped VM is started first; ssh's own stderr lines (the port it allocated
+   * for a `remotePort: 0` forward) are kept from the plugin and reach `onForward`; the rest is its
+   * process's stderr. Answers its handle, -1 for a device the registry does not know.
+   */
+  private spawnDeviceProcess(owner: string, command: string[], deviceId: string, forwards: Forward[], onLines: number, onExit: number, onError: number, onForward: number): number {
+    const l = this.life(owner);
+    const live = (): boolean => this.alive(l);
+    const store = this.host.session.store;
+    const svc = new Devices(store !== null ? store.root : Store.defaultRoot());
+    const device: DeviceInfo | null = svc.find(deviceId);
+    if (device === null) {
+      const why = "unknown device: " + deviceId;
+      if (onError >= 0) this.invoke(owner, onError, "[" + json(why) + "]");
+      return -1;
+    }
+    const pending: number[] = [];
+    for (const f of forwards) if (f.remotePort === 0) pending.push(f.localPort);
+    let nextForward = 0;
+    const p = this.processes.create(owner);
+    p.onLines = (lines: string[]) => {
+      if (live() && onLines >= 0) this.invoke(owner, onLines, "[" + JSON.stringify(lines) + "]");
+    };
+    p.onExit = (code: number) => {
+      this.processes.remove(p);
+      if (live() && onExit >= 0) this.invoke(owner, onExit, "[" + String(code) + "]");
+    };
+    let stderr = "";
+    const line = (text: string): void => {
+      const port = parseAllocatedPort(text);
+      if (port > 0) {
+        const local = nextForward < pending.length ? pending[nextForward] : 0;
+        nextForward++;
+        if (live() && onForward >= 0) this.invoke(owner, onForward, "[" + String(port) + "," + String(local) + "]");
+        return;
+      }
+      if (live() && onError >= 0) this.invoke(owner, onError, "[" + json(text + "\n") + "]");
+    };
+    p.onError = (chunk: string) => {
+      stderr += chunk;
+      for (;;) {
+        const at = stderr.indexOf("\n");
+        if (at < 0) break;
+        const text = stderr.slice(0, at);
+        stderr = stderr.slice(at + 1);
+        line(text);
+      }
+    };
+    const finish = (why: string): void => {
+      if (stderr.length > 0) line(stderr);
+      stderr = "";
+      if (why.length > 0 && live() && onError >= 0) this.invoke(owner, onError, "[" + json(why) + "]");
+      this.processes.remove(p);
+      if (live() && onExit >= 0) this.invoke(owner, onExit, "[-1]");
+    };
+    this.processes.add(p);
+    const start = async (): Promise<void> => {
+      const why = await svc.ensure(device);
+      if (!live()) return;
+      if (why.length > 0) {
+        finish(why);
+        return;
+      }
+      const error = p.start(svc.deviceSpawnArgv(device, command, forwards), "");
+      if (error.length > 0) finish(error);
+    };
+    void start().catch((err: unknown) => {
+      finish(errorMessage(err, "could not start on " + deviceId));
+    });
     return p.id;
   }
 
