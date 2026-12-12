@@ -450,6 +450,36 @@ cache. `ssh` runs `ssh` to the VM's `agent` user with the VM's key and known hos
 given, and exits with its code. With `--host user@host` the VM lives on that host and the client
 reaches it with `ssh -J`, so the VM's SSH is never open on the network.
 
+## Workers
+
+A worker is a machine that runs agents for a client: a VM lightcode made, a Mac, or a Linux server.
+`lightcode --prepare <device>` takes an `ssh` or `vm` device from the registry, checks it over SSH
+and prints what a ready worker has as a table, then the steps that would make the missing parts so:
+
+```
+lightcode --prepare work                 # check, show the steps, ask before running them
+lightcode --prepare work --check         # the check only (exit 0 when it is ready)
+lightcode --prepare work --yes           # run the missing steps without asking
+lightcode --prepare work --binary dist/linux-arm64-musl/lightcode
+lightcode --prepare work --agents claude
+lightcode --prepare work --login claude  # a terminal on the worker, `claude auth login`
+lightcode --prepare work --login opencode
+lightcode --prepare work --login harness:anthropic
+```
+
+A ready worker has Linux or macOS, lightcode of the client's version in `~/.local/bin`, its built-in
+plugins marked with that version under `~/.lightcode/plugins/`, the node (`lightcode --hub`) running
+from a systemd user unit (`lightcode-node.service`, lingering on) or a launchd agent
+(`dev.lightcode.node`), git and ripgrep, the agents the user wants there (`claude`, `opencode`) and
+their logins, and a harness provider key. The steps copy the static musl build for the worker's
+architecture (`linux-x64-musl` or `linux-arm64-musl`, from `--binary`, `dist/<target>/`, or beside the
+running binary), install the built-in plugins the way `light install` does (leaving a folder the user
+edited), write and enable the node service, install git and ripgrep with `sudo -n apt-get` when the
+worker allows it, and run the agents' installers. A missing binary prints the
+`pnpm light build --target <target>` line that makes it. Logins and keys are never typed on the
+client: `--login` opens an `ssh -t` terminal on the worker and the user types there. Every step can
+run again safely, and the run exits 0 only when the worker is ready.
+
 ## Peers: the machines on your network
 
 lightcode shares a machine's repositories with the machines paired with it over the LAN, in place and read-only, and the other side fetches. Each machine runs one daemon (`lightcode --peers-daemon`, started by the app when the bridge is in use or asked for) that serves git's smart HTTP protocol out of the shared checkouts, announces itself over mDNS (avahi on Linux, dns-sd on macOS) and keeps a registry under `~/.lightcode/peers/`: its keypair, the peers it paired with and their tokens, what it shares. Nothing is written into a repository, and a working tree is never touched: a fetch writes refs.

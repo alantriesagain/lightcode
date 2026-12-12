@@ -579,6 +579,13 @@ export class Devices {
     return sshArgsFor(this.vmTargetOf(d));
   }
 
+  /** Make a `vm` device answer (start it, wait for SSH); "" when it can be reached, else why not. */
+  async ensure(d: DeviceInfo): Promise<string> {
+    if (d.kind !== "vm") return "";
+    const ready = await this.vmReady(d);
+    return ready.ok ? "" : ready.why;
+  }
+
   /** Start a stopped `vm` device and wait for its SSH; the line to say so, or why not. */
   private async vmReady(d: DeviceInfo): Promise<{ ok: boolean; note: string; why: string }> {
     const manager = this.vmManagerOf(d);
