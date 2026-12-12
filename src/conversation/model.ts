@@ -294,6 +294,13 @@ export class ChatModel {
   /** Messages sent to the agent that it has not taken up yet, oldest first. */
   pending: Pending[] = [];
   current: Turn | null = null;
+  /** How the last turn ended ("ok", "error", "interrupted", "limit"; "" before one did), why, and how many have ended. */
+  lastOutcome = "";
+  lastReason = "";
+  endCount = 0;
+  /** The open turn was stopped by the user, and the limit text that stopped it (an adapter's event). */
+  interrupted = false;
+  limitText = "";
   /** Moves on every change: a view reading it in its render draws again when it moved. */
   readonly version = signal(0);
   /** Moves each time a turn closes (an adapter forgets what it was streaming then). */
@@ -351,6 +358,8 @@ export class ChatModel {
   /** Open a turn; `hasPrompt` false for one the agent started. */
   openTurn(text: string, images: number, hasPrompt: boolean): Turn {
     this.closeTurn(null);
+    this.interrupted = false;
+    this.limitText = "";
     const turn = new Turn(this.newId("t"));
     turn.at = this.now > 0 ? this.now : Date.now();
     if (hasPrompt) {

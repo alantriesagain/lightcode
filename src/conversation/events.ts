@@ -28,6 +28,7 @@ import {
   InfoEvent,
   InfoFields,
   InputEvent,
+  LimitEvent,
   ModeEvent,
   NoticeEvent,
   PartialEvent,
@@ -192,6 +193,7 @@ const applyEvent = (model: ChatModel, info: StatusInfo, e: ConversationEvent, jo
     if (e.fields !== null) setInfo(info, e.fields);
     model.bump();
   } else if (e instanceof CloseEvent) model.closeTurn(null);
+  else if (e instanceof LimitEvent) model.limitText = e.text;
   else if (e instanceof EndEvent) {
     const result = new TurnResult();
     result.isError = e.error;
@@ -200,6 +202,12 @@ const applyEvent = (model: ChatModel, info: StatusInfo, e: ConversationEvent, jo
     result.durationMs = e.durationMs;
     result.costUsd = e.costUsd;
     result.text = e.text;
+    const interrupted = model.interrupted || e.reason === "aborted_streaming" || e.reason === "aborted_tools" || e.reason === "cancelled";
+    model.lastOutcome = model.limitText.length > 0 ? "limit" : interrupted ? "interrupted" : e.error ? "error" : "ok";
+    model.lastReason = model.limitText.length > 0 ? model.limitText : model.lastOutcome === "ok" ? "" : e.reason;
+    model.interrupted = false;
+    model.limitText = "";
+    model.endCount++;
     model.finishTurn(result);
   } else if (e instanceof BlockEvent) {
     const kind = kindOf(e.kind);

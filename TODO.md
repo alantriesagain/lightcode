@@ -15,14 +15,6 @@ Open issues found along the way, each with what is known.
   diagnosis no longer matches the file. Leave open in case it recurs, but the cause needs a fresh
   look if it does. The same three checks failed on the Mac in a parallel run and once more while
   the Mac was busy, and passed three runs in a row alone (9 s each): it fails under load, on both.
-- A folder granted through `RequestAccess` (`plugins/access/index.ts`) reaches the agent only after
-  the turn ends: `Conversation.addFolder` restarts the agent then (`restartAtTurnEnd`), because
-  Claude Code takes folders with `--add-dir` when it starts and a `scope` sandbox cannot gain a
-  writable bind while it runs. The restarted agent waits for a message, so the user has to send one
-  for the agent to use the grant. After a grant, lightcode should send the continuing message itself
-  once the restart is done ("Write access to <path> is granted; continue."), through the queue as a
-  message from lightcode, so the agent goes on without the user. The harness, which runs no CLI,
-  could take the folder at once.
 - Alerts ring whether or not the terminal has focus: light's terminal host does not report focus
   (`CSI ?1004h`, then `ESC [ I` and `ESC [ O`). With it, the alerts plugin can alert only when the
   window is in the background.

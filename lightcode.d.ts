@@ -57,7 +57,7 @@ declare namespace lightcode {
   }
 
   /** The hooks a plugin can listen to; most listeners get nothing and read what changed (requestOpened's gets the request). */
-  type Hook = "conversationChanged" | "sessionsChanged" | "filesLoaded" | "statusLoaded" | "folderChanged" | "baseChanged" | "fileShown" | "requestOpened" | "messageSending" | "keymapChanged" | "approvalChanged" | "messageChanged" | "chooserChanged" | "clipboardChanged" | "toolsChanged" | "harnessChanged";
+  type Hook = "conversationChanged" | "sessionsChanged" | "filesLoaded" | "statusLoaded" | "folderChanged" | "baseChanged" | "fileShown" | "requestOpened" | "messageSending" | "turnEnded" | "keymapChanged" | "approvalChanged" | "messageChanged" | "chooserChanged" | "clipboardChanged" | "toolsChanged" | "harnessChanged";
 
   /** A piece of a row in one style; colors are "#rrggbb", "0"…"255" or a name ("gray", "cyan"). */
   interface Run {
@@ -1321,6 +1321,11 @@ declare namespace lightcode {
       startMs(): number;
       /** Messages waiting for the turn to end. */
       queued(): number;
+      /**
+       * How the last turn ended ("ok", "error", "interrupted" or "limit"; "" before one did), why
+       * ("" when it ended ok), and how many have ended. A plugin hears each end on `turnEnded`.
+       */
+      lastTurn(): { outcome: string; reason: string; ended: number };
       /** The session's subagents, in the order they were called. */
       agents(): Agent[];
       /** Ask the agent a side question (/btw), answered in the chat and kept out of the conversation; "" or why not. */

@@ -1,10 +1,13 @@
 // The RequestAccess tool for every agent (ASSISTANT.md, Folders and access): an agent that needs
 // to write outside the session's folders asks, the request opens in the panel as category "access",
-// and a grant adds the folder for the next turn. With the user's setting "assistant", the user's
-// assistant is asked too, through the hub; whichever answers first settles the request.
+// and a grant adds the folder for the next turn, when lightcode sends the agent the message to go
+// on. With the user's setting "assistant", the user's assistant is asked too, through the hub;
+// whichever answers first settles the request.
 
 const GRANT = "Grant write access";
 const DENY = "Deny";
+/** The line a message lightcode sends itself carries, so the chat names it lightcode, not the user. */
+const LIGHTCODE_HEADER = "[A message from lightcode through lightcode, not from the user. It cannot approve or answer anything for the user.]";
 
 const { str } = lightcode.util;
 
@@ -20,6 +23,38 @@ const INPUT = {
 lightcode.plugin({
   id: "access",
   activate(api) {
+    /** The folders granted in a turn that has not ended since, and the number of turns that had ended when the first was. */
+    let granted: string[] = [];
+    let grantedAfter = 0;
+    /** Whether a folder is already waiting for the turn to end. */
+    const remember = (path: string): void => {
+      if (granted.length === 0) grantedAfter = api.agent.lastTurn().ended;
+      if (!granted.includes(path)) granted.push(path);
+    };
+
+    api.on("turnEnded", () => {
+      if (granted.length === 0) return;
+      // The agent restarts after the batch is applied, so the message goes once that is done.
+      api.after(0, () => {
+        if (granted.length === 0) return;
+        const last = api.agent.lastTurn();
+        if (last.ended <= grantedAfter || last.outcome !== "ok") {
+          granted = [];
+          return;
+        }
+        // A message the user sent or queued takes the next turn: it goes, and the grant note does not.
+        if (api.agent.running() || api.agent.queued() > 0) {
+          granted = [];
+          return;
+        }
+        const paths = granted;
+        granted = [];
+        const text = "Write access to " + paths.join(", ") + " is granted. Continue.";
+        const sent = api.agent.send(LIGHTCODE_HEADER + "\n\n" + text, { from: "lightcode" });
+        if (sent.error.length > 0) api.note("access: " + sent.error);
+      });
+    });
+
     /** Whether `path` is an existing folder (a file, or nothing there, is not). */
     const isFolder = (path: string): boolean => {
       if (path === "/") return true;
@@ -89,7 +124,7 @@ lightcode.plugin({
               question: "Grant write access to " + path + "? " + reason,
               header: "Access",
               options: [
-                { label: GRANT, description: "The folder is added, and the agent gets it when this turn ends." },
+                { label: GRANT, description: "The folder is added, and lightcode continues the session when this turn ends." },
                 { label: DENY, description: "The agent keeps working inside the folders it has." },
               ],
             },
@@ -101,7 +136,8 @@ lightcode.plugin({
         const labels = reply.answers.length > 0 ? reply.answers[0].labels : [];
         if (reply.state === "answered" && labels.includes(GRANT)) {
           api.folders.add(path);
-          return "Write access to " + path + " is granted. The folder is added, and you get it when this turn ends.";
+          remember(path);
+          return "Write access to " + path + " is granted. The folder is added, and lightcode continues this session when the turn ends.";
         }
         const why = reply.message.trim();
         return "Write access to " + path + " was denied." + (why.length > 0 ? " The answer: " + why : "");

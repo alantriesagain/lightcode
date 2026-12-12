@@ -47,6 +47,7 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       const first = events.length > 0 ? events[0] : null;
       const at = trail.within("events", typeof first === "object" && first !== null ? str((first as { type?: unknown }).type) : "");
       if (c.journal !== null) c.journal.recordTranscript(a[1]);
+      const ended = c.model.endCount;
       const n = applyEvents(c.model, c.info, a[1], c.journal);
       trail.leave(at);
       const agent = rt.chosenAgent();
@@ -54,6 +55,7 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       // A turn that ended withdrew the requests of lightcode's tools in it.
       c.settleAsks(false);
       if (n > 0) c.changed();
+      if (c.model.endCount !== ended) h.session.turnEnded.value = h.session.turnEnded.peek() + 1;
       return answer(n);
     }
     case "conversation.fromAgentPart": {
@@ -231,6 +233,11 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       return answer(h.conversation.info.startMs);
     case "agent.queued":
       return answer(h.conversation.model.pending.length);
+    case "agent.lastTurn": {
+      // How the last turn ended, why, and how many have ended (a plugin hears `turnEnded`).
+      const m = h.conversation.model;
+      return answerText(objectText(["outcome", "reason", "ended"], [json(m.lastOutcome), json(m.lastReason), String(m.endCount)]));
+    }
   }
   return null;
 };
@@ -298,6 +305,7 @@ export const NAMESPACE_AGENT = new PreludePart("agent", `        info: () => cal
         setHeadAtStart: (sha) => call("agent.setHeadAtStart", String(sha)),
         startMs: () => call("agent.startMs"),
         queued: () => call("agent.queued"),
+        lastTurn: () => call("agent.lastTurn"),
         agents: () => call("agent.agents"),
         sideQuestion: (question) => call("agent.sideQuestion", String(question)),
         tools: () => call("agent.tools"),

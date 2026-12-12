@@ -318,6 +318,7 @@ export class Conversation {
   }
 
   interrupt(): void {
+    this.model.interrupted = true;
     if (this.journal !== null) this.journal.interruptedTurn();
     this.agent.interrupt();
   }

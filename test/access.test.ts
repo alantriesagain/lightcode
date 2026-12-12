@@ -6,7 +6,7 @@
 // and a hub, the assistant gets the session key, path, reason and rules, and its answer through the
 // control endpoint settles the request; another sender is refused, and a permission request is never
 // settled that way.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -173,10 +173,28 @@ const denyReply = (reason: string): Reply => {
   return reply;
 };
 
+const answerWith = (item: Item, label: string): Reply => {
+  const reply = new Reply("answered");
+  const answer = new Answer(item.questions.length > 0 ? item.questions[0].question : "", false);
+  answer.labels.push(label);
+  reply.answers.push(answer);
+  return reply;
+};
+
+/** The chat's lines at 80 cells. */
+const chatLines = (w: Lightcode): string[] => {
+  const s = w.chat.pane.source;
+  s.prepare(80);
+  const out: string[] = [];
+  for (let i = 0; i < s.count(); i++) out.push(s.line(i, 80).runs.map((r) => r.text).join("").replace(/\s+$/, ""));
+  return out;
+};
+
 const lastOf = (sink: FakeSink, kind: string): Record<string, unknown> | null => {
   for (let i = sink.events.length - 1; i >= 0; i--) if (sink.events[i].kind === kind) return recordOf(sink.events[i].fields);
   return null;
 };
+
 
 const main = async (): Promise<void> => {
   // The user answers in the panel: a grant adds the folder, a deny says why.
@@ -236,6 +254,146 @@ const main = async (): Promise<void> => {
     const deniedEvent = lastOf(sink, "access.answer");
     eq("access.answer says denied by the user", String(deniedEvent?.["granted"]) + " " + str(deniedEvent?.["by"]), "false user");
 
+    closeLightcode(w);
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  // A grant during a turn: once the turn ends and the agent is back with the folder, lightcode
+  // sends the message to go on itself, from lightcode, not the user.
+  {
+    const fake = join(process.cwd(), "test/fake-claude.mjs");
+    const fixtures = join(process.cwd(), "test", "fixtures");
+    const root = mkdtempSync(join(tmpdir(), "lightcode-access-continue-"));
+    const folder = join(root, "start");
+    const target = join(root, "target");
+    const target2 = join(root, "target2");
+    const args = join(root, "args.txt");
+    mkdirSync(folder);
+    mkdirSync(target);
+    mkdirSync(target2);
+    const w = await openLightcode({
+      folder,
+      before: (w: Lightcode) => {
+        w.host.conversation.executable = fake;
+        w.host.conversation.extraArgs.push("--fixture", join(fixtures, "ask.ndjson"), "--record-args", args);
+      },
+    });
+    const c = w.host.conversation;
+    const written: string[] = [];
+    c.onWrite = (line: string) => written.push(line);
+    const tools = new Tools();
+    await tools.open(w);
+    w.host.roles.chat.submit("Start a turn");
+    ok("the turn stays open on the fixture's question", await until(() => c.model.openRequests().some((i) => i.category === "question"), 10000));
+    const first = tools.call("RequestAccess", { path: target, reason: "build output" });
+    ok("the access request opens while it runs", await until(() => accessItems(w).length > 0, 5000));
+    const ask = accessItems(w)[0];
+    if (ask === undefined) throw new Error("no access request");
+    c.respond(ask, grantReply());
+    const granted = await first;
+    ok("the tool says lightcode goes on once the turn ends", granted.text.includes("continues this session"));
+    const second = tools.call("RequestAccess", { path: target2, reason: "and another" });
+    ok("a second grant in the same turn opens too", await until(() => accessItems(w).length > 0, 5000));
+    const ask2 = accessItems(w)[0];
+    if (ask2 === undefined) throw new Error("no second access request");
+    c.respond(ask2, grantReply());
+    await second;
+    const question = c.model.openRequests().find((i) => i.category === "question");
+    if (question === undefined) throw new Error("no fixture question");
+    c.respond(question, answerWith(question, "Blue"));
+    const continuation = "Write access to " + realPath(target) + ", " + realPath(target2) + " is granted. Continue.";
+    ok("the turn ended and lightcode sent one continuation naming both grants", await until(() => written.some((l) => l.includes(continuation)), 10000));
+    ok("the agent was started again with the granted folder", await until(() => {
+      const argv = readFileSync(args, "utf8").split("\n");
+      const at = argv.indexOf("--add-dir");
+      return at >= 0 && argv[at + 1] === realPath(target);
+    }, 10000));
+    ok("the chat shows the message from lightcode", await until(() => chatLines(w).some((l) => l.includes("<lightcode>: Write access to")), 5000));
+    closeLightcode(w);
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  // A message the user queued takes the next turn: no continuation is sent, and the queue is not doubled.
+  {
+    const fake = join(process.cwd(), "test/fake-claude.mjs");
+    const root = mkdtempSync(join(tmpdir(), "lightcode-access-queued-"));
+    const folder = join(root, "start");
+    const target = join(root, "target");
+    const fixture = join(root, "queued.ndjson");
+    mkdirSync(folder);
+    mkdirSync(target);
+    // A turn that stays open on a question, then takes the user's queued message before its result.
+    const records: unknown[] = [
+      { dir: "in", raw: JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: "Start a turn" }] } }) },
+      { dir: "out", raw: JSON.stringify({ type: "system", subtype: "init", session_id: "session-queued", cwd: folder, model: "claude-test", permissionMode: "default", tools: [], slash_commands: [] }) },
+      { dir: "out", raw: JSON.stringify({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", tool_use_id: "t1", input: { questions: [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "red" }, { label: "Blue", description: "blue" }], multiSelect: false }] } } }) },
+      { dir: "in", raw: JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: "also this" }] } }) },
+      { dir: "out", raw: JSON.stringify({ type: "result", subtype: "success", is_error: false, terminal_reason: "completed", result: "done", duration_ms: 100, total_cost_usd: 0, session_id: "session-queued" }) },
+    ];
+    writeFileSync(fixture, records.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const w = await openLightcode({
+      folder,
+      before: (w: Lightcode) => {
+        w.host.conversation.executable = fake;
+        w.host.conversation.extraArgs.push("--fixture", fixture);
+      },
+    });
+    const c = w.host.conversation;
+    const written: string[] = [];
+    c.onWrite = (line: string) => written.push(line);
+    const tools = new Tools();
+    await tools.open(w);
+    w.host.roles.chat.submit("Start a turn");
+    ok("the fixture's question is open", await until(() => c.model.openRequests().some((i) => i.category === "question"), 10000));
+    const first = tools.call("RequestAccess", { path: target, reason: "build output" });
+    ok("the access request opens", await until(() => accessItems(w).length > 0, 5000));
+    const ask = accessItems(w)[0];
+    if (ask === undefined) throw new Error("no access request");
+    c.respond(ask, grantReply());
+    await first;
+    w.host.roles.chat.submit("also this");
+    eq("the user's message waits for the turn to end", String(c.model.pending.length), "1");
+    ok("the turn ends", await until(() => c.model.lastOutcome === "ok", 10000));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    ok("no continuation is sent", !written.some((l) => l.includes("Write access to ")));
+    eq("the user's message went once", String(written.filter((l) => l.includes("also this")).length), "1");
+    closeLightcode(w);
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  // An interrupted turn sends none.
+  {
+    const fake = join(process.cwd(), "test/fake-claude.mjs");
+    const fixtures = join(process.cwd(), "test", "fixtures");
+    const root = mkdtempSync(join(tmpdir(), "lightcode-access-interrupted-"));
+    const folder = join(root, "start");
+    const target = join(root, "target");
+    mkdirSync(folder);
+    mkdirSync(target);
+    const w = await openLightcode({
+      folder,
+      before: (w: Lightcode) => {
+        w.host.conversation.executable = fake;
+        w.host.conversation.extraArgs.push("--fixture", join(fixtures, "interrupt.ndjson"));
+      },
+    });
+    const c = w.host.conversation;
+    const written: string[] = [];
+    c.onWrite = (line: string) => written.push(line);
+    const tools = new Tools();
+    await tools.open(w);
+    w.host.roles.chat.submit("Start a turn");
+    ok("the turn runs", await until(() => c.model.running, 10000));
+    const first = tools.call("RequestAccess", { path: target, reason: "build output" });
+    ok("the access request opens", await until(() => accessItems(w).length > 0, 5000));
+    const ask = accessItems(w)[0];
+    if (ask === undefined) throw new Error("no access request");
+    c.respond(ask, grantReply());
+    await first;
+    c.interrupt();
+    ok("the turn was interrupted", await until(() => c.model.lastOutcome === "interrupted", 10000));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    ok("no continuation is sent", !written.some((l) => l.includes("Write access to ")));
     closeLightcode(w);
     rmSync(root, { recursive: true, force: true });
   }

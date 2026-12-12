@@ -96,6 +96,8 @@ export class SessionController extends Controller {
   readonly requestOpened = event<unknown>();
   /** A message is about to be sent to the agent (`conversation` not started yet for a new session). */
   readonly messageSending = event<unknown>();
+  /** Moves when a turn ended (a plugin hears the `turnEnded` hook and reads `api.agent.lastTurn`). */
+  readonly turnEnded = signal(0);
   /** The tools plugins offer the agents: one added, or its plugin gone. */
   readonly tools = signal<readonly McpTool[]>([]);
   /** What the project's harness gives the agent (its rules, its prompt, its trust). */
