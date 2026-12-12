@@ -1,7 +1,7 @@
 // VMs on a host (REMOTE.md, "Virtual machines on a host"): make one from a Debian cloud image, start,
 // stop, ask about, destroy it, and wait for its SSH. Every step is a script through VmHost, built from
 // plan.ts; the client's own key lives under ~/.lightcode/vms/keys/.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
@@ -153,8 +153,21 @@ export class VmManager {
     return join(this.clientHome, ".lightcode", "vms");
   }
 
-  get knownHosts(): string {
-    return join(this.clientRoot, "known_hosts");
+  /**
+   * The known_hosts of VM `name` on this host: a file per host and VM, since every VM answers at
+   * 127.0.0.1 on its host and a port another VM may have had, so one shared file would refuse a new
+   * VM's key as a changed one.
+   */
+  knownHostsFor(name: string): string {
+    const host = this.jump.length > 0 ? this.jump : "local";
+    const dir = join(this.clientRoot, "known_hosts");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return join(dir, (host + "-" + name).replace(/[^A-Za-z0-9._-]/g, "_"));
+  }
+
+  /** Forget VM `name`'s host key (a VM made again has a new one). */
+  forgetHostKey(name: string): void {
+    rmSync(this.knownHostsFor(name), { force: true });
   }
 
   keyPath(name: string): string {
@@ -236,6 +249,8 @@ export class VmManager {
   }
 
   async create(spec: VmSpec): Promise<VmInfo> {
+    // A VM made again under a name answers with a new host key.
+    this.forgetHostKey(spec.name);
     if (spec.name.length === 0) throw new Error("a VM needs a name");
     if (spec.publicKey.trim().length === 0) spec.publicKey = this.ensureKey(spec.name);
     const facts = await this.probe();
@@ -342,6 +357,7 @@ export class VmManager {
     const paths = VmPaths.of(facts.home, name, "");
     const r = await this.host.run("rm -rf " + shellQuote(paths.dir), 60000);
     if (!r.ok) throw new Error("could not remove " + name + ": " + detail(r));
+    this.forgetHostKey(name);
     return paths.dir;
   }
 
@@ -358,7 +374,7 @@ export class VmManager {
       const args: string[] = [
         "-o", "BatchMode=yes",
         "-o", "StrictHostKeyChecking=accept-new",
-        "-o", "UserKnownHostsFile=" + this.knownHosts,
+        "-o", "UserKnownHostsFile=" + this.knownHostsFor(name),
         "-i", key,
         "-p", String(info.port),
       ];

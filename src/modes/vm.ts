@@ -206,7 +206,7 @@ const sshArgs = (manager: VmManager, info: VmInfo, key: string): string[] => {
   const args: string[] = [
     "-o", "BatchMode=yes",
     "-o", "StrictHostKeyChecking=accept-new",
-    "-o", "UserKnownHostsFile=" + manager.knownHosts,
+    "-o", "UserKnownHostsFile=" + manager.knownHostsFor(info.name),
     "-i", key,
     "-p", String(info.port),
   ];
