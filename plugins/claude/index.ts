@@ -127,7 +127,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     if (out.length === 0) return;
     const batch = out;
     out = [];
-    api.conversation.apply(batch);
+    api.conversation.apply(batch, id);
   };
   const readFile = (path: string): string | null => api.fs.text(path);
   /** Claude Code's config folder (the section's, else $CLAUDE_CONFIG_DIR, else ~/.claude): its skills folder is under it. */

@@ -38,9 +38,12 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
     }
     case "conversation.apply": {
       // Events from plugin `owner`'s agent while the conversation talks to it (a late line from one
-      // it no longer talks to is dropped): applied, and its process's state noted.
+      // it no longer talks to is dropped; an agent id separates two of the same plugin): applied,
+      // and its process's state noted.
       const c = h.conversation;
       if (c.agent.owner !== str(a[0])) return answer(0);
+      const agentId = str(a[2]);
+      if (agentId.length > 0 && c.agent.id() !== agentId) return answer(0);
       const events = list(a[1]);
       const batch = JSON.stringify(a[1]);
       c.events.add(typeof batch === "string" ? batch : "[]");
@@ -269,7 +272,7 @@ export const NAMESPACE_AGENTS = new PreludePart("agents", `        register: (a)
 `);
 
 /** The `conversation` namespace of the plugin API, its JS side: the calls these answers take. */
-export const NAMESPACE_CONVERSATION = new PreludePart("conversation", `        apply: (events) => call("conversation.apply", id, Array.isArray(events) ? events : [events]),
+export const NAMESPACE_CONVERSATION = new PreludePart("conversation", `        apply: (events, agent) => call("conversation.apply", id, Array.isArray(events) ? events : [events], String(agent ?? "")),
         subagent: (callId, events, historical) => call("conversation.subagent", id, String(callId), Array.isArray(events) ? events : [events], historical === true),
         ask: (request, parent) => later("conversation.ask", id, request, String(parent ?? "")),
         fromAgentPart: (plugin, type, data) => call("conversation.fromAgentPart", id, String(plugin), String(type), data === undefined ? null : data),

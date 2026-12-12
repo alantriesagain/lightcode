@@ -4,7 +4,7 @@
 // CLI's --fake-fixture, and --ephemeral (Claude Code keeps nothing). Disposing ends the agent's process.
 import { resolve } from "node:path";
 import { Controller } from "@lightstart/light/controller/class.ts";
-import { Command } from "@lightstart/kernel/commands.ts";
+import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
 import app from "../app.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { SessionController } from "../host/session.ts";
@@ -38,27 +38,51 @@ export class SessionHolder extends Controller {
     return null;
   }
 
-  /** The /agent command, per start (the kernel is new each start); the plugins controller's /trust goes before it. Nothing without a store. */
+  /** The /agent and /handoff commands, per start (the kernel is new each start); the plugins controller's /trust goes before them. Nothing without a store. */
   registerCommands(): void {
     const store = settings.current.store;
     if (store === null) return;
     const session = this.current;
-    kernel.current.commands.add(
-      new Command("/agent", "<id>", "the agent to talk to (claude, or one a plugin brings), kept in config.json", "plugins", (arg: string) => {
-        const id = arg.trim();
-        if (id.length === 0) {
-          screen.current.tell("agent " + session.agentId.peek() + " (" + session.agents.map((a) => a.id()).join(", ") + "); /agent <id> switches");
-          return;
-        }
-        const error = session.useAgent(id);
-        if (error.length > 0) {
-          screen.current.tell(error);
-          return;
-        }
-        const written = store.setConfigValue("agent", id);
-        screen.current.tell(written.length > 0 ? written : "agent " + id + ", kept in config.json");
-      }),
-    );
+    const ids = (): string => session.agents.map((a) => a.id()).join(", ");
+    const complete = (arg: string): Suggestion[] => {
+      const typed = arg.trim();
+      const out: Suggestion[] = [];
+      for (const a of session.agents) if (a.id().startsWith(typed)) out.push(new Suggestion(a.id(), a.id(), a.name()));
+      return out;
+    };
+    const agent = new Command("/agent", "<id>", "start a new session with an agent (claude, or one a plugin brings), kept in config.json; /handoff keeps this session", "plugins", (arg: string) => {
+      const id = arg.trim();
+      if (id.length === 0) {
+        screen.current.tell("agent " + session.agentId.peek() + " (" + ids() + "); /agent <id> starts a new session, /handoff <id> keeps this one");
+        return;
+      }
+      const want = id.length > 0 ? id : "claude";
+      if (!session.agents.some((a) => a.id() === want)) {
+        screen.current.tell(session.useAgent(want));
+        return;
+      }
+      session.conversation.reset();
+      const error = session.useAgent(want);
+      if (error.length > 0) {
+        screen.current.tell(error);
+        return;
+      }
+      const written = store.setConfigValue("agent", want);
+      screen.current.tell(written.length > 0 ? written : "agent " + want + ", kept in config.json");
+    });
+    agent.onComplete = complete;
+    kernel.current.commands.add(agent);
+    const handoff = new Command("/handoff", "<id>", "continue this session with another agent, its history kept (claude, or one a plugin brings)", "plugins", (arg: string) => {
+      const id = arg.trim();
+      if (id.length === 0) {
+        screen.current.tell("agent " + session.agentId.peek() + " (" + ids() + "); /handoff <id> continues this session with it");
+        return;
+      }
+      const error = session.handoff(id);
+      screen.current.tell(error.length > 0 ? error : "this session continues with agent " + (id.length > 0 ? id : "claude"));
+    });
+    handoff.onComplete = complete;
+    kernel.current.commands.add(handoff);
   }
 
   override disconnected(): Promise<void> | null {

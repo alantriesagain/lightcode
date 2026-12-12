@@ -123,7 +123,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     if (out.length === 0) return;
     const batch = out;
     out = [];
-    api.conversation.apply(batch);
+    api.conversation.apply(batch, id);
   };
   const notice = (text: string, tone: "info" | "error", detail?: string): void => emit({ type: "notice", text, tone, detail: detail ?? "" });
 

@@ -933,8 +933,12 @@ declare namespace lightcode {
     };
     /** The conversation as an agent's adapter changes it. */
     conversation: {
-      /** Apply events (one, or a list: one call per batch of the agent's messages); answers how many applied. */
-      apply(events: ConversationEvent | ConversationEvent[]): number;
+      /**
+       * Apply events (one, or a list: one call per batch of the agent's messages); answers how many
+       * applied. `agent` names the agent adapter that sent them when a plugin brings more than one,
+       * so a late batch from an agent the conversation left is dropped.
+       */
+      apply(events: ConversationEvent | ConversationEvent[], agent?: string): number;
       /**
        * Apply a subagent run's events (one, or a list) under call `callId` of the open turn: the
        * conversation's model only, never its status. A call whose turn has closed takes nothing

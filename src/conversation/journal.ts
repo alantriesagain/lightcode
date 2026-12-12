@@ -339,6 +339,19 @@ export class Journal {
   }
 
   /**
+   * This lightcode session continues with `agent` (/handoff): the outgoing agent session joins
+   * `held`, the lightcode id, its totals, its summary and its transcript file stay, and the next
+   * agent starts an agent session of its own.
+   */
+  handOver(agent: string): void {
+    this.transcript.reset();
+    this.meta.handOver(Date.now());
+    this.meta.agent = agent;
+    this.transcript.setAgent(agent);
+    this.writeMeta();
+  }
+
+  /**
    * One batch of raw events from the agent's plugin, as it sent them, written to the session's
    * transcript beside the journal's own timeline. A resumed session's history is not written again.
    */

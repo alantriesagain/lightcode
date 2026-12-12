@@ -106,6 +106,8 @@ export class SessionController extends Controller {
   readonly recordsRoot: string;
   /** Called with a line worth logging. */
   onNote: ((text: string) => void) | null = null;
+  /** Called once this session has been handed from one agent to another (from, to): what the next agent is given to continue. */
+  onHandoff: ((from: string, to: string) => void) | null = null;
 
   constructor(conversation: Conversation, folder: string, recordsRoot = "") {
     super("session");
@@ -256,6 +258,36 @@ export class SessionController extends Controller {
         this.agentId.value = want;
         if (c.journal !== null) c.journal.useAgent(want);
         c.changed();
+        return "";
+      }
+    const known = this.agents.map((a: Agent) => a.id());
+    return "no agent named " + want + (known.length > 0 ? " (there are " + known.join(", ") + ")" : " (no plugin brings one)");
+  }
+
+  /**
+   * Hand this lightcode session to agent `id` ("claude" for "") with its history kept: the old
+   * agent's session joins the record's `held`, the chat stays, and the new agent starts an agent
+   * session of its own; "" or why not.
+   */
+  handoff(id: string): string {
+    const c = this.conversation;
+    const want = id.length > 0 ? id : "claude";
+    const from = this.agentId.peek();
+    if (want === from) return "already talking to " + want;
+    if (c.running) return "wait for the turn to end or stop it";
+    for (const a of this.agents)
+      if (a.id() === want) {
+        if (c.journal !== null) c.journal.handOver(want);
+        c.agent.kill();
+        a.attach(c);
+        c.agent = a;
+        this.agentId.value = want;
+        c.forgetAgentSession();
+        c.info.modelHint = c.modelHintFor(c.modelName);
+        c.refreshLimits();
+        c.changed();
+        const hook = this.onHandoff;
+        if (hook !== null) hook(from, want);
         return "";
       }
     const known = this.agents.map((a: Agent) => a.id());
