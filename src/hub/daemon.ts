@@ -14,7 +14,8 @@ import { newToken } from "../peers/identity.ts";
 import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
 import { BUILD_ID } from "../build.ts";
-import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
+import { WorkerInfo, workerLabel, workerRuns } from "./protocol.ts";
 import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "../conversation/journal-types.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
@@ -170,6 +171,53 @@ export class Hub {
     this.lightcodes.set(l.pid, l);
     this.note("registered " + l.key() + " (pid " + String(l.pid) + ")");
     this.followTask(l);
+  }
+
+  /**
+   * Rewrite a dispatch's agent to the generated entry name for the worker it names (`<agent>@<label>`,
+   * the id the ACP plugin builds), or say why it cannot: the worker is unknown, offline or cannot run
+   * the agent. With "any" the hub picks, among the online workers that can run the agent, the lowest
+   * `load[0] / cpus` plus 0.5 per live session already dispatched there (a session's `device`), ties by
+   * name. A request without a worker, or the assistant, is left as it was.
+   */
+  private resolveWorker(req: DispatchRequest): string {
+    if (req.worker.length === 0 || req.assistant) return "";
+    const agent = req.agent.length > 0 ? req.agent : "harness";
+    const workers = this.workers.list();
+    if (req.worker === "any") {
+      const live = this.live();
+      let best: WorkerInfo | null = null;
+      let bestScore = 0;
+      for (const w of workers) {
+        if (!w.online || !workerRuns(w, agent)) continue;
+        let sessions = 0;
+        for (const l of live) if (l.device === w.id) sessions++;
+        const load = w.load.length > 0 ? w.load[0] : 0;
+        const score = (w.cpus > 0 ? load / w.cpus : load) + 0.5 * sessions;
+        const name = w.name.length > 0 ? w.name : w.id;
+        const bestName = best !== null ? (best.name.length > 0 ? best.name : best.id) : "";
+        if (best === null || score < bestScore || (score === bestScore && name < bestName)) {
+          best = w;
+          bestScore = score;
+        }
+      }
+      if (best === null) return "no online worker can run " + agent;
+      req.agent = agent + "@" + workerLabel(best, workers);
+      return "";
+    }
+    let found: WorkerInfo | null = null;
+    for (const w of workers) {
+      if (w.id === req.worker || w.name === req.worker) {
+        found = w;
+        break;
+      }
+    }
+    if (found === null) return "no worker " + req.worker;
+    const label = found.name.length > 0 ? found.name : found.id;
+    if (!found.online) return "worker " + label + " is offline";
+    if (!workerRuns(found, agent)) return "worker " + label + " cannot run " + agent;
+    req.agent = agent + "@" + workerLabel(found, workers);
+    return "";
   }
 
   /** The state a task takes from its session's state, and the note it takes with it; null leaves it. */
@@ -556,8 +604,16 @@ export class Hub {
         if (typeof r === "string") return json(res, 400, { error: r });
         return json(res, 200, r.toJson());
       }
-      case "/api/dispatch":
-        return json(res, 200, (await this.children.dispatch(DispatchRequest.of(body))).toJson());
+      case "/api/dispatch": {
+        const request = DispatchRequest.of(body);
+        const why = this.resolveWorker(request);
+        if (why.length > 0) {
+          const refused = new DispatchAnswer();
+          refused.why = why;
+          return json(res, 200, refused.toJson());
+        }
+        return json(res, 200, (await this.children.dispatch(request)).toJson());
+      }
       case "/api/input": {
         const target = str(body["target"]);
         if (!this.children.input(target, str(body["data"]))) return json(res, 404, { ok: false, error: "no child " + target });

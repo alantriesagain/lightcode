@@ -141,9 +141,13 @@ state is read), forwards a message to a session's control endpoint by its key or
 one writer of each project's tasks. `POST /api/dispatch` starts `lightcode --dir <folder>` (with
 `--agent`, `--resume` and `--prompt` when given) in a pseudo-terminal the hub owns; a folder that
 does not exist is refused, and the terminal is xterm-256color with truecolor, 160 x 48 until a client
-attaches. One timer reads every child every 15 ms. `GET /api/attach` streams the child's output and
-sizes its terminal to the client's, `POST /api/input` and `/api/resize` carry its keys and size, and
-`GET /api/children` lists them. On stop the hub stops its children; their sessions resume later.
+attaches. With `worker`, the agent runs on that worker: the hub resolves it to the generated ACP
+entry `<agent>@<worker>` (the agent from the request, harness when empty), refusing a worker that is
+unknown, offline or cannot run the agent; `worker` "any" picks, among the online workers that can
+run the agent, the lowest `load[0] / cpus` plus 0.5 per session already dispatched there. One timer
+reads every child every 15 ms. `GET /api/attach` streams the child's output and sizes its terminal
+to the client's, `POST /api/input` and `/api/resize` carry its keys and size, and `GET /api/children`
+lists them. On stop the hub stops its children; their sessions resume later.
 
 The hub also knows its workers (`src/hub/workers.ts`): every 30 seconds it runs
 `lightcode --node-info` on each registered `ssh` or `vm` device over the device's shared connection,

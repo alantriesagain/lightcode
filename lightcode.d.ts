@@ -432,6 +432,8 @@ declare namespace lightcode {
     project: string;
     agent: string;
     session: string;
+    /** The registry device the session's agent runs on ("" for this machine). */
+    device: string;
     /** `<agent>-<session>`, the target `hub.send` takes. */
     key: string;
     /** It is the user's assistant. */
@@ -1131,9 +1133,11 @@ declare namespace lightcode {
        * left out), resuming `resume` when given. It shows in `live()` once it starts; the user sees it
        * with `lightcode --attach <key or pid>`. An untrusted folder asks the user to trust it there
        * first. With `task`, the session works on that task (a task id in the folder's project) and the
-       * task follows its state. Answers the new lightcode's pid, or why there is none.
+       * task follows its state. With `worker`, the agent runs on that worker (a worker's name or id,
+       * or "any" to pick the least loaded one that can run it); the hub refuses when the worker is
+       * unknown, offline or cannot run the agent. Answers the new lightcode's pid, or why there is none.
        */
-      dispatch(folder: string, prompt: string, agent?: string, resume?: string, task?: string): Promise<{ ok: boolean; pid: number; why: string }>;
+      dispatch(folder: string, prompt: string, agent?: string, resume?: string, task?: string, worker?: string): Promise<{ ok: boolean; pid: number; why: string }>;
       /**
        * The assistant's answer to session `target`'s request for write access to `path` (the
        * assistant's alone: from any other session it is refused). Answers whether the session took it.

@@ -195,6 +195,7 @@ export class ControlServer {
     l.project = base.project;
     l.agent = base.agent;
     l.session = base.session;
+    l.device = base.device.length > 0 ? base.device : this.conversation.info.device;
     l.state = base.state;
     l.title = base.title;
     l.task = base.task;
@@ -505,7 +506,7 @@ export class ControlServer {
 }
 
 /** What identifies a lightcode to the hub, to tell whether what it reports moved. */
-const liveKey = (live: LiveLightcode): string => [live.folder, live.project, live.agent, live.session, live.state, live.title, live.task, String(live.turns), live.outcome].join("\u0000");
+const liveKey = (live: LiveLightcode): string => [live.folder, live.project, live.agent, live.session, live.device, live.state, live.title, live.task, String(live.turns), live.outcome].join("\u0000");
 
 /**
  * Registers this lightcode with the hub found under `root`, again when what it reports changes (at

@@ -181,6 +181,7 @@ const DISPATCH = {
     agent: { type: "string", description: "The agent to use; left out, the folder's default." },
     resume: { type: "string", description: "A session to resume; left out, a new one." },
     task: { type: "string", description: "The task it works on, a task id in the folder's project; left out, none." },
+    worker: { type: "string", description: "A worker's name, or any to let lightcode pick the least loaded one that runs the agent." },
   },
   required: ["folder", "prompt"],
 };
@@ -459,7 +460,7 @@ lightcode.plugin({
         const prompt = str(args.prompt);
         if (folder.length === 0) return "Not dispatched: it needs a folder.";
         if (prompt.trim().length === 0) return "Not dispatched: it needs a prompt.";
-        const answer = await api.hub.dispatch(folder, prompt, str(args.agent), str(args.resume), str(args.task));
+        const answer = await api.hub.dispatch(folder, prompt, str(args.agent), str(args.resume), str(args.task), str(args.worker));
         if (!answer.ok || answer.pid <= 0) {
           const why = answer.why === "no hub" ? "no hub answers; start one with lightcode --hub" : answer.why.length > 0 ? answer.why : "the hub refused it";
           return "Not dispatched to " + folder + ": " + why + ".";

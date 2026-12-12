@@ -255,6 +255,35 @@ export class WorkerInfo {
   }
 }
 
+/**
+ * Whether worker `w` can run `agent`: claude or opencode when it is installed and logged in there,
+ * the harness when it has a provider. This is plugins/acp/workers.ts's `runnableOf`, which a plugin
+ * cannot import from the core; keep the two in step.
+ */
+export const workerRuns = (w: WorkerInfo, agent: string): boolean => {
+  if (agent === "harness") return w.providers.length > 0;
+  if (agent === "claude" || agent === "opencode") {
+    for (const a of w.agents) if (a.id === agent && a.login) return true;
+  }
+  return false;
+};
+
+/**
+ * The name a worker's generated entry uses: its name, or its id when two online workers share that
+ * name. This is plugins/acp/workers.ts's `generatedOf` naming, which a plugin cannot import from the
+ * core; keep the two in step.
+ */
+export const workerLabel = (w: WorkerInfo, workers: WorkerInfo[]): string => {
+  const base = w.name.length > 0 ? w.name : w.id;
+  let shared = 0;
+  for (const other of workers) {
+    if (!other.online) continue;
+    const otherBase = other.name.length > 0 ? other.name : other.id;
+    if (otherBase === base) shared++;
+  }
+  return shared > 1 ? w.id : base;
+};
+
 /** A lightcode as it registers with the hub: where its control endpoint is, and what it runs now. */
 export class LiveLightcode {
   pid = 0;
@@ -266,6 +295,8 @@ export class LiveLightcode {
   project = "";
   agent = "";
   session = "";
+  /** The registry device its agent runs on ("" for this machine): the session status's `info.device`. */
+  device = "";
   /** The session's state as its meta says it (journal-types.ts: working, waiting, idle, failed, limited, stopped). */
   state = "";
   title = "";
@@ -291,6 +322,7 @@ export class LiveLightcode {
       project: this.project,
       agent: this.agent,
       session: this.session,
+      device: this.device,
       state: this.state,
       title: this.title,
       task: this.task,
@@ -313,6 +345,7 @@ export class LiveLightcode {
     l.project = str(r["project"]);
     l.agent = str(r["agent"]);
     l.session = str(r["session"]);
+    l.device = str(r["device"]);
     l.state = str(r["state"]);
     l.title = str(r["title"]);
     l.task = str(r["task"]);
@@ -420,6 +453,8 @@ export class DispatchRequest {
   resume = "";
   /** The task the session works on (a task id in the folder's project; "" for none): kept in its meta, and the task follows the session's state. */
   task = "";
+  /** The worker to run the agent on: a worker's name or id, or "any" to let the hub pick ("", left out, as before). */
+  worker = "";
   /** The terminal's size until a client attaches (0 for 160 x 48). */
   cols = 0;
   rows = 0;
@@ -427,7 +462,7 @@ export class DispatchRequest {
   assistant = false;
 
   toJson(): unknown {
-    const v: unknown = { folder: this.folder, prompt: this.prompt, agent: this.agent, resume: this.resume, cols: this.cols, rows: this.rows, assistant: this.assistant, task: this.task };
+    const v: unknown = { folder: this.folder, prompt: this.prompt, agent: this.agent, resume: this.resume, cols: this.cols, rows: this.rows, assistant: this.assistant, task: this.task, worker: this.worker };
     return v;
   }
 
@@ -443,6 +478,7 @@ export class DispatchRequest {
     d.rows = num(r["rows"], 0);
     d.assistant = r["assistant"] === true;
     d.task = str(r["task"]);
+    d.worker = str(r["worker"]);
     return d;
   }
 }
