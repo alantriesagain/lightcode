@@ -6,10 +6,11 @@
 // tools column (what Claude is doing and for how long, its calls by kind, its thinking); no rule
 // after an empty last cell; custom layouts from config.json
 // (order and separator, a label, a list cell, a recolored segment and an unknown color ignored, a
-// spacer, an unknown name shown as ?name, a column blank in every row left out); a press on a cell
-// (the model's switches it, the mode's toggles plan mode); the previous default moved to the table;
-// command segments: the status JSON on stdin and COLUMNS set, ANSI colors kept, a slow command
-// stopped with a note, a failing one saying why.
+// spacer, an unknown name shown as ?name, a column blank in every row left out); the main model and
+// effort and the subagents and targets at the right end; a press on a cell (the model and effort
+// open a Select, the mode toggles plan mode, a target's effort picked in its Select is kept and
+// shown); the previous default moved to the table; command segments: the status JSON on stdin and
+// COLUMNS set, ANSI colors kept, a slow command stopped with a note, a failing one saying why.
 import { readFileSync, rmSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,7 +72,7 @@ const main = async (): Promise<void> => {
   eq("the default table: three rows", String(table.length), "3");
   ok("row 1: folder, context, the cache, the title last", table[0].startsWith(" ◆ demo-") && table[0].includes("│ ctx ▰▱▱▱▱▱▱▱  10% 21k/200k") && table[0].includes("│ cache ● ") && table[0].includes(" 92% hit · 0 miss") && table[0].endsWith("│ List file edits ▾"));
   ok("row 2: the branch, the 5h limit, time and cost in one cell, the calls by kind, the activity last", table[1].startsWith(" main ") && table[1].includes("│ 5h  ▱▱▱▱▱▱▱▱   5% ↻") && table[1].includes("│ 0s · $0.02") && table[1].includes("│ R 0 W 2 X 0 A 0 │ ↳ Bash npm test"));
-  ok("row 3: model and effort in one cell, the week, the mode, the thinking", table[2].startsWith(" Haiku 4.5 · low │") && table[2].includes("│ wk  ▰▰▰▰▰▱▱▱  65% ↻") && table[2].includes("│ bypass") && table[2].endsWith("│ think 267"));
+  ok("row 3: the mode, the week, the thinking, and the main and subagent models at the right end", table[2].startsWith(" bypass") && table[2].includes("│ wk  ▰▰▰▰▰▱▱▱  65% ↻") && table[2].includes("│ think 267") && table[2].includes("Haiku 4.5 │ low") && table[2].includes("agents Claude's own"));
   ok("no calls column", !table.join("|").includes("calls"));
   eq("the columns line up: the first three rules at the same place in every row", rules(table[1]).split(",").slice(0, 3).join(","), rules(table[0]));
   eq("and in the third", rules(table[2]).split(",").slice(0, 2).join(","), rules(table[0]).split(",").slice(0, 2).join(","));
@@ -79,7 +80,7 @@ const main = async (): Promise<void> => {
   eq("the meters stack: their bars start in the same column", String(meters[1] === meters[0] && meters[2] === meters[0]), "true");
   ok("no tools strip by default: the table above already spans it", bandOf(w, "tools-status") === null);
   w.host.screen.tell("saved");
-  ok("the message segment shows the message alone, not the hints", draw(w, 164)[2].endsWith("│ saved"));
+  ok("the message segment shows the message alone, not the hints", draw(w, 164)[2].includes("│ saved"));
   w.host.conversation.info.title = "A title far longer than the room the bar has left for it at this width";
   const clipped = draw(w, 74);
   ok("a last cell longer than the bar ends in an ellipsis inside it, the caret kept", clipped[0].includes("…") && clipped[0].endsWith(" ▾") && clipped.every((r) => r.length <= 70));
@@ -125,23 +126,49 @@ const main = async (): Promise<void> => {
   w = await make("{}");
   const pressed = bandOf(w);
   const row3 = draw(w, 164)[2];
-  if (pressed !== null) pressed.pressAt(2, 2);
-  eq("a press on the model cell switches the model", w.host.conversation.modelName, "fable[1m]");
-  if (pressed !== null) pressed.pressAt(2, row3.indexOf("bypass") + 1);
+  if (pressed !== null) pressed.pressAt(2, row3.indexOf("Haiku 4.5") + 2);
+  ok("a press on the model cell opens a Select", w.host.screen.chooser !== null);
+  const models = w.host.screen.chooser;
+  models?.pick("fable");
+  await wait(0);
+  eq("picking one switches the model", w.host.conversation.modelName, "fable[1m]");
+  const afterModel = draw(w, 164)[2];
+  if (pressed !== null) pressed.pressAt(2, afterModel.indexOf("│ low") + 2);
+  ok("a press on the effort cell opens a Select", w.host.screen.chooser !== null);
+  const efforts = w.host.screen.chooser;
+  efforts?.pick("high");
+  await wait(0);
+  const effortState = w.host.kernel.settings.state("models") as { effort?: { default?: unknown } } | null;
+  eq("picking one sets the effort", String(effortState?.effort?.default ?? ""), "high");
+  if (pressed !== null) pressed.pressAt(2, afterModel.indexOf("bypass") + 1);
   eq("a press on the mode toggles plan mode", w.host.conversation.model.permissionMode, "plan");
+  closeLightcode(w);
+
+  w = await make('{"acp": {"tasks": {"targets": {"deepseek": {"agent": "claude", "model": "claude-sonnet-5", "effort": "high"}}}}}');
+  const targetsRow = draw(w, 200)[2];
+  ok("the subagents cells show Claude's own and the target, each with its model and effort", targetsRow.includes("agents Claude's own") && targetsRow.includes("targets deepseek claude-sonnet-5 high"));
+  const targetsBand = bandOf(w);
+  if (targetsBand !== null) targetsBand.pressAt(2, targetsRow.indexOf("targets") + 1);
+  ok("a press on the targets cell opens a Select", w.host.screen.chooser !== null);
+  const targetChooser = w.host.screen.chooser;
+  targetChooser?.pick("deepseek effort: low");
+  await wait(100);
+  const kept = w.host.kernel.settings.state("acp") as { subagentTargets?: { deepseek?: { effort?: unknown } } } | null;
+  eq("picking an effort keeps it for the target", String(kept?.subagentTargets?.deepseek?.effort ?? ""), "low");
+  ok("and the cell shows it", draw(w, 200)[2].includes("targets deepseek claude-sonnet-5 low"));
   closeLightcode(w);
 
   w = await make('{"status": {"separator": " │ ", "lines": [["project","branch","model","effort","mode","title","spacer","note"],["context","limit5h","limitWeek","cache"],["activity","tools","calls","thinking","cost","duration"]]}}');
   eq("the previous default becomes the table", rules(draw(w, 164)[0]).split(",").length >= 3 ? "table" : "old", "table");
   closeLightcode(w);
   w = await make('{"status": {"separator": " │ ", "lines": [["project", "context", "cache", "cost", "title"], ["branch", "limit5h", "tools", "duration", "activity"], [["model", "effort"], "limitWeek", ["calls", "thinking"], "mode", "note"]]}}');
-  ok("an earlier default, as written, becomes the current one", draw(w, 164)[2].startsWith(" Haiku 4.5 · low │ wk  ▰▰▰▰▰▱▱▱  65% ↻"));
+  ok("an earlier default, as written, becomes the current one", draw(w, 164)[2].includes("Haiku 4.5 │ low") && draw(w, 164)[2].includes("│ wk  ▰▰▰▰▰▱▱▱  65% ↻"));
   closeLightcode(w);
   w = await make('{"status": {"separator": " │ ", "lines": [["project", "context", "cache", "cost", "title"], ["branch", "limit5h", "tools", "duration", "activity"], [["model", "effort"], "limitWeek", "calls", "mode", "note"]]}}');
-  ok("the last default, as written, too: the new table, no calls", draw(w, 164)[2].startsWith(" Haiku 4.5 · low │ wk  ▰▰▰▰▰▱▱▱  65% ↻") && !draw(w, 164).join("|").includes("calls"));
+  ok("the last default, as written, too: the new table, no calls", draw(w, 164)[2].includes("Haiku 4.5 │ low") && draw(w, 164)[2].includes("│ wk  ▰▰▰▰▰▱▱▱  65% ↻") && !draw(w, 164).join("|").includes("calls"));
   closeLightcode(w);
   w = await make('{"status": {"separator": " │ ", "lines": [["project", "context", "cost", "title"], [["model", "effort"], "limit5h", "duration", "note"], ["mode", "limitWeek", "cache", "peers"]]}}');
-  ok("the current default as it was written, untouched, moves to the new one", draw(w, 164)[0].includes("│ cache ") && draw(w, 164)[2].startsWith(" Haiku 4.5 · low │ wk "));
+  ok("the current default as it was written, untouched, moves to the new one", draw(w, 164)[0].includes("│ cache ") && draw(w, 164)[2].includes("Haiku 4.5 │ low") && draw(w, 164)[2].includes("│ wk "));
   closeLightcode(w);
 
   const reader = JSON.stringify("calls=$(grep -o '\"calls\":[0-9]*'); printf '\\033[1;32m%s\\033[0m cols=%s\\nsecond line\\n' \"$calls\" \"$COLUMNS\"");

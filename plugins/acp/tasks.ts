@@ -1,14 +1,16 @@
-// The tasks section: the subagent targets, the bounds on them and the box a boxed target needs, the
-// box runner, and the ACP main's in-flight calls of lightcode's Task tool.
+// The tasks section: the subagent targets (each its agent, model and effort), the bounds on them and
+// the box a boxed target needs, the box runner, and the ACP main's in-flight calls of lightcode's
+// Task tool.
 
 import { obj, str, list } from "./json.ts";
 import { quote } from "./shell.ts";
 
-/** A subagent target: the `subagent_type` Claude names, the agent entry it runs on, its model ("" for the entry's default), what it is for, and the box kind it runs in ("" when it is unboxed). */
+/** A subagent target: the `subagent_type` Claude names, the agent entry it runs on, its model ("" for the entry's default), its effort ("" for the model's default), what it is for, and the box kind it runs in ("" when it is unboxed). */
 export interface TaskTarget {
   name: string;
   agent: string;
   model: string;
+  effort: string;
   description: string;
   box: string;
 }
@@ -54,9 +56,10 @@ export const tasksOf = (section: unknown): TasksConfig => {
       if (e === null) continue;
       const agent = str(e.agent).length > 0 ? str(e.agent) : name;
       const model = str(e.model);
+      const effort = str(e.effort);
       const wanted = e.box;
       const box = wanted === true ? kind : wanted === "bwrap" || wanted === "vm" ? wanted : "";
-      out.targets.push({ name, agent, model, description: str(e.description).length > 0 ? str(e.description) : "Runs on " + (model.length > 0 ? model : agent), box });
+      out.targets.push({ name, agent, model, effort, description: str(e.description).length > 0 ? str(e.description) : "Runs on " + (model.length > 0 ? model : agent), box });
     }
   if (typeof t?.maxConcurrent === "number" && t.maxConcurrent > 0) out.maxConcurrent = Math.floor(t.maxConcurrent);
   if (typeof t?.timeoutMs === "number" && t.timeoutMs >= 1000) out.timeoutMs = Math.floor(t.timeoutMs);

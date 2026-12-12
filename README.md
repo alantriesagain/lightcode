@@ -205,8 +205,10 @@ notifications, statuses, widgets and editor text on the screen, and its sessions
 MCP servers only through an extension.
 
 Claude's subagents can run on an ACP target instead: the acp section's `tasks.targets` gives a
-`Task` tool (Claude sees `mcp__lightcode__Task`) whose `subagent_type` picks an entry, a model and
-what it is for, streams the run under the call and answers with its last words. With
+`Task` tool (Claude sees `mcp__lightcode__Task`) whose `subagent_type` picks an entry, a model, an
+effort (the model's when none is set) and what it is for, streams the run under the call and answers
+with its last words. The status bar's targets cell names each target's model and effort, and a press
+on it opens a Select that keeps a changed model or effort for later runs. With
 `run_in_background` it starts and answers at once; `TaskStop` and `SendMessage` manage it by the id
 it returns, and its end comes back as a message to the main agent. A main agent that gives no
 tool-use id, such as an ACP agent, gets a card the tool makes itself. `cwd` names the folder it

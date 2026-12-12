@@ -1,14 +1,15 @@
 // The session's status: a table spanning the chat and tools columns, and optionally one under the
 // tools column alone, each laid out by config.json (the status section's `lines` and `toolsLines`),
 // each line a row of cells, a cell one segment or several joined by " · ", cell i of every row as
-// wide as the widest so like things stack, each row's last cell free to grow (the text: title,
-// activity, hints). Segments come from any plugin by name (this one draws the session's: folder,
-// branch, effort, the approval mode when it is not ask, title, context, limits, cache, activity and
-// its clock, tools, calls, thinking, cost, time, queued, the message or the message alone); a cell
-// can also run the user's command, which gets Claude Code's status line JSON on stdin and prints
-// colored lines. A press on a cell runs its segment's press (the mode toggles plan mode, the title
-// opens the sessions picker). The message cells read the status message as the core draws, so a
-// new message redraws the table by itself.
+// wide as the widest so like things stack, each row's text cell free to grow and clipped before the
+// cells a spacer puts at the right edge. Segments come from any plugin by name (this one draws the
+// session's: folder, branch, effort, the approval mode when it is not ask, title, context, limits,
+// cache, activity and its clock, tools, calls, thinking, cost, time, queued, the message or the
+// message alone); a cell can also run the user's command, which gets Claude Code's status line JSON
+// on stdin and prints colored lines. A press on a cell runs its segment's press (the mode toggles
+// plan mode, the title opens the sessions picker, the main model and effort, the subagents and the
+// targets open a Select). The message cells read the status message as the core draws, so a new
+// message redraws the table by itself.
 
 type Run = lightcode.Run;
 
@@ -38,14 +39,16 @@ const BAD = T.bad;
 const TEXT_MIN = 32;
 /** Cells kept clear at the bar's right edge, before the strip beside it. */
 const RIGHT_GAP = 4;
+/** Segments another plugin draws only when it is on (the default layout names them; empty when it is off, never "?name"). */
+const OPTIONAL_SEGMENTS = ["subagents", "targets"];
 const COMMAND_MS = 2000;
 const DEBOUNCE_MS = 300;
 
-/** Across the chat and tools columns: the session, its work and its clocks. */
+/** Across the chat and tools columns: the session, its work and its clocks, the models at the right end. */
 const DEFAULT_LINES = [
   [["project"], ["context"], ["cache"], ["title"]],
   [["branch"], ["limit5h"], ["duration", "cost"], ["tools"], ["activity"]],
-  [["model", "effort"], ["limitWeek"], ["mode", "box"], ["thinking"], ["message"]],
+  [["mode", "box"], ["limitWeek"], ["thinking"], ["message"], ["spacer"], ["model"], ["effort"], ["subagents"], ["targets"]],
 ];
 /** Under the tools column alone: nothing by default (the table above already spans it). */
 const DEFAULT_TOOLS_LINES: string[][][] = [];
@@ -57,6 +60,7 @@ const PREVIOUS_LINES = [
   JSON.stringify([["project", "context", "cache", "cost", "title"], ["branch", "limit5h", "tools", "duration", "activity"], [["model", "effort"], "limitWeek", "calls", "mode", "note"]]),
   JSON.stringify([["project", "context", "cost", "title"], [["model", "effort"], "limit5h", "duration", "note"], ["mode", "limitWeek", "cache", "peers"]]),
   JSON.stringify([["project", "context", "cache", "title"], [["branch"], ["limit5h"], ["duration", "cost"], ["tools"], ["activity"]], [["model", "effort"], ["limitWeek"], ["mode", "box"], ["thinking"], ["peers", "message"]]]),
+  JSON.stringify([["project", "context", "cache", "title"], ["branch", "limit5h", ["duration", "cost"], "tools", "activity"], [["model", "effort"], "limitWeek", ["mode", "box"], "thinking", "message"]]),
 ];
 const COLOR = /^(#[0-9a-fA-F]{6}|[0-9]{1,3}|default|gray|grey|black|red|green|yellow|blue|magenta|cyan|white|bright(black|red|green|yellow|blue|magenta|cyan|white))$/;
 
@@ -270,6 +274,10 @@ const layout = (rows: (Cell[] | Run[])[], separator: string, cells: number): Run
     const line: Run[] = [run(" ", "")];
     if (!isCells(row)) return line.concat(row);
     const t = tableOf(row);
+    const right = row.filter((c) => c.right && c.runs.length > 0);
+    const rw = right.reduce((s, c, i) => s + runsWidth(c.runs) + (i > 0 ? sep : 0), 0);
+    // The right cells keep their room: the last cell of the table is clipped before them.
+    const reserve = right.length > 0 ? rw + sep + 2 : 0;
     let x = 1;
     let first = true;
     for (let i = 0; i < t.length; i++) {
@@ -284,19 +292,28 @@ const layout = (rows: (Cell[] | Run[])[], separator: string, cells: number): Run
       }
       first = false;
       c.x = x;
-      const runs = last && w > cells - x ? clipRuns(c.runs, Math.max(0, cells - x)) : c.runs;
+      const room = Math.max(0, cells - x - reserve);
+      const runs = last && w > room ? clipRuns(c.runs, room) : c.runs;
       line.push(...runs);
-      c.w = last ? Math.min(w, Math.max(0, cells - x)) : widths[i];
+      c.w = last ? Math.min(w, room) : widths[i];
       if (!last && widths[i] > w) line.push(run(" ".repeat(widths[i] - w), ""));
       x += c.w;
     }
-    const right = row.filter((c) => c.right && c.runs.length > 0);
-    if (right.length > 0) {
-      const rw = right.reduce((s, c, i) => s + runsWidth(c.runs) + (i > 0 ? sep : 0), 0);
-      const gap = Math.max(2, cells - 1 - x - rw);
+    // At the right edge, the cells that fit: a narrow bar keeps the first (the main model) and drops
+    // the rest rather than drawing past its edge.
+    const fits: Cell[] = [];
+    let fit = 0;
+    for (const c of right) {
+      const add = runsWidth(c.runs) + (fits.length > 0 ? sep : 0);
+      if (x + 2 + fit + add > cells) break;
+      fit += add;
+      fits.push(c);
+    }
+    if (fits.length > 0) {
+      const gap = Math.max(2, cells - 1 - x - fit);
       line.push(run(" ".repeat(gap), ""));
       x += gap;
-      right.forEach((c, i) => {
+      fits.forEach((c, i) => {
         if (i > 0) {
           line.push(run(separator, DIM));
           x += sep;
@@ -337,6 +354,26 @@ lightcode.plugin({
       runs.push(run(" " + (open ? T.selectOpen : T.selectClosed), open ? T.link : DIM));
       return runs;
     };
+    /** The effort select for the main agent: the agent's efforts, the one it runs on first. */
+    const openEffort = (): void => {
+      const now = api.agent.effort();
+      const levels = api.agent.choices().efforts.map((e) => e.value);
+      if (levels.length === 0) {
+        api.tell(api.agent.info().name + " has no effort to choose");
+        return;
+      }
+      void api.ui
+        .choose({
+          title: "Effort",
+          at: "dropdown",
+          filter: true,
+          items: levels.map((level) => ({ value: level, label: level, detail: level === now ? "now" : "" })),
+        })
+        .then((picked) => {
+          if (picked.key === "enter" && picked.value.length > 0) api.commands.run("/effort " + picked.value);
+        });
+    };
+    presses.effort = openEffort;
     for (const name of Object.keys(SEGMENTS)) {
       const draw =
         name === "mode"
@@ -426,7 +463,7 @@ lightcode.plugin({
               else if (SEGMENTS[s.segment] !== undefined) runs = SEGMENTS[s.segment](ctx);
               else {
                 const other = api.ui.drawSegment(s.segment, ctx);
-                runs = other === null ? [run("?" + s.segment, BAD)] : other;
+                runs = other !== null ? other : OPTIONAL_SEGMENTS.includes(s.segment) ? [] : [run("?" + s.segment, BAD)];
               }
               if (runs.length > 0) {
                 const fg = safeColor(s.fg);
@@ -498,6 +535,10 @@ lightcode.plugin({
       for (const t of tables) t.refresh();
     });
     api.on("approvalChanged", () => {
+      for (const t of tables) t.refresh();
+    });
+    // A changed harness config (a target's model or effort) redraws the subagents cells.
+    api.on("harnessChanged", () => {
       for (const t of tables) t.refresh();
     });
   },

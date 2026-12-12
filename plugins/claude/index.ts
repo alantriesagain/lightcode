@@ -609,6 +609,38 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     },
   });
 
+  // The status table's subagents cell: the /subagents choice and the effort its own subagents inherit
+  // (the main agent's), a Select when pressed. Only the chosen agent says it.
+  api.ui.segment({
+    name: "subagents",
+    draw: () => {
+      if (api.agent.info().id !== id) return [];
+      const now = chosenSubagents();
+      // The targets cell names the targets; this one only says which of the two runs.
+      const label = now.mode === "claude" ? "Claude's own" : now.mode === "both" ? "Claude's own + Task" : "Task";
+      const runs: lightcode.Run[] = [
+        { text: "agents ", fg: lightcode.theme.dim },
+        { text: label, fg: lightcode.theme.link },
+      ];
+      if (now.mode === "claude" || now.mode === "both") {
+        if (now.model.length > 0) runs.push({ text: " " + now.model, fg: lightcode.theme.dim });
+        const effort = api.agent.effort();
+        if (effort.length > 0) runs.push({ text: " " + effort, fg: lightcode.theme.think });
+      }
+      return runs;
+    },
+    press: () => {
+      if (api.agent.info().id !== id) return;
+      const t = subagentTasks();
+      const now = chosenSubagents();
+      const current = now.mode === "claude" ? (now.model.length > 0 ? "claude " + now.model : "claude") : now.mode;
+      const items = subagentChoices(t).map((value) => ({ value, label: value, detail: value === current ? "now" : "" }));
+      void api.ui.choose({ title: "Subagents", at: "dropdown", filter: true, items }).then((picked) => {
+        if (picked.key === "enter" && picked.value.length > 0) api.commands.run("/subagents " + picked.value);
+      });
+    },
+  });
+
   const start = (o: lightcode.AgentStart): string => {
     if (proc !== null) return "";
     // The folder as Claude's own process names it (its project folder under ~/.claude/projects): its links resolved.

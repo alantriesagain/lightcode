@@ -130,6 +130,7 @@ class SubagentRun {
   private readonly cwd: string;
   private readonly worktree: string;
   private readonly model: string;
+  private readonly effort: string;
   private readonly callId: string;
   private readonly description: string;
   private readonly synthetic: boolean;
@@ -149,6 +150,7 @@ class SubagentRun {
   private session = "";
   private runSession = "";
   private modelConfig = "";
+  private effortConfig = "";
   private open = "";
   private openKind = "";
   private blocks = 0;
@@ -187,7 +189,7 @@ class SubagentRun {
   private reject: (error: Error) => void = () => {};
   readonly promise: Promise<string>;
 
-  constructor(api: lightcode.Api, entry: Entry, target: TaskTarget, box: BoxRunner | null, boxFolder: string, cwd: string, worktree: string, model: string, callId: string, description: string, synthetic: boolean, background: boolean, timeoutMs: number, onDone: () => void, onIdle: (idle: boolean) => void) {
+  constructor(api: lightcode.Api, entry: Entry, target: TaskTarget, box: BoxRunner | null, boxFolder: string, cwd: string, worktree: string, model: string, effort: string, callId: string, description: string, synthetic: boolean, background: boolean, timeoutMs: number, onDone: () => void, onIdle: (idle: boolean) => void) {
     this.api = api;
     this.entry = entry;
     this.target = target;
@@ -196,6 +198,7 @@ class SubagentRun {
     this.cwd = cwd;
     this.worktree = worktree;
     this.model = model;
+    this.effort = effort;
     this.callId = callId;
     this.description = description;
     this.synthetic = synthetic;
@@ -574,22 +577,44 @@ class SubagentRun {
       }
       this.session = str(result.sessionId);
       const options = list(result.configOptions).map(obj).filter((o): o is Msg => o !== null);
-      for (const o of options) if (str(o.category) === "model" || str(o.id) === "model") this.modelConfig = str(o.id);
+      for (const o of options) {
+        const category = str(o.category);
+        const id = str(o.id);
+        if (category === "model" || id === "model") this.modelConfig = id;
+        if (category === "thought_level" || category === "effort" || id === "effort" || id === "thought_level" || id === "reasoning_effort") this.effortConfig = id;
+      }
       this.setModel(prompt);
     });
   }
 
   private setModel(prompt: string): void {
     if (this.model.length === 0) {
-      this.prompt(prompt);
+      this.setEffort(prompt);
       return;
     }
     const then = (_result: Msg | null, error: string): void => {
       if (error.length > 0) this.fail(error);
-      else this.prompt(prompt);
+      else this.setEffort(prompt);
     };
     if (this.modelConfig.length > 0) this.rpc("session/set_config_option", { sessionId: this.session, configId: this.modelConfig, value: this.model }, then);
     else this.rpc("session/set_model", { sessionId: this.session, modelId: this.model }, then);
+  }
+
+  /** After the model: its effort when the target names one and the agent offers the option, else the run goes on. */
+  private setEffort(prompt: string): void {
+    if (this.effort.length === 0) {
+      this.prompt(prompt);
+      return;
+    }
+    if (this.effortConfig.length === 0) {
+      this.api.note("acp: " + this.target.name + " has no effort option; " + this.effort + " not set");
+      this.prompt(prompt);
+      return;
+    }
+    this.rpc("session/set_config_option", { sessionId: this.session, configId: this.effortConfig, value: this.effort }, (_result: Msg | null, error: string) => {
+      if (error.length > 0) this.api.note("acp: " + this.target.name + " effort " + this.effort + ": " + error);
+      this.prompt(prompt);
+    });
   }
 
   private prompt(text: string): void {
@@ -938,6 +963,82 @@ lightcode.plugin({
     const section = api.settings.section();
     const agents = agentsOf(section);
     const tasks = tasksOf(section);
+    /** What the status bar's subagent select kept for a target (state.json), over config.json's: its model and effort. */
+    const targetOverrides = (name: string): { model: string; effort: string } => {
+      const kept = obj(api.settings.state());
+      const all = kept !== null ? obj(kept.subagentTargets) : null;
+      const one = all !== null ? obj(all[name]) : null;
+      return { model: one !== null ? str(one.model) : "", effort: one !== null ? str(one.effort) : "" };
+    };
+    /** A target's model and effort as a subagent runs on them: what the select kept, else config.json's. */
+    const targetEffective = (t: TaskTarget): { model: string; effort: string } => {
+      const kept = targetOverrides(t.name);
+      return { model: kept.model.length > 0 ? kept.model : t.model, effort: kept.effort.length > 0 ? kept.effort : t.effort };
+    };
+    /** The model choices for a target: its own, those config.json lists for its agent, and (for the main agent) those it offers. */
+    const targetModels = (t: TaskTarget): string[] => {
+      const out: string[] = [];
+      const add = (m: string): void => {
+        if (m.length > 0 && !out.includes(m)) out.push(m);
+      };
+      add(targetEffective(t).model);
+      const plugins = obj(api.harness.info().config.effective.plugins);
+      const agentModels = plugins !== null ? obj(obj(plugins.models)?.agents) : null;
+      const listed = agentModels !== null ? agentModels[t.agent] : null;
+      for (const m of list(listed)) if (typeof m === "string") add(m);
+      if (t.agent === api.agent.info().id) for (const m of api.agent.choices().models) add(m.value);
+      return out;
+    };
+    /** The effort choices for a target: its own and (for the main agent) those it offers. */
+    const targetEfforts = (t: TaskTarget): string[] => {
+      const out: string[] = [];
+      const add = (e: string): void => {
+        if (e.length > 0 && !out.includes(e)) out.push(e);
+      };
+      add(targetEffective(t).effort);
+      if (t.agent === api.agent.info().id) for (const e of api.agent.choices().efforts) add(e.value);
+      return out;
+    };
+    // The status table's targets cell: each target's model and effort, a Select that changes them.
+    api.ui.segment({
+      name: "targets",
+      draw: () => {
+        if (tasks.targets.length === 0) return [];
+        const runs: { text: string; fg: string }[] = [{ text: "targets ", fg: lightcode.theme.dim }];
+        tasks.targets.forEach((t, i) => {
+          const e = targetEffective(t);
+          if (i > 0) runs.push({ text: " · ", fg: lightcode.theme.dim });
+          runs.push({ text: t.name, fg: lightcode.theme.link });
+          if (e.model.length > 0) runs.push({ text: " " + e.model, fg: lightcode.theme.dim });
+          if (e.effort.length > 0) runs.push({ text: " " + e.effort, fg: lightcode.theme.think });
+        });
+        return runs;
+      },
+      press: () => {
+        const items: { value: string; label: string; detail: string }[] = [];
+        for (const t of tasks.targets) {
+          const e = targetEffective(t);
+          for (const level of targetEfforts(t)) items.push({ value: "effort:" + t.name + ":" + level, label: t.name + " effort: " + level, detail: level === e.effort ? "now" : "" });
+          for (const model of targetModels(t)) items.push({ value: "model:" + t.name + ":" + model, label: t.name + " model: " + model, detail: model === e.model ? "now" : "" });
+        }
+        void api.ui.choose({ title: "Subagent targets", at: "dropdown", filter: true, items }).then((picked) => {
+          if (picked.key !== "enter" || picked.value.length === 0) return;
+          const parts = picked.value.split(":");
+          const kind = parts[0] ?? "";
+          const name = parts[1] ?? "";
+          const value = parts.slice(2).join(":");
+          if ((kind !== "model" && kind !== "effort") || name.length === 0 || value.length === 0) return;
+          const kept = obj(api.settings.state()) ?? {};
+          const all = obj(kept.subagentTargets) ?? {};
+          const one = obj(all[name]) ?? {};
+          one[kind] = value;
+          all[name] = one;
+          kept.subagentTargets = all;
+          api.settings.setState(kept);
+          api.tell("subagents: " + name + " " + kind + " " + value);
+        });
+      },
+    });
     for (const run of liveRuns.values()) run.stopQuietly("the acp plugin stopped");
     liveRuns = new Map();
     boxRunner = tasks.box !== null ? new BoxRunner(api, tasks.box) : null;
@@ -1001,7 +1102,7 @@ lightcode.plugin({
     const names = tasks.targets.map((t) => t.name);
     api.tools.add({
       name: "Task",
-      description: "Run a subagent in another agent and model, in this folder or the one `cwd` names (a boxed target only in a folder its box shares). Targets: " + tasks.targets.map((t) => t.name + " (" + t.agent + (t.model.length > 0 ? " " + t.model : "") + ")").join(", ") + ". The subagent is not Claude: it runs on the target's model, its steps show under the call, and its final answer is the result. With run_in_background it starts and answers at once; the call id is its id for TaskStop and SendMessage, and its end comes back as a message.",
+      description: "Run a subagent in another agent and model, in this folder or the one `cwd` names (a boxed target only in a folder its box shares). Targets: " + tasks.targets.map((t) => t.name + " (" + t.agent + (t.model.length > 0 ? " " + t.model : "") + (t.effort.length > 0 ? " effort " + t.effort : "") + ")").join(", ") + ". The subagent is not Claude: it runs on the target's model, its steps show under the call, and its final answer is the result. With run_in_background it starts and answers at once; the call id is its id for TaskStop and SendMessage, and its end comes back as a message.",
       category: "agent",
       input: { type: "object", properties: { description: { type: "string", description: "A short label for the call." }, prompt: { type: "string", description: "The whole task for the subagent." }, subagent_type: { type: "string", enum: names, description: "Which target to run." }, model: { type: "string", description: "A model for this call, overriding the target's." }, cwd: { type: "string", description: "The folder it works in, absolute or relative to the session's; the session's folder when left out." }, name: { type: "string", description: "A display name." }, isolation: { type: "string", enum: ["worktree"], description: "Run it in a git worktree of its folder." }, run_in_background: { type: "boolean", description: "Start it and answer at once; it goes on after this turn." } }, required: ["description", "prompt"] },
       call: (args, ctx) => {
@@ -1033,7 +1134,10 @@ lightcode.plugin({
         const synthetic = ctx.toolUseId.length === 0 && claimed.length === 0;
         const id = ctx.toolUseId.length > 0 ? ctx.toolUseId : claimed.length > 0 ? claimed : "task-" + Date.now().toString(36) + "-" + ctx.callId;
         const startRun = (cwd: string, worktree: string, boxFolder: string, onClose?: () => void): Promise<string> => {
-          const run = new SubagentRun(api, entry, target, box, boxFolder, cwd, worktree, str(args.model).length > 0 ? str(args.model) : target.model, id, description, synthetic, args.run_in_background === true, tasks.timeoutMs, () => {
+          const kept = targetOverrides(target.name);
+          const model = str(args.model).length > 0 ? str(args.model) : kept.model.length > 0 ? kept.model : target.model;
+          const effort = kept.effort.length > 0 ? kept.effort : target.effort;
+          const run = new SubagentRun(api, entry, target, box, boxFolder, cwd, worktree, model, effort, id, description, synthetic, args.run_in_background === true, tasks.timeoutMs, () => {
             runs.delete(id);
             if (onClose !== undefined) onClose();
           }, (idle) => idleChanged(id, idle));

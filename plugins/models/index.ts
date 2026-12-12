@@ -1,9 +1,10 @@
-// The models and efforts: F5, or a press on the model in the status table, switches to the next of
-// the config's models for the agent, live when it runs (Claude's prompt cache starts over then); /model
-// sets any (for an agent that lists its models, one of them, by its id or a part of its id or name
-// that names one), and as it is typed lists the agent's models that hold every word typed, the one
-// it runs on first, then the config's, then the rest; /effort sets the agent's effort. The "model"
-// segment names the model the session runs on ("Opus 5.5 1M").
+// The models and efforts: F5 cycles the config's models for the agent, live when it runs (Claude's
+// prompt cache starts over then); a press on the model in the status table opens a Select of them;
+// /model sets any (for an agent that lists its models, one of them, by its id or a part of its id or
+// name that names one), and as it is typed lists the agent's models that hold every word typed, the
+// one it runs on first, then the config's, then the rest; /effort sets the agent's effort (the
+// status table's effort cell opens its Select). The "model" segment names the model the session runs
+// on ("Opus 5.5 1M").
 //
 // What is chosen is kept (state.json): the model, as the agent's default from then on (unless
 // --model names one), and the effort, for the model, for its provider (the part of its id before
@@ -158,7 +159,7 @@ lightcode.plugin({
         const name = String(ctx.info?.model?.display_name ?? "");
         return name.length > 0 ? [{ text: name, fg: T.warn }] : [];
       },
-      press: cycle,
+      press: openModel,
     });
     api.keys.action({
       id: "models.next",
@@ -183,6 +184,18 @@ lightcode.plugin({
         .sort((a, b) => rank(a.value) - rank(b.value) || (rank(a.value) === 1 ? favorites.indexOf(a.value) - favorites.indexOf(b.value) : a.value.localeCompare(b.value)))
         .map((o) => ({ value: o.value, label: o.value, detail: [o.value === now ? "now" : favorites.includes(o.value) ? "F5" : "", o.name.length > 0 && o.name !== o.value ? o.name : ""].filter((d) => d.length > 0).join(" · ") }));
     };
+    /** The model select: the agent's models (the config's list for one that takes any name), the one it runs on first. */
+    function openModel(): void {
+      const rows = choosable("");
+      if (rows.length === 0) {
+        cycle();
+        return;
+      }
+      const now = current();
+      void api.ui.choose({ title: "Model", at: "dropdown", filter: true, items: rows }).then((picked) => {
+        if (picked.key === "enter" && picked.value.length > 0 && picked.value !== now) switchTo(picked.value);
+      });
+    }
     api.commands.add({
       name: "/model",
       usage: "<name>",
