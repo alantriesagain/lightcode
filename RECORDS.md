@@ -21,7 +21,9 @@ A session's folder is lightcode's own session id: `<epoch ms in base36>-<six ran
 characters>`, made when the session starts, with every character outside `A-Za-z0-9._-` replaced by
 `_`. The meta says which agent ran it (`agent`: `claude`, or an ACP agent's id such as `opencode` or
 `harness`) and the agent's own session id (`agentSession`, "" until the agent names one). A session
-key in listings and queries is `<agent>-<agentSession>`, the agent and the agent's own id.
+key in listings and queries is `<agent>-<agentSession>`, the agent and the agent's own id. A record
+can hold several agent sessions in turn (handoff): the current pair is `agent` and `agentSession`,
+the ones before it are in `held`, and each of their ids finds the same record.
 
 A folder from before lightcode ids is named `<agent>-<id>` and its meta has no `agentSession`: it is
 read with the folder name as lightcode's id and its meta's `id` as the agent's session id, without
@@ -32,6 +34,7 @@ moving the file.
 | Field | Meaning |
 |---|---|
 | `id`, `agent`, `agentSession` | lightcode's session id (the folder), the agent (`claude`, or an ACP agent's id), and the agent's own session id ("" until it names one). |
+| `held`, `agentFromTurn`, `agentStartedMs` | The agent sessions this session held before the current one, oldest first, and the turn and time (epoch ms) the current agent took over at. Each held entry is `{agent, session, machine, fromTurn, toTurn, startedMs, endedMs}`: its agent, its own session id, the machine it ran on ("" on this machine), the turns it ran and when. |
 | `project`, `folder`, `folders` | The project id, the folder the session started in, every folder it may write in. |
 | `title`, `titleBy` | The title, and who gave it (`claude` for the cheap model's, `user` for /rename). |
 | `state` | `working` (a turn runs), `waiting` (a request waits for the user), `idle`, `failed` (the last turn ended in error), `limited` (a rate limit holds it), `stopped` (its process ended). A session whose lightcode quit without saying so may still read `working`; the hub's live list is the truth for what runs now. |

@@ -115,6 +115,11 @@ export class SessionRecordMeta {
   agent = "";
   /** The agent's own session id (Claude Code's, the ACP agent's): "" until it names one. */
   agentSession = "";
+  /** The agent sessions this lightcode session held before the current one, oldest first. */
+  held: AgentHeld[] = [];
+  /** The turn the current agent took over at, and when it started (epoch ms); 0 for the first agent. */
+  agentFromTurn = 0;
+  agentStartedMs = 0;
   /** The project's id (records' projects/<id>/) and the folder the session started in (its real path). */
   project = "";
   folder = "";
@@ -161,14 +166,39 @@ export class SessionRecordMeta {
   /** The file the code column last showed in it (folder-relative), opened again on a resume. */
   file = "";
 
+  /**
+   * Hand the current agent session over at `at` (epoch ms): it joins `held` with the turns it ran
+   * and the times it started and ended, and the current pair is cleared for the next agent. A
+   * session with no agent session id yet has nothing to hold.
+   */
+  handOver(at: number): void {
+    if (this.agentSession.length === 0) return;
+    const h = new AgentHeld();
+    h.agent = this.agent;
+    h.session = this.agentSession;
+    h.fromTurn = this.agentFromTurn;
+    h.toTurn = this.turns;
+    h.startedMs = this.agentStartedMs;
+    h.endedMs = at;
+    this.held.push(h);
+    this.agentSession = "";
+    this.agentFromTurn = this.turns;
+    this.agentStartedMs = at;
+  }
+
   toJson(): unknown {
     const folders: unknown[] = [];
     for (const f of this.folders) folders.push(f);
+    const held: unknown[] = [];
+    for (const h of this.held) held.push(h.toJson());
     return {
       v: JOURNAL_VERSION,
       id: this.id,
       agent: this.agent,
       agentSession: this.agentSession,
+      held,
+      agentFromTurn: this.agentFromTurn,
+      agentStartedMs: this.agentStartedMs,
       project: this.project,
       folder: this.folder,
       folders,
@@ -197,6 +227,34 @@ export class SessionRecordMeta {
       contextWindow: this.contextWindow,
       baseCommit: this.baseCommit,
       file: this.file,
+    };
+  }
+}
+
+/**
+ * An agent session a lightcode session held before the current one, as `meta.json` keeps it under
+ * `held` (oldest first): the agent, its own session id, the machine it ran on ("" on this machine),
+ * the turns it ran from and to, and when it started and ended (epoch ms).
+ */
+export class AgentHeld {
+  agent = "";
+  session = "";
+  /** The machine it ran on: "" for this machine, else the linked machine's name. */
+  machine = "";
+  fromTurn = 0;
+  toTurn = 0;
+  startedMs = 0;
+  endedMs = 0;
+
+  toJson(): unknown {
+    return {
+      agent: this.agent,
+      session: this.session,
+      machine: this.machine,
+      fromTurn: this.fromTurn,
+      toTurn: this.toTurn,
+      startedMs: this.startedMs,
+      endedMs: this.endedMs,
     };
   }
 }

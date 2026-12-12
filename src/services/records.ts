@@ -9,9 +9,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { errorMessage, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
+import { errorMessage, listOf, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { readTextOr, realPath, writeAtomic } from "@lightstart/lib/fs.ts";
-import { IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL, TaskRecord } from "../conversation/journal-types.ts";
+import { AgentHeld, IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL, TaskRecord } from "../conversation/journal-types.ts";
 import type { Limits } from "../conversation/session-store.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
@@ -21,6 +21,25 @@ const REINDEX_MS = 5000;
 
 /** A part of a file or folder name: every character outside [A-Za-z0-9._-] becomes "_". */
 const namePart = (text: string): string => text.replace(/[^A-Za-z0-9._-]/g, "_");
+
+/** The agent sessions a meta held before the current one, from its `held` list (empty when absent). */
+const heldOf = (value: unknown): AgentHeld[] => {
+  const out: AgentHeld[] = [];
+  for (const item of listOf(value)) {
+    const r = recordOf(item);
+    if (r === null) continue;
+    const h = new AgentHeld();
+    h.agent = str(r["agent"]);
+    h.session = str(r["session"]);
+    h.machine = str(r["machine"]);
+    h.fromTurn = num(r["fromTurn"], 0);
+    h.toTurn = num(r["toTurn"], 0);
+    h.startedMs = num(r["startedMs"], 0);
+    h.endedMs = num(r["endedMs"], 0);
+    out.push(h);
+  }
+  return out;
+};
 
 /**
  * A meta as `meta.json` holds it, `folder` the name under sessions/ it was read from. A record
@@ -39,6 +58,9 @@ const metaOf = (value: unknown, folder: string): SessionRecordMeta | null => {
     m.agentSession = m.id;
     m.id = folder;
   }
+  m.held = heldOf(r["held"]);
+  m.agentFromTurn = num(r["agentFromTurn"], 0);
+  m.agentStartedMs = num(r["agentStartedMs"], 0);
   m.project = str(r["project"]);
   m.folder = str(r["folder"]);
   m.folders = strs(r["folders"]);
@@ -112,6 +134,9 @@ const copyJournal = (from: SessionRecordMeta, to: SessionRecordMeta): void => {
   to.project = from.project;
   to.folder = from.folder;
   for (const f of from.folders) to.folders.push(f);
+  to.held = from.held;
+  to.agentFromTurn = from.agentFromTurn;
+  to.agentStartedMs = from.agentStartedMs;
   to.state = from.state;
   to.task = from.task;
   to.startedMs = from.startedMs;
@@ -247,16 +272,20 @@ export class Records extends JournalSink {
     if (index !== null) return index;
     index = new Map<string, SessionRecordMeta>();
     this.indexedMs = Date.now();
-    for (const m of this.sessions()) if (m.agentSession.length > 0) index.set(this.agentKey(m.agent, m.agentSession), m);
+    for (const m of this.sessions()) {
+      if (m.agentSession.length > 0) index.set(this.agentKey(m.agent, m.agentSession), m);
+      for (const h of m.held) if (h.session.length > 0) index.set(this.agentKey(h.agent, h.session), m);
+    }
     this.agentIndex = index;
     return index;
   }
 
-  /** Put `m` in the index once it is built; a new session with no agent name yet is not there. */
+  /** Put `m` in the index once it is built, under its current agent session id and every held one. */
   private indexMeta(m: SessionRecordMeta): void {
     const index = this.agentIndex;
-    if (index === null || m.agentSession.length === 0) return;
-    index.set(this.agentKey(m.agent, m.agentSession), m);
+    if (index === null) return;
+    if (m.agentSession.length > 0) index.set(this.agentKey(m.agent, m.agentSession), m);
+    for (const h of m.held) if (h.session.length > 0) index.set(this.agentKey(h.agent, h.session), m);
   }
 
   private sessionDir(_agent: string, id: string): string {
@@ -520,6 +549,11 @@ export class Records extends JournalSink {
     const kept = this.load(m.agent, m.id);
     const merged = new SessionRecordMeta();
     copyJournal(m, merged);
+    if (merged.held.length === 0 && kept.held.length > 0) {
+      merged.held = kept.held;
+      merged.agentFromTurn = kept.agentFromTurn;
+      merged.agentStartedMs = kept.agentStartedMs;
+    }
     copyStore(kept.id.length > 0 || kept.agent.length > 0 ? kept : m, merged);
     merged.id = m.id;
     merged.agent = m.agent;
@@ -812,10 +846,17 @@ export class Records extends JournalSink {
     const direct = this.readMeta("", id);
     if (direct !== null && direct.id === id && (hasString(direct.folders, real) || direct.project === project)) return direct;
     for (const m of this.index().values()) {
-      if (m.agentSession !== id) continue;
+      if (!this.holdsAgentSession(m, id)) continue;
       if (hasString(m.folders, real) || m.project === project) return m;
     }
     return null;
+  }
+
+  /** Whether `m`'s current or any held agent session id is `agentSession`. */
+  private holdsAgentSession(m: SessionRecordMeta, agentSession: string): boolean {
+    if (m.agentSession === agentSession) return true;
+    for (const h of m.held) if (h.session === agentSession) return true;
+    return false;
   }
 
   /** Every project.json under the store, by name then id; a memory store has none. */
