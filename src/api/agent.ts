@@ -16,6 +16,7 @@ import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, list, json, answer, answerText, objectText, listText } from "./values.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { deliverAgentPart } from "./agent-part.ts";
+import { noteDeviceAgent } from "../services/default-agent.ts";
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
@@ -34,7 +35,36 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       agent.onPermissions = () => h.session.permissions().rulesJson();
       rt.agents.push(agent);
       h.session.addAgent(owner, agent);
+      noteDeviceAgent(str(a[1]), str(a[6]));
       return answer(null);
+    }
+    case "agents.unregister": {
+      // A plugin drops an agent it brought (a generated worker entry whose worker went away). The
+      // one the conversation talks to stays: a plugin keeps it until its session ends.
+      const owner = str(a[0]);
+      const id = str(a[1]);
+      if (h.conversation.agent.id() === id && h.conversation.agent.owner === owner) return answer(false);
+      for (let i = rt.agents.length - 1; i >= 0; i--) {
+        const agent = rt.agents[i];
+        if (agent.owner === owner && agent.id() === id) {
+          agent.retire();
+          rt.agents.splice(i, 1);
+        }
+      }
+      const agents = h.session.agents;
+      for (let i = agents.length - 1; i >= 0; i--) if (agents[i].owner === owner && agents[i].id() === id) agents.splice(i, 1);
+      noteDeviceAgent(id, "");
+      h.conversation.changed();
+      return answer(true);
+    }
+    case "agents.offline": {
+      // A generated worker entry's worker went away (true) or came back (false); its name says so.
+      const owner = str(a[0]);
+      const id = str(a[1]);
+      const offline = a[2] === true;
+      for (const agent of rt.agents) if (agent.owner === owner && agent.id() === id) agent.setOffline(offline);
+      h.conversation.changed();
+      return answer(true);
     }
     case "conversation.apply": {
       // Events from plugin `owner`'s agent while the conversation talks to it (a late line from one
@@ -267,8 +297,10 @@ export const NAMESPACE_AGENTS = new PreludePart("agents", `        register: (a)
             opt(a.sideQuestion, (question) => a.sideQuestion(question) ?? ""),
             opt(a.toAgentPart, (plugin, type, data) => a.toAgentPart(plugin, type, data) === true),
             opt(a.restartAtTurnEnd, () => { a.restartAtTurnEnd(); }),
-          ], a.eager === true);
+          ], a.eager === true, String(a.device ?? ""));
         },
+        unregister: (agentId) => call("agents.unregister", id, String(agentId)),
+        offline: (agentId, offline) => call("agents.offline", id, String(agentId), offline === true),
 `);
 
 /** The `conversation` namespace of the plugin API, its JS side: the calls these answers take. */

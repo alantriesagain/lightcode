@@ -1409,6 +1409,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     name: entry.name,
     // Its session starts with lightcode: the models and efforts it offers are known before the first message.
     eager: true,
+    // The device it runs on, which the orchestrator profile reads (a generated worker entry is a device entry).
+    device: entry.device,
     start(o) {
       const folder = o.cwd;
       harnessPrompt = o.systemPrompt;

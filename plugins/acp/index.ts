@@ -35,7 +35,8 @@
 
 import { obj, str, list, parse } from "./json.ts";
 import type { Ev, Msg } from "./json.ts";
-import { DEFAULT_AGENTS, agentsOf, resolved } from "./agents.ts";
+import { DEFAULT_AGENTS, agentsOf, configIdsOf, resolved } from "./agents.ts";
+import { generatedOf } from "./workers.ts";
 import type { Entry } from "./agents.ts";
 import { CATEGORY, NAME, resultOf } from "./calls.ts";
 import { quote } from "./shell.ts";
@@ -1062,6 +1063,58 @@ lightcode.plugin({
     for (const id of Object.keys(agents)) api.agents.register(acpAgent(api, id, agents[id], taskCalls));
     // Sessions made and left by lightcode processes gone (one quit without writing to its session).
     sweep(api, agents, "");
+    // The hub's workers: each online one offers an entry per agent it can run, read now and every 30 s.
+    const configIds = configIdsOf(section);
+    const generated: Record<string, Entry> = {};
+    const registerEntry = (id: string, entry: Entry): void => {
+      api.agents.register(acpAgent(api, id, entry, taskCalls));
+    };
+    const sameEntry = (a: Entry, b: Entry): boolean => a.name === b.name && a.device === b.device && a.serves === b.serves && a.offline === b.offline;
+    const applyWorkers = (workers: lightcode.Worker[]): void => {
+      const wanted = generatedOf(workers, configIds);
+      const current = api.agent.info().id;
+      for (const id of Object.keys(generated)) {
+        if (wanted[id] !== undefined) continue;
+        if (current === id) {
+          // In use: keep it, marked offline, until the session ends and the next read lets it go.
+          const old = generated[id];
+          if (old.offline !== true) {
+            api.agents.offline(id, true);
+            generated[id] = { ...old, offline: true };
+          }
+          continue;
+        }
+        if (api.agents.unregister(id)) delete generated[id];
+      }
+      for (const id of Object.keys(wanted)) {
+        const next = wanted[id];
+        const prev = generated[id];
+        if (prev !== undefined && prev.offline === true) {
+          // Its worker came back: the entry is still registered, only its name changes.
+          api.agents.offline(id, false);
+          generated[id] = next;
+          continue;
+        }
+        if (prev !== undefined && sameEntry(prev, next)) continue;
+        registerEntry(id, next);
+        generated[id] = next;
+      }
+    };
+    let syncingWorkers = false;
+    const syncWorkers = (): void => {
+      if (syncingWorkers) return;
+      syncingWorkers = true;
+      void api.hub
+        .workers()
+        .then((workers: lightcode.Worker[]) => applyWorkers(workers))
+        .catch(() => {})
+        .then(() => {
+          syncingWorkers = false;
+        });
+    };
+    const workerMs = Number(api.fs.env("LIGHTCODE_ACP_WORKERS_MS"));
+    syncWorkers();
+    api.every(workerMs > 0 ? workerMs : 30000, syncWorkers);
     if (tasks.targets.length === 0) return;
     /** The live runs by id: a background run can be messaged or stopped after its call answered. */
     const runs = liveRuns;

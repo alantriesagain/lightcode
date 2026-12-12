@@ -83,6 +83,8 @@ export class JsAgent extends Agent {
   readonly offered = new Choices();
   /** Starts at launch, after /new and in a folder opened, not on the first message: its session brings its choices (the adapter said so). */
   eager = false;
+  /** Its device went away while its session runs: kept, and its name says so, until the session ends. */
+  private offline = false;
 
   constructor(runtime: Bridge, owner: string, id: string, name: string, fns: number[]) {
     super();
@@ -111,7 +113,12 @@ export class JsAgent extends Agent {
   }
 
   override name(): string {
-    return this.agentName;
+    return this.offline ? this.agentName + " (offline)" : this.agentName;
+  }
+
+  /** Mark it as kept while its worker is away (its session runs), or clear it when the worker returns. */
+  setOffline(offline: boolean): void {
+    this.offline = offline;
   }
 
   override started(): boolean {

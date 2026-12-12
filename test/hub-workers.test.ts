@@ -1,3 +1,4 @@
+// ffi: @lightstart/plugins/native/ffi.json
 // The hub's workers (REMOTE.md, "Nodes"): a temp store's registry with two ssh devices and a fake
 // runner. One answers `--node-info` and is listed with its fields; when it fails it stays listed,
 // stale, keeping its last answer; one that never answered is not listed; the parser round-trips a
@@ -5,7 +6,10 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PluginSource } from "@lightstart/plugins/sources.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { until } from "@lightstart/test/headless.ts";
+import { closeLightcode, openLightcode } from "./support/app.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
 import { DeviceInfo, DeviceResult } from "../src/services/devices.ts";
 import { HubClient } from "../src/hub/client.ts";
@@ -144,6 +148,31 @@ const main = async (): Promise<void> => {
   const client = new HubClient(hubStore);
   const viaHub = await client.workers();
   eq("the hub answers /api/workers through its client", viaHub.map((w) => w.id + ":" + w.host).join(","), "alpha:hub-host");
+
+  // The same list through the app's plugin API: a probe plugin asks api.hub.workers().
+  const folder = join(root, "project");
+  mkdirSync(folder);
+  const probe =
+    'lightcode.plugin({ id: "hubprobe", activate(api) { api.hub.workers().then((ws) => api.settings.setState({ workers: ws })); } });';
+  const w = await openLightcode({
+    folder,
+    hubRoot: hubStore,
+    before: (app) => {
+      app.js.extra = [new PluginSource("hubprobe.js", probe)];
+    },
+  });
+  const workersState = (): { workers?: { id?: unknown; online?: unknown; agents?: unknown }[] } | null => {
+    const kept = w.host.kernel.settings.state("hubprobe");
+    return kept !== null && typeof kept === "object" ? (kept as { workers?: { id?: unknown; online?: unknown; agents?: unknown }[] }) : null;
+  };
+  ok("api.hub.workers answers through the app", await until(() => (workersState()?.workers?.length ?? 0) > 0));
+  const throughApp = workersState()?.workers ?? [];
+  const alphaApp = throughApp.find((x) => x.id === "alpha");
+  eq("the app's worker is the hub's", alphaApp !== undefined && alphaApp.online === true ? "alpha online" : "", "alpha online");
+  const agentIds = Array.isArray(alphaApp?.agents) ? (alphaApp.agents as { id?: unknown }[]).map((a) => String(a.id)) : [];
+  eq("with its agents, versions and logins", agentIds.join(","), "claude,harness");
+  closeLightcode(w);
+
   const statePath = join(hubStore, "hub", "hub.json");
   ok("stop is answered", await client.stop());
   for (let i = 0; i < 100 && existsSync(statePath); i++) await wait(20);

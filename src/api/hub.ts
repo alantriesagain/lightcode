@@ -12,7 +12,7 @@ import run from "../controllers/run.ts";
 import { HubClient } from "../hub/client.ts";
 import type { HubStatus } from "../hub/client.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange, WorkerAgent, WorkerInfo } from "../hub/protocol.ts";
 import { str, json, listText, objectText } from "./values.ts";
 
 const clients = new Map<string, HubClient>();
@@ -42,6 +42,33 @@ const taskText = (t: TaskRecord): string =>
     ["id", "rev", "project", "title", "state", "sessions", "by", "note", "createdMs", "updatedMs"],
     [json(t.id), String(t.rev), json(t.project), json(t.title), json(t.state), json(t.sessions), json(t.by), json(t.note), String(t.createdMs), String(t.updatedMs)],
   );
+
+const workerAgentText = (a: WorkerAgent): string => objectText(["id", "version", "login"], [json(a.id), json(a.version), String(a.login)]);
+
+const workerText = (w: WorkerInfo): string => {
+  const agents: string[] = [];
+  for (const a of w.agents) agents.push(workerAgentText(a));
+  return objectText(
+    ["id", "name", "kind", "online", "stale", "lastSeenMs", "os", "arch", "cpus", "memoryMb", "load", "agents", "providers", "box", "hubSessions"],
+    [
+      json(w.id),
+      json(w.name),
+      json(w.kind),
+      String(w.online),
+      String(w.stale),
+      String(w.lastSeenMs),
+      json(w.os),
+      json(w.arch),
+      String(w.cpus),
+      String(w.memoryMb),
+      json(w.load),
+      listText(agents),
+      json(w.providers),
+      String(w.box),
+      String(w.hubSessions),
+    ],
+  );
+};
 
 const sendText = (s: SendAnswer): string => objectText(["delivered", "queued", "why"], [String(s.delivered), String(s.queued), json(s.why)]);
 
@@ -77,6 +104,20 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
         client.state().then((s: HubStatus) => {
           const out: string[] = [];
           for (const l of s.lightcodes) out.push(liveText(l));
+          return listText(out);
+        }),
+      );
+    }
+    case "hub.workers": {
+      const owner = str(a[0]);
+      const fn = Number(a[1]);
+      if (client === null) return rt.settled(owner, fn, Promise.resolve("[]"));
+      return rt.settled(
+        owner,
+        fn,
+        client.workers().then((ws: WorkerInfo[]) => {
+          const out: string[] = [];
+          for (const w of ws) out.push(workerText(w));
           return listText(out);
         }),
       );
@@ -171,6 +212,7 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
 /** The `hub` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_HUB = new PreludePart("hub", `        ensure: (start) => later("hub.ensure", id, start === true),
         live: () => later("hub.live", id),
+        workers: () => later("hub.workers", id),
         send: (target, text) => later("hub.send", id, String(target), String(text)),
         answerAccess: (target, path, grant, reason) => later("hub.answerAccess", id, String(target), String(path), grant === true, String(reason)),
         dispatch: (folder, prompt, agent, resume, task) => later("hub.dispatch", id, String(folder), String(prompt), String(agent ?? ""), String(resume ?? ""), String(task ?? "")),

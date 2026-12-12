@@ -20,8 +20,10 @@ export interface Entry {
   own: boolean;
   /** A registry device id: the entry's command runs there over SSH ("" for this machine). */
   device: string;
-  /** For a device entry without a command, the agent `--serve-agent` serves: "harness" or "opencode" ("" to read it from the command). */
+  /** For a device entry without a command, the agent `--serve-agent` serves: "harness", "opencode" or "claude" ("" to read it from the command). */
   serves: string;
+  /** A generated worker entry whose worker went away while its session runs: kept, named so, until the session ends. */
+  offline?: boolean;
 }
 
 export const DEFAULT_AGENTS: Record<string, Entry> = {
@@ -65,6 +67,15 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
 
 /** `words` with `{lightcode}` made the running binary's path (the harness's commands). */
 export const resolved = (api: lightcode.Api, words: string[]): string[] => words.map((w) => (w === "{lightcode}" ? api.fs.executable() : w));
+
+/** The ids config.json names in the section's `agents`, which win over a generated worker entry. */
+export const configIdsOf = (section: unknown): string[] => {
+  const out: string[] = [];
+  const agents = obj(obj(section)?.agents);
+  if (agents === null) return out;
+  for (const id of Object.keys(agents)) out.push(id);
+  return out;
+};
 
 /** The section's agents over the defaults: an entry needs a command (a list of words). */
 export const agentsOf = (section: unknown): Record<string, Entry> => {

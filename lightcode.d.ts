@@ -395,6 +395,37 @@ declare namespace lightcode {
     since: number;
   }
 
+  /** An agent a worker reported from `lightcode --node-info`: its version and whether it is logged in. */
+  interface WorkerAgent {
+    id: string;
+    version: string;
+    login: boolean;
+  }
+
+  /**
+   * A registered `ssh` or `vm` device as a worker (REMOTE.md, "Nodes"): whether its last poll answered
+   * (`online`) or it kept an older answer (`stale`), when it last answered, what it offers, and how
+   * many sessions its hub serves.
+   */
+  interface Worker {
+    id: string;
+    name: string;
+    kind: string;
+    online: boolean;
+    stale: boolean;
+    lastSeenMs: number;
+    os: string;
+    arch: string;
+    cpus: number;
+    memoryMb: number;
+    load: number[];
+    agents: WorkerAgent[];
+    /** The harness providers the worker has a key for (or that need none). */
+    providers: string[];
+    box: boolean;
+    hubSessions: number;
+  }
+
   interface LiveSession {
     pid: number;
     folder: string;
@@ -514,6 +545,8 @@ declare namespace lightcode {
     choices?: { anyModel?: boolean; models?: AgentOption[]; efforts?: AgentOption[]; modes?: AgentOption[] };
     /** Start at launch, after /new and in a folder opened, not on the first message: an agent whose models and efforts come with its session. */
     eager?: boolean;
+    /** The registry device its process runs on ("" or left out for this machine); the orchestrator profile counts it as a device entry. */
+    device?: string;
     start(options: AgentStart): string | void;
     /** `from` is "" for a message the user sent, else what sent it (a finished task's "task"). */
     send(text: string, images: { mediaType: string; data: string; path?: string }[], from?: string): string | void;
@@ -963,6 +996,10 @@ declare namespace lightcode {
     /** An agent the conversation can talk to (chosen with "agent" in config.json or `--agent`). */
     agents: {
       register(agent: AgentAdapter): void;
+      /** Drop agent `agentId` this plugin brought; false when it is the one the conversation talks to now. */
+      unregister(agentId: string): boolean;
+      /** Mark agent `agentId` as kept while its worker is away (its name says "(offline)"), or clear that when it returns. */
+      offline(agentId: string, offline: boolean): boolean;
     };
     /** Files, read and never written (an agent's transcripts and session lists, a plan it wrote); paths absolute, answered at once. */
     fs: {
@@ -1082,6 +1119,8 @@ declare namespace lightcode {
       ensure(start?: boolean): Promise<boolean>;
       /** The lightcodes registered with the hub (an empty list without one). */
       live(): Promise<LiveSession[]>;
+      /** The hub's workers, with what each last answered to `lightcode --node-info` (an empty list without one). */
+      workers(): Promise<Worker[]>;
       /** Send `text` to a running session (its key, or its pid as text) as this session's message, never the user's: it runs as a turn when that session is idle and waits in its queue when a turn runs. */
       send(target: string, text: string): Promise<{ delivered: boolean; queued: boolean; why: string }>;
       /** Add a task to a project (state "todo" unless given); null when no hub runs or the change is refused. */

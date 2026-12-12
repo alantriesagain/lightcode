@@ -15,6 +15,15 @@ import { orchestratorAt } from "./store.ts";
 const LOCAL_REFUSAL = "the orchestrator profile runs agents on workers only: pick an entry with a device";
 const NO_DEVICE = "the orchestrator profile runs agents on workers only: add an ACP entry with a \"device\" to config.json";
 
+/** The agents a plugin registered with a device (the ACP plugin's generated worker entries), by id. */
+const registeredDevices = new Set<string>();
+
+/** Keep (or forget, with an empty `device`) that agent `id` runs on a device. */
+export const noteDeviceAgent = (id: string, device: string): void => {
+  if (device.length > 0) registeredDevices.add(id);
+  else registeredDevices.delete(id);
+};
+
 /** The ACP entries of `configPath` whose `device` is set: the agents the orchestrator profile may use. */
 export const deviceAgents = (configPath: string): string[] => {
   const root = recordOf(parseJson(readTextOr(configPath, "")));
@@ -37,7 +46,7 @@ export const deviceAgents = (configPath: string): string[] => {
 export const agentRefusal = (configPath: string, id: string): string => {
   if (!orchestratorAt(configPath)) return "";
   if (id.length === 0) return NO_DEVICE;
-  return deviceAgents(configPath).includes(id) ? "" : LOCAL_REFUSAL;
+  return deviceAgents(configPath).includes(id) || registeredDevices.has(id) ? "" : LOCAL_REFUSAL;
 };
 
 /**

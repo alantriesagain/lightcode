@@ -264,7 +264,7 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `sessions`, `store`, `titles` | the folder's sessions with the agent (their titles, first and last prompts, folder, model, time and size) and `rev()`, which moves when the agent's list changed; lightcode's record of a session; the skill runs the folder keeps (`saveSkillRun`, `skillUsage`: each skill's runs across sessions, typed, failed, the last); short titles Claude writes for Claude Code's sessions |
 | `git` | reads, as promises: `branches`, `log`, `commitFiles`, `defaultBranch`, `mergeBase`, `head`, `commitAt`, `aheadBehind(a, b)`, `rootCommit`, `remoteBranches(remote)` |
 | `peers` | the LAN git bridge: `ensure(start)` (this machine's daemon, started by the real app when the bridge is in use or `start` asks), `request(method, path, body)` on its control API, `share()` this folder's repository, `clone(peerId, key, name, path?)` a peer's offer cloned beside this folder and shared, `remotes()` (the peers with a remote here; the daemon writes one, named after the peer, into every shared checkout it fetches) |
-| `hub` | the hub (`lightcode --hub`): `ensure(start)` (a hub answering, started by the real app when `start` asks), `live()` (the lightcodes running now: pid, folder, project, agent, session, key, state and title), `send(target, text)` (a message into a session by key or pid, from this session or from the assistant), `addTask(task)` and `updateTask(task)` (one revision, by this session or the assistant); with no hub root (a test, a selftest, `--ephemeral`) they answer false, an empty list or null |
+| `hub` | the hub (`lightcode --hub`): `ensure(start)` (a hub answering, started by the real app when `start` asks), `live()` (the lightcodes running now: pid, folder, project, agent, session, key, state and title), `workers()` (the hub's workers and what each answered to `lightcode --node-info`: online, stale, last seen, OS, architecture, CPUs, memory, load, agents with their version and login, harness providers, box and hub sessions), `send(target, text)` (a message into a session by key or pid, from this session or from the assistant), `addTask(task)` and `updateTask(task)` (one revision, by this session or the assistant); with no hub root (a test, a selftest, `--ephemeral`) they answer false, an empty list or null |
 | `files` | `tree(expanded, changedOnly)`: the visible rows of the folder's tree; `children(parent, changedOnly)`: a folder's direct children (`parent` "" for the roots), for a tree panel's `nodes` |
 | `languages` | `add({ id, extensions, fences, tokenizer })` with one of the core's tokenizers |
 | `process` | `run(command, input, timeoutMs)`: a promise of `{ code, out, err, timedOut }`; `spawn(command, { cwd, scoped, device, forwards }, { lines, exit, error, forward })`: a process that keeps running, its output in batches of lines, `write(line)`, `stop(graceMs)`, `kill()`; with `scoped` it runs locked to the session's folders and the writable paths of config.json's `scope`; with `device` it runs on that registry device over its shared SSH connection (`cwd` ignored, `scoped` off), `forwards` are `{ remotePort, localPort }` reverse forwards, and `forward(remotePort, localPort)` hears the port ssh allocated for a `remotePort: 0` one |
@@ -451,6 +451,15 @@ folders from here. For example:
 ```json
 { "id": "harness@lc-mac", "name": "Harness on lc-mac", "device": "vm-lc-mac@Alans-MacBook-Pro.local", "serves": "harness" }
 ```
+
+The plugin also reads the hub's workers at start and every 30 seconds: each online worker offers
+an entry per agent it can run, `<agent>@<worker name or id>` (`claude@lc-mac`, `harness@lc-mac`),
+with `device` the worker's id and `serves` the agent. A worker that runs `claude` or `opencode` and
+is logged in offers that agent; one with a harness provider offers `harness`. No config.json entry
+is needed, an entry config.json names with the same id wins over it, and a duplicate worker name
+gives way to the device id so the entry id stays unique. An entry whose worker goes away is removed,
+unless the session runs on it: then it stays, named "(offline)", until the session ends. Under the
+orchestrator profile these entries count as device entries.
 
 The session's approval mode (`api.agent.approval()`, `api.agent.setApproval(mode)`, `/mode`, and
 Shift+Tab in the chat) decides what asks for permission. `ask` puts every permission request to
