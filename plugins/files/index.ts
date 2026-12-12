@@ -1,10 +1,12 @@
 // The Files tab of the side column: the folder's tree with its git marks (a changed file's name,
 // and a folder holding changes, in the change's color), the file in the code column selected and
 // its folders opened. A switch above it shows every file or only the changed ones (c, a press on
-// it, /files all|changed, the changes strip's "+N more"), kept between runs. The tree is the
-// core's: it asks this plugin for a folder's children, owns the cursor and the keys (↑↓ move,
-// ←→ fold, Space toggles, Enter and a press open a file or a folder), and the open file is drawn
-// in the link color. The children are read natively a folder at a time.
+// it, /files all|changed, the changes strip's "+N more"), kept between runs. The tree's branch
+// guides follow config.json's `files` section (`"guides": true`) until g in the panel's scope
+// turns them on or off, which is kept. The tree is the core's: it asks this plugin for a folder's
+// children, owns the cursor and the keys (↑↓ move, ←→ fold, Space toggles, Enter and a press open
+// a file or a folder), and the open file is drawn in the link color. The children are read
+// natively a folder at a time.
 
 type Node = lightcode.PanelNode;
 
@@ -26,8 +28,18 @@ const ancestors = (path: string): string[] => {
 lightcode.plugin({
   id: "files",
   activate(api) {
-    const kept = api.settings.state() as { changedOnly?: unknown } | null;
+    const kept = api.settings.state() as { changedOnly?: unknown; guides?: unknown } | null;
     let changedOnly = kept !== null && kept.changedOnly === true;
+    const section = api.settings.section() as { guides?: unknown } | null;
+    // The config's guides are the default; once g keeps a choice, the kept one wins.
+    let keptGuides = kept !== null && typeof kept.guides === "boolean";
+    let guides = keptGuides && kept !== null ? kept.guides === true : section !== null && section.guides === true;
+    /** Write what the panel keeps; guides only once the user chose them. */
+    const keepState = (): void => {
+      const value: { changedOnly: boolean; guides?: boolean } = { changedOnly };
+      if (keptGuides) value.guides = guides;
+      api.settings.setState(value);
+    };
     /** The open file's path, drawn in the link color. */
     let selected = "";
     let total = "";
@@ -51,7 +63,16 @@ lightcode.plugin({
         changedOnly = false;
         panel.setExpanded(beforeChanged);
       }
-      api.settings.setState({ changedOnly });
+      keepState();
+    };
+
+    /** Draw the tree's branch guides (true) or its plain indent. */
+    const showGuides = (on: boolean): void => {
+      if (guides === on) return;
+      guides = on;
+      keptGuides = true;
+      panel.setGuides(on);
+      keepState();
     };
 
     const nodeOf = (id: string, label: string, folder: boolean, mark: string, open: boolean): Node => {
@@ -72,6 +93,7 @@ lightcode.plugin({
       id: "files",
       title: "Files",
       order: 0,
+      guides,
       nodes: (parent) => {
         const r = api.files.children(parent, changedOnly);
         if (parent === "") {
@@ -134,6 +156,16 @@ lightcode.plugin({
       key: "char:c",
       run: () => {
         showChanged(!changedOnly);
+        return true;
+      },
+    });
+    api.keys.action({
+      id: "files.guides",
+      scope: "files",
+      help: "guides",
+      key: "char:g",
+      run: () => {
+        showGuides(!guides);
         return true;
       },
     });

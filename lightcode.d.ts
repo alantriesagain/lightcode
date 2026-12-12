@@ -115,6 +115,8 @@ declare namespace lightcode {
      * folding and movement, and draws the tree.
      */
     nodes?(parent: string): PanelNode[];
+    /** A tree panel draws branch guides (`├─`, `└─`, `│ `) between a node and its label; false (default) is the plain indent. */
+    guides?: boolean;
     /** Enter, or a press away from a folder's marker. */
     activate?(id: string): void;
     /** The core opened or closed a folder (Space, Left or Right, or a press on its marker). */
@@ -632,6 +634,8 @@ declare namespace lightcode {
     expanded(): string[];
     /** Open exactly `ids` in the tree. */
     setExpanded(ids: string[]): void;
+    /** Draw the tree's branch guides on (`true`) or off, redrawing it. */
+    setGuides(on: boolean): void;
   }
 
   /** One of the folder's sessions: a record lightcode keeps for any agent, or a session the chosen agent lists that lightcode never recorded. */

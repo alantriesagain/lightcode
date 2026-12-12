@@ -288,7 +288,7 @@ export class JsPanel extends Panel {
   private readonly toggleFn: number;
   private readonly highlightFn: number;
 
-  constructor(runtime: Bridge, owner: string, id: string, title: string, order: number, fns: number[]) {
+  constructor(runtime: Bridge, owner: string, id: string, title: string, order: number, fns: number[], guides = false) {
     super(id, title, order);
     this.runtime = runtime;
     this.infoFn = fns[INFO];
@@ -309,6 +309,7 @@ export class JsPanel extends Panel {
       this.source = source;
       this.rows = new TreeRows(tree);
       this.view = tree.listView();
+      tree.guides.value = guides;
       tree.activateOnPress = true;
       tree.onActivate = (row: string) => {
         if (this.activateFn >= 0) runtime.invoke(this.owner, this.activateFn, JSON.stringify([row]));
@@ -349,6 +350,14 @@ export class JsPanel extends Panel {
     if (this.tree === null) return;
     this.tree.setExpanded(ids);
     this.refresh();
+  }
+
+  /** Draw the tree's branch guides (nothing for rows). */
+  setGuides(on: boolean): void {
+    if (this.tree === null) return;
+    this.tree.guides.value = on;
+    this.tree.refresh();
+    this.view.refresh();
   }
 
   /** Move the tree's cursor to `id`, opening the folders in `path` first (for rows, scroll to `id` as an index). */

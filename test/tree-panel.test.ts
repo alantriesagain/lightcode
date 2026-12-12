@@ -28,12 +28,14 @@ const source = `lightcode.plugin({
         { id: "b", label: "beta" },
         { id: "x", label: "xylophone" },
       ],
-      a: [{ id: "a1", label: "one" }, { id: "a2", label: "two", mark: "M", bold: true }],
+      a: [{ id: "a1", label: "one", folder: true }, { id: "a2", label: "two", mark: "M", bold: true }],
+      a1: [{ id: "a1x", label: "deep" }],
     };
     const panel = api.ui.panel({
       id: "tree",
       title: "Tree",
       order: 1,
+      guides: true,
       nodes: (parent) => { calls.push(parent); return kids[parent] ?? []; },
       activate: (id) => {
         acts.push(id);
@@ -48,6 +50,8 @@ const source = `lightcode.plugin({
     api.commands.add({ name: "/treeinfo", run: () => { api.tell("calls=" + calls.join(",") + " acts=" + acts.join(",") + " toggles=" + toggles.join(",") + " hl=" + highlighted + " exp=" + panel.expanded().join(",") + " cur=" + panel.cursor()); } });
     api.commands.add({ name: "/treerefresh", run: () => { panel.refresh(); } });
     api.commands.add({ name: "/treereveal", run: () => { panel.reveal("a2", ["a"]); } });
+    api.commands.add({ name: "/treereveal2", run: () => { panel.reveal("a1x", ["a", "a1"]); } });
+    api.commands.add({ name: "/treeindent", run: () => { panel.setGuides(false); } });
   },
 });`;
 
@@ -89,6 +93,8 @@ const main = async (): Promise<void> => {
 
   app.shell.handleKey(key("right"));
   ok("Right opens the folder and reads only its children", calls().includes("a") && has("one") && has("two"));
+  ok("a tree panel with guides draws its branches", has("├─▸ one") && has("└─  two"));
+  ok("a root has no guide", !lines().some((l) => l.includes("├─ alpha") || l.includes("└─ alpha")));
   ok("the plugin heard the toggle", info().includes("toggles=a:true"));
   app.shell.handleKey(key("right"));
   eq("Right again moves to the first child", String(info().includes("cur=a1")), "true");
@@ -104,6 +110,11 @@ const main = async (): Promise<void> => {
   ok("reveal opens the path and moves the cursor", has("two") && info().includes("cur=a2") && info().includes("exp=a"));
   app.host.kernel.commands.run("/treerefresh");
   ok("a refresh keeps the cursor", info().includes("cur=a2"));
+  app.host.kernel.commands.run("/treereveal2");
+  ok("a deep row carries its ancestors' pass guide", has("│ └─"));
+  app.host.kernel.commands.run("/treeindent");
+  ok("setGuides(false) goes back to the plain indent", !has("├─ ") && !has("└─ ") && !has("│ └─") && has("deep"));
+  app.host.kernel.commands.run("/treereveal");
   app.shell.handleKey(key("char", "x"));
   eq("a plugin key in the scope runs before the tree's type-ahead", app.host.screen.message.peek(), "plugin x");
   ok("and the cursor did not jump to the typed label", info().includes("cur=a2"));

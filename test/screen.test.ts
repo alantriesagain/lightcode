@@ -160,6 +160,16 @@ const main = async (): Promise<void> => {
   app.shell.handleKey(key("enter", ""));
   lines = screen();
   ok("Enter opens the folder", has(lines, "▾ src •") && has(lines, "app.js M"));
+  const guides = (): boolean => {
+    const kept = app.host.kernel.settings.state("files") as { guides?: unknown } | null;
+    return kept !== null && kept.guides === true;
+  };
+  app.shell.handleKey(key("char", "g"));
+  lines = screen();
+  ok("g draws the tree's branch guides, kept in state", has(lines, "└─  app.js") && guides());
+  app.shell.handleKey(key("char", "g"));
+  lines = screen();
+  ok("g again goes back to the indent, also kept", !has(lines, "└─  app.js") && !guides());
   app.shell.handleKey(key("down", ""));
   app.shell.handleKey(key("enter", ""));
   await wait(200);

@@ -193,7 +193,7 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       const fns: number[] = [];
       if (Array.isArray(a[4])) for (const f of a[4] as unknown[]) fns.push(num(f));
       while (fns.length < PANEL_FNS) fns.push(-1);
-      const p = new JsPanel(rt, owner, str(a[1]), str(a[2]), num(a[3]), fns);
+      const p = new JsPanel(rt, owner, str(a[1]), str(a[2]), num(a[3]), fns, a[6] === true);
       p.column = str(a[5]) === "tools" ? "tools" : "side";
       rt.views.addPanel(p);
       h.screen.addPanel(owner, p);
@@ -255,6 +255,9 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       return answerText(listText([]));
     case "ui.setExpanded":
       for (const p of rt.views.panels) if (p.id === str(a[1]) && p.owner === str(a[0])) p.setExpanded(strs(a[2]));
+      return answer(null);
+    case "ui.setGuides":
+      for (const p of rt.views.panels) if (p.id === str(a[1]) && p.owner === str(a[0])) p.setGuides(a[2] === true);
       return answer(null);
     case "ui.segment": {
       const owner = str(a[0]);
@@ -496,13 +499,14 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
             opt(p.activate, (row) => { p.activate(row); }),
             opt(p.toggle, (row, open) => { p.toggle(row, open); }),
             opt(p.highlight, (row) => { p.highlight(row); }),
-          ], String(p.column ?? "side"));
+          ], String(p.column ?? "side"), p.guides === true);
           return Object.freeze({
             refresh: () => call("ui.refresh", id, pid),
             reveal: (row, path) => call("ui.reveal", id, pid, typeof row === "number" ? Number(row) : String(row), Array.from(path ?? [], String)),
             cursor: () => call("ui.cursor", id, pid),
             expanded: () => call("ui.expanded", id, pid),
             setExpanded: (ids) => call("ui.setExpanded", id, pid, Array.from(ids ?? [], String)),
+            setGuides: (on) => call("ui.setGuides", id, pid, on === true),
           });
         },
         band: (b) => {

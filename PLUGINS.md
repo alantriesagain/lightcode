@@ -287,12 +287,13 @@ the keys (up and down, PageUp and PageDown, Home and End, Left and Right to fold
 parent, Space to toggle, Enter to activate, and type-ahead), and a press on a folder's marker
 toggles it while a press elsewhere moves and activates. Each `PanelNode` has an `id` that stays the
 same across refreshes, a `label`, and optional `detail`, `mark`, `markFg`, `fg`, `bold`, `dim`,
-`folder`, `open` (it starts open) and `enabled`. The plugin hears `activate(id)` (Enter or a press),
+`folder`, `open` (it starts open) and `enabled`. With `guides: true` the tree draws its branches
+(`├─`, `└─`, `│ `) instead of the plain indent (false by default). The plugin hears `activate(id)` (Enter or a press),
 `toggle(id, open)` (the core folded or unfolded a folder) and `highlight(id)` (the cursor moved). A
 key the plugin binds in the tab's scope runs before the core's. The tab's handle has `refresh()`,
 `reveal(id, path?)` (move the cursor, opening the folders in `path` first), `cursor()`,
-`expanded()` and `setExpanded(ids)`, so the plugin can keep the open set. The core keeps the cursor
-on the same id across refreshes.
+`expanded()`, `setExpanded(ids)` and `setGuides(on)` (draw the guides or the indent again), so the
+plugin can keep the open set. The core keeps the cursor on the same id across refreshes.
 
 The band under the columns is in parts, each as wide as the column above it: the status table
 across the chat and tools columns, the changes across the files and code columns. A strip names
@@ -796,7 +797,7 @@ phase, the agent's events) and the screen as it was.
 | `chat` | the chat column (the core's chat widget: ↑↓ through the folder's messages, ↑ in an empty composer taking back the messages queued, Ctrl+K copies what it cuts); `/new /compact /quit /exit /plan /open /btw`; Shift+Tab, Ctrl+Home/End; each message carries its label, `[12:13:00 12/03/2026] <Me>: …` and `<the agent>: …`, the date in the user's locale | | |
 | `code` | the code column (the core's code widget); `n p w f`, Esc closing the call or subagent tab shown, then back from a commit's file or a page; following Claude's edits; a resumed session's file opened again | | wrap; the file shown, in the session's record |
 | `tools` | the Tools tab of the tools column (the core's tools widget): Claude's calls with their clocks, one shown whole in the code column; the chat's "· N tools" lines show theirs there. The Available tab: the tools the agent has, by source, with what the mode lets each do and its calls; while a subagent tab is shown, it names that subagent and says it reports no tools | | |
-| `files` | the Files tab; `c`; `/files` | | the switch |
+| `files` | the Files tab; `c`, `g` (branch guides); `/files` | `guides` (draw the tree's branch guides, false by default) | the switch, the guides once `g` chose them |
 | `sessions` | the Sessions picker, a dropdown from the status bar's title, F4 or `/resume`: New session first, then the folder's recorded sessions for every agent, newest first, then the chosen agent's own sessions the records do not have, typed words narrowing it, Enter opening one here (a row of another agent says which and switches to it) and `t` in a new terminal; `/resume <session> /rename /title`; the title policy | `titles`, `titleModel`, `terminal` | |
 | `git` | the Git tab; `b` and the compare base; a session's starting commit | | |
 | `peers` | the Peers tab and segment: this machine's shared repositories, each paired machine with every repository it offers and how this machine's copy stands against it (↓ commits to fetch, ↑, level, not here), the machines nearby (mDNS through avahi or dns-sd), pairing, fetch, clone, hosted bare repositories peers push into, a page in the code column with a repository's commits to fetch, `/peers` | `autoFetch`, `refreshMs` | the daemon it starts |
