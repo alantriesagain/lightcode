@@ -18,6 +18,7 @@ import { NAMESPACE_RECORDS, answerRecords } from "../api/records.ts";
 import { NAMESPACE_SESSIONS, NAMESPACE_STORE, NAMESPACE_TITLES } from "../api/sessions.ts";
 import { NAMESPACE_SETTINGS, NAMESPACE_STATE } from "../api/state.ts";
 import { NAMESPACE_TOOLS } from "../api/tools.ts";
+import { NAMESPACE_TOOLSET, answerToolset } from "../api/toolset.ts";
 import { NAMESPACE_COMMANDS, NAMESPACE_KEYS, NAMESPACE_UI, NAMESPACE_CLIPBOARD, NAMESPACE_LANGUAGES, NAMESPACE_FILES } from "../api/ui.ts";
 import { NAMESPACE_CODE, NAMESPACE_COMPOSER, NAMESPACE_CHAT, NAMESPACE_WIDGETS } from "../api/widgets.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
@@ -65,6 +66,7 @@ export const PARTS: PreludePart[] = [
   NAMESPACE_FOLDERS,
   NAMESPACE_CONVERSATION,
   NAMESPACE_TOOLS,
+  NAMESPACE_TOOLSET,
   new PreludePart("", `      every: (ms, f) => call("every", id, Number(ms), fn(() => { f(); })),
       after: (ms, f) => call("after", id, Number(ms), once(() => { f(); })),
 `),
@@ -120,5 +122,6 @@ export const API_ANSWERS: ApiNamespace[] = [
   new ApiNamespace(["fs"], answerFs),
   new ApiNamespace(["folders"], answerFolders),
   new ApiNamespace(["tools"], answerTools),
+  new ApiNamespace(["toolset"], answerToolset),
   new ApiNamespace(["plugins", "harness"], answerPlugins),
 ];

@@ -152,7 +152,7 @@ export class BashRun {
   private killTimer: ReturnType<typeof setTimeout> | null = null;
   private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(command: string, cwd: string, timeoutMs: number, output: CappedText, onOutput: ((text: string) => void) | null, abort: Abort | null, outputPath: string, detached = false) {
+  constructor(command: string, cwd: string, timeoutMs: number, output: CappedText, onOutput: ((text: string) => void) | null, abort: Abort | null, outputPath: string, detached = false, wrap: ((argv: string[]) => string[]) | null = null) {
     this.output = output;
     this.outputPath = outputPath;
     this.detached = detached;
@@ -166,7 +166,9 @@ export class BashRun {
     });
     let child: ChildProcess;
     try {
-      child = spawn("env", ["-u", "CLAUDECODE", "-u", "CLAUDE_CODE_ENTRYPOINT", "bash", "-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached });
+      const argv = ["env", "-u", "CLAUDECODE", "-u", "CLAUDE_CODE_ENTRYPOINT", "bash", "-c", command];
+      const full = wrap !== null ? wrap(argv) : argv;
+      child = spawn(full[0], full.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], detached });
     } catch (e) {
       this.end.error = e instanceof Error ? e.message : "bash could not start";
       this.finish();
@@ -307,12 +309,12 @@ export class BashJobs {
   }
 
   /** Start `command` in the background; its output goes to `<outputDir>/<id>.log` when there is one. */
-  start(command: string, cwd: string, timeoutMs: number, outputDir: string): BashJob {
+  start(command: string, cwd: string, timeoutMs: number, outputDir: string, wrap: ((argv: string[]) => string[]) | null = null): BashJob {
     this.seq++;
     const id = "bash-" + String(this.seq);
     const path = outputDir.length > 0 ? join(outputDir, id + ".log") : "";
     const output = new CappedText(0, 2048);
-    const run = new BashRun(command, cwd, timeoutMs, output, null, null, path, true);
+    const run = new BashRun(command, cwd, timeoutMs, output, null, null, path, true, wrap);
     const job = new BashJob(id, command, path, run);
     run.onFinish = () => {
       if (!job.notify) return;

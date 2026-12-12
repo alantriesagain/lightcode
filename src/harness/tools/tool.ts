@@ -45,6 +45,8 @@ export class ToolContext {
   /** Where Bash writes a call's whole output ("" for none), and the session's background commands. */
   outputDir = "";
   jobs: BashJobs | null = null;
+  /** What wraps Bash's argv when the session's scope is on (null for no wrap): services/scope.ts Scope.wrap. */
+  wrap: ((argv: string[]) => string[]) | null = null;
 
   constructor(cwd: string, mode: string, reads: Set<string>) {
     this.cwd = cwd;

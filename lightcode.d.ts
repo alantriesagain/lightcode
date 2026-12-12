@@ -452,6 +452,27 @@ declare namespace lightcode {
     call(args: Record<string, unknown>, ctx: ToolCallContext): unknown;
   }
 
+  /** One of the harness's tools as `api.toolset.list` names it: its name (Read, Write, Edit, Bash, ...), what it does, and its input's JSON schema. */
+  interface ToolsetTool {
+    name: string;
+    description: string;
+    input: unknown;
+  }
+
+  /**
+   * What `api.toolset.run` answers: the tool's text for the model and whether it failed, and, when
+   * it edited a file, the file's path, its text before and after and the patch (with line numbers).
+   * Fields not named here are absent; path, oldText, newText and patch come together.
+   */
+  interface ToolsetResult {
+    text: string;
+    isError: boolean;
+    path?: string;
+    oldText?: string;
+    newText?: string;
+    patch?: string;
+  }
+
   /** A request for the user, as `respond` gets it, and the user's reply. */
   interface AgentRequest {
     id: string;
@@ -973,6 +994,20 @@ declare namespace lightcode {
       server(): Promise<{ url: string; headers: { name: string; value: string }[]; tools: { name: string; category: string }[]; file: string } | null>;
       /** The same server for this plugin's agent, its tools limited to the ones named (every tool it sees when the list is empty). */
       serverFor(names: string[]): Promise<{ url: string; headers: { name: string; value: string }[]; tools: { name: string; category: string }[]; file: string } | null>;
+    };
+
+    /**
+     * The harness's own file and shell tools, run in the session's folder for a plugin: Read, Write,
+     * Edit, Bash, BashOutput, BashStop, Grep, Glob and LS. They are the tools the harness's agent
+     * uses, with the same rules (Edit reads first, Bash keeps its background jobs). The namespace
+     * runs what it is asked and puts no request to the user: a plugin serving them to an agent on
+     * another machine asks for each call that needs one, then calls run.
+     */
+    toolset: {
+      /** The nine tools, each with its name, description and input schema. */
+      list(): ToolsetTool[];
+      /** Run tool `name` with `input` (the schema's fields) in the session's folder; answers its text, whether it failed, and the change when it edited a file. */
+      run(name: string, input: Record<string, unknown>): Promise<ToolsetResult>;
     };
     /** The session's journal (none with --ephemeral, or without a store). */
     records: {

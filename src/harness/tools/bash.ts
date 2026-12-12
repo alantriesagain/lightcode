@@ -22,7 +22,7 @@ const startBackground = (command: string, input: Record<string, unknown>, ctx: T
   if (jobs === null) return ToolOutcome.failed("background commands are not available in this session");
   if (jobs.runningCount() >= jobs.max) return ToolOutcome.failed("this session already has " + String(jobs.max) + " background commands running: wait for one to end, or stop one with BashStop");
   const timeoutMs = Math.max(1000, Math.min(BACKGROUND_MS, Math.floor(num(input["timeout"], BACKGROUND_MS))));
-  const job = jobs.start(command, ctx.cwd, timeoutMs, ctx.outputDir);
+  const job = jobs.start(command, ctx.cwd, timeoutMs, ctx.outputDir, ctx.wrap);
   const o = new ToolOutcome();
   o.text = "Started " + job.id + " in the background. Its output is in " + (job.path.length > 0 ? job.path : "(not kept)") + "; its end arrives as a message.";
   o.rawOutputJson = objectText(["backgroundId", "outputPath"], [JSON.stringify(job.id), JSON.stringify(job.path)]);
@@ -37,7 +37,7 @@ export const bashTool = async (input: Record<string, unknown>, ctx: ToolContext,
   const timeoutMs = Math.max(1000, Math.min(MAX_MS, Math.floor(num(input["timeout"], DEFAULT_MS))));
   const output = new CappedText(20000, 10000);
   const path = outputPathOf(ctx, ctx.callId);
-  const run = new BashRun(command, ctx.cwd, timeoutMs, output, onOutput, abort, path);
+  const run = new BashRun(command, ctx.cwd, timeoutMs, output, onOutput, abort, path, false, ctx.wrap);
   const end = await run.done;
   const out = new ToolOutcome();
   const text = output.text();
