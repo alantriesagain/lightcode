@@ -48,6 +48,8 @@ export class Conversation {
   effort = "";
   /** The session the next start resumes ("" for a new one). */
   resumeId = "";
+  /** A transcript to give the agent's next start as its history (/handoff), once: taken by that start. */
+  seed = "";
   title = "";
   /** The commit HEAD was on when this new session's first message went (kept as its record's baseCommit). */
   headAtStart = "";
@@ -171,8 +173,16 @@ export class Conversation {
     this.info = this.freshInfo();
     this.model = new ChatModel();
     this.resumeId = "";
+    this.seed = "";
     this.title = "";
     this.headAtStart = "";
+  }
+
+  /** The transcript the next start takes as its history, once ("" when there is none). */
+  takeSeed(): string {
+    const seed = this.seed;
+    this.seed = "";
+    return seed;
   }
 
   /** Add `path`, a real folder not among the session's, to its folders (api.folders.add); false when it is already one. The agent gets it when its turn ends. */

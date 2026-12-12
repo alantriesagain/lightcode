@@ -30,6 +30,7 @@ import { HarnessPaths } from "../paths.ts";
 import { SystemFacts, systemBlocks } from "../prompt/system.ts";
 import { scanTemplates, expandTemplate, TemplateInfo } from "../prompt/templates.ts";
 import { COMPACTION, CUSTOM, Entry, MESSAGE, MODE, MODEL, TITLE, USAGE } from "../session/entries.ts";
+import { seedMessages } from "../session/seed.ts";
 import { replayPaced, replayUpdates } from "../session/replay.ts";
 import { SessionFile, SessionStore, sessionsJson } from "../session/store.ts";
 import { titleFor } from "../session/title.ts";
@@ -75,6 +76,8 @@ export class HarnessSession {
   /** The project's prompt text and trust, from `_meta.lightcode`. */
   harnessText = "";
   trusted = false;
+  /** A transcript this new session starts from (a handed-over session; "" when none). */
+  seed = "";
   readonly options: ConfigOptions;
   readonly loop = new LoopSession();
   running = false;
@@ -488,6 +491,7 @@ export class AcpAgent {
     if (meta === null) return;
     if (typeof meta["systemPrompt"] === "string") s.harnessText = str(meta["systemPrompt"]);
     if (typeof meta["trusted"] === "boolean") s.trusted = meta["trusted"] === true;
+    if (typeof meta["seed"] === "string") s.seed = str(meta["seed"]);
   }
 
   private make(p: Record<string, unknown> | null): HarnessSession {
@@ -499,6 +503,7 @@ export class AcpAgent {
     s.file = this.storeFor(s.cwd).open(s.id, s.cwd);
     this.extFor(s);
     this.apply(s);
+    this.seed(s);
     this.link(s);
     this.sessions.set(s.id, s);
     return s;
@@ -645,6 +650,19 @@ export class AcpAgent {
   /** A model, mode or title entry. */
   private note(s: HarnessSession, kind: string, value: string): void {
     this.write(s, Entry.ofValue(kind, "", value, Date.now()));
+  }
+
+  /** A new session handed over from another agent: its transcript becomes the session's messages, written to its file as a load would read them. */
+  private seed(s: HarnessSession): void {
+    if (s.seed.length === 0) return;
+    const text = s.seed;
+    s.seed = "";
+    const messages = seedMessages(text);
+    if (messages.length === 0) return;
+    s.history = messages.slice();
+    s.loop.takeMessages(messages);
+    s.loop.messages = messages.slice();
+    for (const m of messages) this.write(s, Entry.ofMessage(m, Date.now()));
   }
 
   /** A session from its file: its messages, the model and mode it was last on, its title; a batch its process left unfinished gets its results. */

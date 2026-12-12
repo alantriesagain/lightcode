@@ -423,6 +423,8 @@ declare namespace lightcode {
     args: string[];
     /** Every folder the session may write in, `cwd` first (ASSISTANT.md, Folders and access); Claude Code gets each other one as --add-dir. */
     folders: string[];
+    /** This start continues a handed-over session: its transcript text, for an agent whose session is seeded with it ("" for none, the start after the handoff only). */
+    seed: string;
   }
 
   /**

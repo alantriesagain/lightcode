@@ -190,7 +190,7 @@ export class JsAgent extends Agent {
     const pfn = this.onPermissions;
     const folders: string[] = [];
     for (const f of c.folders) folders.push(json(f));
-    const options = '{"cwd":' + json(c.folder) + ',"model":' + json(c.modelName) + ',"effort":' + json(c.effort) + ',"resume":' + json(c.resumeId) + ',"executable":' + json(c.executable) + ',"systemPrompt":' + json(fn !== null ? fn() : "") + ',"permissions":' + (pfn !== null ? pfn() : '{"allow":[],"ask":[],"deny":[]}') + ',"folders":[' + folders.join(",") + '],"args":[' + args.join(",") + "]}";
+    const options = '{"cwd":' + json(c.folder) + ',"model":' + json(c.modelName) + ',"effort":' + json(c.effort) + ',"resume":' + json(c.resumeId) + ',"executable":' + json(c.executable) + ',"systemPrompt":' + json(fn !== null ? fn() : "") + ',"permissions":' + (pfn !== null ? pfn() : '{"allow":[],"ask":[],"deny":[]}') + ',"folders":[' + folders.join(",") + '],"seed":' + json(c.takeSeed()) + ',"args":[' + args.join(",") + "]}";
     this.heard = false;
     const error = this.text(this.call(START, "[" + options + "]"));
     if (error.length === 0) this.running = true;

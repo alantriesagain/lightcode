@@ -62,6 +62,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   let switching = false;
   /** The session this process made and has not written to yet ("" else): deleted when it is left for another. */
   let fresh = "";
+  /** The transcript the next session/new carries for an agent that seeds its history with it (/handoff). */
+  let startSeed = "";
   /** Messages waiting for the session or the turn before them. */
   const queue: { text: string; images: { mediaType: string; data: string; path?: string }[] }[] = [];
   /** A prompt is out, since when, and whether the user cancelled it (an agent may answer end_turn then). */
@@ -528,7 +530,14 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     // A session made earlier and not written to is replaced: it will not be used, so it goes now.
     if (fresh.length > 0) forgetFresh();
     const gen = generation;
-    rpc("session/new", { cwd, mcpServers, ...metaOf() }, (result, error) => {
+    const meta = metaOf();
+    if (startSeed.length > 0) {
+      const inner = obj(meta["_meta"]);
+      const lightcode = inner !== null ? obj(inner["lightcode"]) : null;
+      if (lightcode !== null) lightcode["seed"] = startSeed;
+    }
+    startSeed = "";
+    rpc("session/new", { cwd, mcpServers, ...meta }, (result, error) => {
       if (gen !== generation) return;
       if (error.length > 0) {
         notice(entry.name + " could not start a session", "error", error);
@@ -1189,18 +1198,22 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     start(o) {
       const folder = o.cwd;
       harnessPrompt = o.systemPrompt;
+      startSeed = o.seed;
       if (proc !== null) {
         // The process runs with no session (after /new): a new one, on the model and effort chosen.
         if (initialized && !ready && !replaying) {
           wantModel = o.model;
           wantEffort = o.effort;
-          if (session.length > 0) reopen(session);
-          else newSession();
+          if (session.length > 0) {
+            startSeed = "";
+            reopen(session);
+          } else newSession();
         }
         flush();
         return "";
       }
       const target = session.length > 0 ? session : o.resume;
+      if (target.length > 0) startSeed = "";
       wantModel = o.model;
       wantEffort = o.effort;
       const error = spawn(folder, () => (target.length > 0 ? reopen(target) : newSession()));

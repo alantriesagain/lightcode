@@ -31,6 +31,7 @@ import type { McpTool } from "../agent/mcp.ts";
 import type { SessionsRow, SkillsRow } from "../../.light/models.ts";
 import type { FolderController } from "@lightstart/workspace/folder.ts";
 import { replayHook, type NamedHook } from "./hooks.ts";
+import { handOff } from "./handoff.ts";
 
 /** What the harness gives the agent: the permission rules, the user's prompt, the project's prompt and the trust. */
 export class AgentHarness {
@@ -116,6 +117,7 @@ export class SessionController extends Controller {
     this.harness = new Harness(folder);
     this.harness.userPromptPath = this.userPromptPath();
     this.wire(conversation);
+    this.onHandoff = (from: string, to: string) => handOff(this, from, to);
   }
 
   /** The conversation open. */
