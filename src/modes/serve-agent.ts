@@ -1,14 +1,15 @@
 // lightcode --serve-agent <agent> [--folder <path>] [--session <name>] [args]: a worker's agent
 // served over ACP on stdio (REMOTE.md, "An agent served by a worker"). Whatever the agent, the
 // client's ACP plugin drives it the same way: the harness answers ACP itself, opencode is
-// `opencode acp` passed straight through, and Claude Code is not built yet. stdout is the
-// protocol, so the mode's own log is a file; the folder is made and is the child's.
+// `opencode acp` passed straight through, and Claude Code is the bridge (src/bridge). stdout is
+// the protocol, so the mode's own log is a file; the folder is made and is the child's.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
 import { BUILD } from "../build.ts";
+import { ClaudeAcpOptions, findClaude, serveClaude } from "../bridge/claude-acp.ts";
 import { HarnessPaths } from "../harness/paths.ts";
 import { Store } from "../services/store.ts";
 import * as harnessMode from "./harness.ts";
@@ -143,11 +144,7 @@ export const main = async (argv: readonly string[]): Promise<number> => {
     process.stderr.write("lightcode serve-agent: " + (err instanceof Error ? err.message : String(err)) + "\n");
     return 2;
   }
-  if (a.agent === "claude") {
-    process.stderr.write("serving Claude Code over ACP is not built yet\n");
-    return 2;
-  }
-  if (a.agent !== "harness" && a.agent !== "opencode") {
+  if (a.agent !== "harness" && a.agent !== "opencode" && a.agent !== "claude") {
     process.stderr.write("unknown agent " + a.agent + "; one of harness, opencode, claude\n");
     return 2;
   }
@@ -157,6 +154,30 @@ export const main = async (argv: readonly string[]): Promise<number> => {
   } catch (err) {
     process.stderr.write("lightcode serve-agent: cannot make " + folder + ": " + (err instanceof Error ? err.message : String(err)) + "\n");
     return 1;
+  }
+  if (a.agent === "claude") {
+    const executable = findClaude();
+    if (executable.length === 0) {
+      process.stderr.write("Claude Code is not installed on this worker; install it from the client with `lightcode --prepare <device>`\n");
+      return 2;
+    }
+    nameLog("lightcode-serve-agent");
+    openLogIn(new HarnessPaths(Store.defaultRoot()).logsDir(), 10);
+    log(BUILD + " serve-agent claude; folder " + folder + "; claude " + executable);
+    const options = new ClaudeAcpOptions();
+    options.executable = executable;
+    options.folder = folder;
+    return await new Promise<number>((settle) => {
+      const bridge = serveClaude(options);
+      bridge.onLog = (text: string) => log(text.trimEnd());
+      const finish = (code: number): void => {
+        bridge.close();
+        settle(code);
+      };
+      bridge.server.onStdinEnd = () => finish(0);
+      process.on("SIGTERM", () => finish(0));
+      process.on("SIGINT", () => finish(0));
+    });
   }
   if (a.agent === "harness") {
     // The harness reads the folder it runs in; a native process has no chdir through spawn, so

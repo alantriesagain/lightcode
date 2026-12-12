@@ -3,9 +3,9 @@
 // replaying a recorded turn. The test reads the fake's arguments and the config file it was given,
 // then checks the updates: a text chunk, an edit call and its result, the turn's stop reason.
 // A second fixture interrupts the turn and the prompt answers cancelled.
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ClaudeAcpBridge, ClaudeAcpOptions } from "../src/bridge/claude-acp.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
@@ -107,7 +107,8 @@ const main = async (): Promise<void> => {
   const caps = record(client.answer(init)?.["agentCapabilities"]);
   eq("no session load, text and image prompts", [String(caps?.["loadSession"]), String(record(caps?.["promptCapabilities"])?.["image"])].join(" "), "false true");
 
-  const made = client.request("session/new", { cwd: folder, mcpServers: [{ type: "http", name: "lightcode", url: "http://127.0.0.1:4321/mcp", headers: [{ name: "Authorization", value: "Bearer token-1" }] }] });
+  const context = "# Project rules\nUse tabs and two-space indents.";
+  const made = client.request("session/new", { cwd: folder, mcpServers: [{ type: "http", name: "lightcode", url: "http://127.0.0.1:4321/mcp", headers: [{ name: "Authorization", value: "Bearer token-1" }] }], _meta: { lightcode: { context } } });
   ok("session/new is answered", await until(() => client.answer(made) !== null, 5000));
   const sessionId = text(client.answer(made)?.["sessionId"]);
   ok("with the bridge's own session id", sessionId.startsWith("claude-"));
@@ -126,6 +127,11 @@ const main = async (): Promise<void> => {
   const config = record(JSON.parse(readFileSync(file, "utf8")))?.["mcpServers"] as Record<string, unknown> | undefined;
   const server = config !== undefined ? record(config["lightcode"]) : null;
   eq("naming the client's MCP server and its token", [String(server?.["type"]), text(server?.["url"]), text(record(server?.["headers"])?.["Authorization"])].join(" "), "http http://127.0.0.1:4321/mcp Bearer token-1");
+  const contextAt = argv.indexOf("--append-system-prompt-file");
+  const contextFile = contextAt >= 0 ? argv[contextAt + 1] : "";
+  ok("the project's context went to an append-system-prompt file", contextAt >= 0 && contextFile.length > 0);
+  eq("holding the client's context", contextFile.length > 0 ? readFileSync(contextFile, "utf8") : "", context);
+  eq("beside the MCP config and the user's alone", [contextFile.length > 0 ? dirname(contextFile) : "", (contextFile.length > 0 ? statSync(contextFile).mode : 0) & 0o777].join(" "), [dirname(file), parseInt("600", 8)].join(" "));
 
   const prompt = client.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "make hello.txt" }] });
   ok("the reply streams as agent_message_chunk", await until(() => client.updates().some((u) => u["sessionUpdate"] === "agent_message_chunk"), 10000));
@@ -282,6 +288,51 @@ const main = async (): Promise<void> => {
   ok("and the text with the json block removed", shown.includes("updated successfully") && !shown.includes("```json"));
   diffing.close();
   rmSync(folder5, { recursive: true, force: true });
+
+  // A session's Claude id is kept in the worker folder, so a bridge started again resumes it.
+  const folder6 = mkdtempSync(join(tmpdir(), "lightcode-bridge-resume-"));
+  const claudeId = "77777777-8888-9999-aaaa-bbbbbbbbbbbb";
+  const firstFixture = join(folder6, "first.ndjson");
+  writeFileSync(
+    firstFixture,
+    [
+      line("out", { type: "system", subtype: "init", cwd: folder6, session_id: claudeId }),
+      line("out", { type: "result", subtype: "success", is_error: false, session_id: claudeId, usage: { input_tokens: 1, output_tokens: 1 } }),
+    ].join("\n") + "\n",
+  );
+  const firstOptions = new ClaudeAcpOptions();
+  firstOptions.executable = fake;
+  firstOptions.extraArgs = ["--fixture", firstFixture];
+  const firstBridge = new Client(firstOptions);
+  const firstInit = firstBridge.request("initialize", { protocolVersion: 1 });
+  ok("the first bridge initializes", await until(() => firstBridge.answer(firstInit) !== null, 5000));
+  const firstMade = firstBridge.request("session/new", { cwd: folder6, mcpServers: [] });
+  ok("and opens a session", await until(() => firstBridge.answer(firstMade) !== null, 5000));
+  const firstSession = text(firstBridge.answer(firstMade)?.["sessionId"]);
+  const mapFile = join(folder6, ".lightcode-bridge.json");
+  ok("its Claude id is kept in the worker folder", await until(() => existsSync(mapFile) && readFileSync(mapFile, "utf8").includes(claudeId), 5000));
+  const map = record(JSON.parse(readFileSync(mapFile, "utf8")));
+  eq("against the bridge's session id", text(map?.[firstSession]), claudeId);
+  firstBridge.close();
+
+  // A new bridge, as after a restart of the mode, resumes the same id with --resume.
+  const resumedArgs = join(folder6, "resumed-args.txt");
+  const resumeFixture = join(folder6, "resume.ndjson");
+  writeFileSync(resumeFixture, line("out", { type: "result", subtype: "success", is_error: false, session_id: claudeId, usage: { input_tokens: 1, output_tokens: 1 } }) + "\n");
+  const resumeOptions = new ClaudeAcpOptions();
+  resumeOptions.executable = fake;
+  resumeOptions.extraArgs = ["--fixture", resumeFixture, "--record-args", resumedArgs];
+  const resuming = new Client(resumeOptions);
+  const resumeInit = resuming.request("initialize", { protocolVersion: 1 });
+  ok("the resumed bridge initializes", await until(() => resuming.answer(resumeInit) !== null, 5000));
+  const resume = resuming.request("session/resume", { sessionId: firstSession, cwd: folder6, mcpServers: [] });
+  ok("session/resume is answered", await until(() => resuming.answer(resume) !== null, 5000));
+  ok("with config options", record(resuming.answer(resume)?.["configOptions"]) === null && list(resuming.answer(resume)?.["configOptions"]).length === 0);
+  ok("the CLI starts with --resume", await until(() => startedArgs(resumedArgs).length > 0, 5000));
+  const resumed = startedArgs(resumedArgs);
+  eq("naming the stored Claude id", resumed[resumed.indexOf("--resume") + 1], claudeId);
+  resuming.close();
+  rmSync(folder6, { recursive: true, force: true });
 
   done();
 };

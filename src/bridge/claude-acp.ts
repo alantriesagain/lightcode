@@ -3,12 +3,14 @@
 // stdio; a session starts the user's `claude` with stream-json in and out, its own file and shell
 // tools turned off, and its records go out as the `session/update`s the client draws. The topic
 // project's folder and tools stay on the client, which hands them in `session/new`'s `mcpServers`
-// (written to a file the user alone reads, never in argv). A permission prompt is put to the client
-// as `session/request_permission` and answered as the client chose; the client's own tools (names
-// starting `mcp__lightcode__`) are allowed at once, since the client's toolset plugin asks for them
-// itself.
+// (written to a file the user alone reads, never in argv). Its project context, `_meta.lightcode.context`,
+// is written beside that file and given to Claude with `--append-system-prompt-file`. A permission
+// prompt is put to the client as `session/request_permission` and answered as the client chose; the
+// client's own tools (names starting `mcp__lightcode__`) are allowed at once, since the client's
+// toolset plugin asks for them itself. A bridge session id is kept against Claude's own in the
+// worker folder (`.lightcode-bridge.json`), so `session/resume` reopens it after a restart.
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { listOf, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
@@ -19,17 +21,27 @@ import { ClaudeEnd, ClaudeStream, kindOfTool } from "./stream-json.ts";
 export class ClaudeAcpOptions {
   /** The CLI to run; "" finds it on PATH, then ~/.local/bin. */
   executable = "";
+  /** The worker's folder for the session, used when `session/new` names none. */
+  folder = "";
   /** Arguments after the bridge's own (a test points the fake CLI at a fixture). */
   extraArgs: string[] = [];
 }
 
-/** The CLI to start: what was given, one on PATH, the installer's default, else the bare name. */
-export const claudeExecutable = (given: string): string => {
-  if (given.length > 0) return given;
+/** Where Claude Code is on this worker: PATH first, then the installer's default; "" when neither
+ * has one. */
+export const findClaude = (): string => {
   const path = process.env["PATH"] ?? "";
   for (const dir of path.split(":")) if (dir.length > 0 && existsSync(dir + "/claude")) return dir + "/claude";
   const local = join(homedir(), ".local", "bin", "claude");
-  return existsSync(local) ? local : "claude";
+  return existsSync(local) ? local : "";
+};
+
+/** The CLI to start: what was given, else the one found, else the bare name (left to fail as the
+ * shell would). */
+export const claudeExecutable = (given: string): string => {
+  if (given.length > 0) return given;
+  const found = findClaude();
+  return found.length > 0 ? found : "claude";
 };
 
 /** A word quoted for `sh -c`. */
@@ -52,6 +64,10 @@ class BridgeSession {
   cwd = "";
   /** Claude's own session id, kept for a later resume. */
   claudeSessionId = "";
+  /** Claude's id as last written to the bridge's map (so a known one is not written again). */
+  savedClaudeId = "";
+  /** The project's context from `session/new`, given to Claude as its appended system prompt. */
+  context = "";
   child: ChildProcess | null = null;
   stream: ClaudeStream | null = null;
   /** The prompt requests waiting for the turn's result, their ids as JSON text. */
@@ -118,11 +134,15 @@ export class ClaudeAcpBridge {
 
   private incoming(m: Incoming): void {
     if (m.method === "initialize") {
-      this.server.answer(m.idText, '{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"mcpCapabilities":{"http":true},"promptCapabilities":{"image":true}},"authMethods":[],"agentInfo":{"name":"lightcode-claude","version":"1"}}');
+      this.server.answer(m.idText, '{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"mcpCapabilities":{"http":true},"promptCapabilities":{"image":true},"sessionCapabilities":{"resume":{}}},"authMethods":[],"agentInfo":{"name":"lightcode-claude","version":"1"}}');
       return;
     }
     if (m.method === "session/new") {
       this.newSession(m);
+      return;
+    }
+    if (m.method === "session/resume") {
+      this.resumeSession(m);
       return;
     }
     if (m.method === "session/prompt") {
@@ -138,9 +158,10 @@ export class ClaudeAcpBridge {
 
   private newSession(m: Incoming): void {
     const params = recordOf(m.params);
-    const id = "claude-" + String(++this.seq);
+    const id = "claude-" + Date.now().toString(36) + "-" + String(++this.seq);
     const s = new BridgeSession(id);
-    s.cwd = params !== null ? str(params.cwd) : "";
+    s.cwd = this.folderOf(params);
+    s.context = this.contextOf(params);
     this.sessions.set(id, s);
     try {
       this.start(s, params !== null ? listOf(params.mcpServers) : []);
@@ -148,6 +169,83 @@ export class ClaudeAcpBridge {
       this.note("claude: " + (err instanceof Error ? err.message : String(err)));
     }
     this.server.answer(m.idText, '{"sessionId":' + JSON.stringify(id) + "}");
+  }
+
+  /** Reopen a session this bridge made before, Claude's id from the worker folder's map: a fresh
+   * process with `--resume`, no turn replayed. */
+  private resumeSession(m: Incoming): void {
+    const params = recordOf(m.params);
+    const id = params !== null ? str(params.sessionId) : "";
+    const folder = this.folderOf(params);
+    const claudeId = this.savedId(folder, id);
+    if (id.length === 0 || claudeId.length === 0) {
+      this.server.refuse(m.idText, -32602, "no Claude Code session to resume for " + (id.length > 0 ? id : "this session"));
+      return;
+    }
+    const s = new BridgeSession(id);
+    s.cwd = folder;
+    s.claudeSessionId = claudeId;
+    s.savedClaudeId = claudeId;
+    s.context = this.contextOf(params);
+    this.sessions.set(id, s);
+    try {
+      this.start(s, params !== null ? listOf(params.mcpServers) : []);
+    } catch (err) {
+      this.note("claude: " + (err instanceof Error ? err.message : String(err)));
+    }
+    this.server.answer(m.idText, '{"configOptions":[]}');
+  }
+
+  /** The folder a `session/new` or `session/resume` names, else the worker's own. */
+  private folderOf(params: Record<string, unknown> | null): string {
+    const named = params !== null ? str(params.cwd) : "";
+    if (named.length > 0) return named;
+    return this.options.folder.length > 0 ? this.options.folder : process.cwd();
+  }
+
+  /** The project's context the client sends in `_meta.lightcode.context`. */
+  private contextOf(params: Record<string, unknown> | null): string {
+    const meta = params !== null ? recordOf(recordOf(params["_meta"])?.["lightcode"]) : null;
+    return meta !== null ? str(meta["context"]) : "";
+  }
+
+  /** The map of this bridge's session ids to Claude's, in the worker folder so it survives a
+   * restart of the mode. */
+  private mapPath(folder: string): string {
+    return join(folder, ".lightcode-bridge.json");
+  }
+
+  private savedId(folder: string, id: string): string {
+    if (id.length === 0) return "";
+    try {
+      const map = recordOf(parseJson(readFileSync(this.mapPath(folder), "utf8")));
+      return map !== null ? str(map[id]) : "";
+    } catch {
+      return "";
+    }
+  }
+
+  /** Keep `s`'s Claude id against its bridge id, merging what the folder's map holds already. */
+  private saveId(s: BridgeSession): void {
+    if (s.claudeSessionId.length === 0 || s.claudeSessionId === s.savedClaudeId) return;
+    s.savedClaudeId = s.claudeSessionId;
+    const map: Record<string, string> = {};
+    try {
+      const old = recordOf(parseJson(readFileSync(this.mapPath(s.cwd), "utf8")));
+      if (old !== null) for (const key of Object.keys(old)) map[key] = str(old[key]);
+    } catch {
+    }
+    map[s.id] = s.claudeSessionId;
+    try {
+      writeFileSync(this.mapPath(s.cwd), JSON.stringify(map) + "\n");
+    } catch {
+    }
+  }
+
+  /** The temp folder this session's files go in, made on first use. */
+  private tempDir(s: BridgeSession): string {
+    if (s.configDir.length === 0) s.configDir = mkdtempSync(join(tmpdir(), "lightcode-claude-"));
+    return s.configDir;
   }
 
   /** Write the client's MCP servers as the CLI's config file (mode 600), answering its path, or "". */
@@ -173,11 +271,18 @@ export class ClaudeAcpBridge {
       entries.push(JSON.stringify(name) + ":" + entry);
     }
     if (entries.length === 0) return "";
-    const dir = mkdtempSync(join(tmpdir(), "lightcode-claude-"));
-    const file = join(dir, "mcp.json");
+    const file = join(this.tempDir(s), "mcp.json");
     writeFileSync(file, "{" + '"mcpServers":{' + entries.join(",") + "}}");
     chmodSync(file, 0o600);
-    s.configDir = dir;
+    return file;
+  }
+
+  /** Write the project's context beside the MCP config (mode 600), answering its path, or "". */
+  private writeContext(s: BridgeSession, context: string): string {
+    if (context.length === 0) return "";
+    const file = join(this.tempDir(s), "context.md");
+    writeFileSync(file, context);
+    chmodSync(file, 0o600);
     return file;
   }
 
@@ -185,8 +290,11 @@ export class ClaudeAcpBridge {
    * every agent. A native spawn has no cwd of its own, so a shell changes folder and execs it. */
   private start(s: BridgeSession, servers: unknown[]): void {
     const args: string[] = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", "default", "--permission-prompt-tool", "stdio"];
+    if (s.claudeSessionId.length > 0) args.push("--resume", s.claudeSessionId);
     const config = this.writeConfig(s, servers);
     if (config.length > 0) args.push("--mcp-config", config);
+    const context = this.writeContext(s, s.context);
+    if (context.length > 0) args.push("--append-system-prompt-file", context, "--system-prompt-snapshot", "off");
     // The client's tools run on the client; Claude's own file and shell tools step aside.
     args.push("--disallowedTools", "Read,Write,Edit,MultiEdit,NotebookEdit,Bash,Grep,Glob,LS");
     for (const arg of this.options.extraArgs) args.push(arg);
@@ -223,7 +331,10 @@ export class ClaudeAcpBridge {
       s.buffer = s.buffer.slice(at + 1);
       if (line.length === 0) continue;
       stream.apply(parseJson(line));
-      if (stream.claudeSessionId.length > 0) s.claudeSessionId = stream.claudeSessionId;
+      if (stream.claudeSessionId.length > 0 && stream.claudeSessionId !== s.claudeSessionId) {
+        s.claudeSessionId = stream.claudeSessionId;
+        this.saveId(s);
+      }
     }
   }
 
