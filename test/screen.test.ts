@@ -266,7 +266,12 @@ const main = async (): Promise<void> => {
   app.chat.submit("/resume");
   ok("the list opens again", await untilChooser());
   ok("opening the list again marks the chat's session", chooserRows().some((r) => r.startsWith("● Helper rename")));
+  lines = screen();
+  ok("the title reads as a select field, its caret up while its picker is open", statusOf(lines).includes("Helper rename ▴"));
   chooser()?.cancel();
+  await wait(200);
+  lines = screen();
+  ok("the caret points down again after Escape", statusOf(lines).includes("Helper rename ▾"));
   const agentRow = rowOf(lines, "· Agent Explore: Find callers");
   ok("the subagent's call is one line in the chat", agentRow > 0 && !has(lines, "Found two callers"));
   const agentCol = lines[agentRow].indexOf("Agent");

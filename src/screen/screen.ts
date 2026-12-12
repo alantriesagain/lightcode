@@ -67,6 +67,8 @@ export class ScreenController extends Controller {
   onNote: ((text: string) => void) | null = null;
   /** A plugin's pick shown over the screen (null for none): its keys come first and it draws a layer. */
   chooser: Chooser | null = null;
+  /** Whether a dropdown pick is open; moves when one opens or closes, so the band can draw its field. */
+  readonly choosing = signal(false);
   /** Where a dropdown pick opens: under the cell last pressed, or the active column when a key asked. */
   chooseAnchor: (() => { x: number; y: number }) | null = null;
   /** The tab each tab column shows, by column id, and the columns whose tab was shown on purpose: until then the first tab (by order) is the one shown. */
@@ -91,6 +93,7 @@ export class ScreenController extends Controller {
   /** Show `chooser` over the screen; the shell draws it and gives it the keys. */
   showChooser(chooser: Chooser): void {
     this.chooser = chooser;
+    if (!this.choosing.peek()) this.choosing.value = true;
     this.relayout();
   }
 
@@ -98,6 +101,7 @@ export class ScreenController extends Controller {
   closeChooser(): void {
     if (this.chooser === null) return;
     this.chooser = null;
+    if (this.choosing.peek()) this.choosing.value = false;
     this.relayout();
   }
 

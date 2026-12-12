@@ -2,6 +2,7 @@
 // for the prelude (`lightcode.theme`, themeJson). The core's views read the palette directly; the
 // syntax colors are the tokenizers' own (@lightstart/highlight).
 import { SPINNER, TICK_MS } from "@lightstart/light/native/tui/ticks.ts";
+import { glyphs } from "@lightstart/tui/glyphs.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 
 /** The theme as plugins get it, `lightcode.theme` without its spinner function: JSON text for the prelude. */
@@ -22,6 +23,8 @@ export const themeJson = (): string => {
     ["shown", palette.shownBg],
     ["fresh", palette.fresh],
     ["band", palette.bandBg],
+    ["selectClosed", glyphs.selectClosed],
+    ["selectOpen", glyphs.selectOpen],
   ];
   const fields = pairs.map((p) => JSON.stringify(p[0]) + ":" + JSON.stringify(p[1]));
   fields.push('"marks":{' + marks.join(",") + "}");

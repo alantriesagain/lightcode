@@ -97,7 +97,7 @@ const SEGMENTS: Record<string, (ctx: lightcode.SegmentContext) => Run[]> = {
     const mode = String(ctx.info.lightcode.mode ?? "");
     return mode === "plan" ? [run("plan mode", WARN)] : [run(mode === "bypassPermissions" || mode.length === 0 ? "bypass" : mode, DIM)];
   },
-  title: (ctx) => (ctx.info.session_name ? [run(clip(String(ctx.info.session_name).replace(/\s+/g, " "), 48), "")] : []),
+  title: (ctx) => (ctx.info.session_name ? [run(clip(String(ctx.info.session_name).replace(/\s+/g, " "), 46), "")] : []),
   context: (ctx) => {
     const w = ctx.info.context_window;
     const u = w.current_usage;
@@ -329,6 +329,14 @@ lightcode.plugin({
         api.commands.run("/resume");
       },
     };
+    /** The title as a select field: the session's name and the caret of its picker, up while it is open. */
+    const title = (ctx: lightcode.SegmentContext): Run[] => {
+      const runs = SEGMENTS.title(ctx);
+      if (runs.length === 0) return runs;
+      const open = api.ui.choosing();
+      runs.push(run(" " + (open ? T.selectOpen : T.selectClosed), open ? T.link : DIM));
+      return runs;
+    };
     for (const name of Object.keys(SEGMENTS)) {
       const draw =
         name === "mode"
@@ -339,7 +347,9 @@ lightcode.plugin({
               if (approval === "auto") return [run("auto", DIM)];
               return SEGMENTS.mode(ctx);
             }
-          : SEGMENTS[name];
+          : name === "title"
+            ? title
+            : SEGMENTS[name];
       api.ui.segment({ name, draw, press: presses[name] });
     }
 
@@ -412,6 +422,7 @@ lightcode.plugin({
               }
               let runs: Run[];
               if (s.command.length > 0) runs = (commands.get(at)?.out[0] ?? []).slice();
+              else if (s.segment === "title") runs = title(ctx);
               else if (SEGMENTS[s.segment] !== undefined) runs = SEGMENTS[s.segment](ctx);
               else {
                 const other = api.ui.drawSegment(s.segment, ctx);
@@ -480,6 +491,10 @@ lightcode.plugin({
       }
     });
     api.on("messageChanged", () => {
+      for (const t of tables) t.refresh();
+    });
+    // The title's caret follows the sessions dropdown as it opens and closes.
+    api.on("chooserChanged", () => {
       for (const t of tables) t.refresh();
     });
     api.on("approvalChanged", () => {

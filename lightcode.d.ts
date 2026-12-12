@@ -57,7 +57,7 @@ declare namespace lightcode {
   }
 
   /** The hooks a plugin can listen to; most listeners get nothing and read what changed (requestOpened's gets the request). */
-  type Hook = "conversationChanged" | "sessionsChanged" | "filesLoaded" | "statusLoaded" | "folderChanged" | "baseChanged" | "fileShown" | "requestOpened" | "messageSending" | "keymapChanged" | "approvalChanged" | "messageChanged" | "clipboardChanged" | "toolsChanged" | "harnessChanged";
+  type Hook = "conversationChanged" | "sessionsChanged" | "filesLoaded" | "statusLoaded" | "folderChanged" | "baseChanged" | "fileShown" | "requestOpened" | "messageSending" | "keymapChanged" | "approvalChanged" | "messageChanged" | "chooserChanged" | "clipboardChanged" | "toolsChanged" | "harnessChanged";
 
   /** A piece of a row in one style; colors are "#rrggbb", "0"…"255" or a name ("gray", "cyan"). */
   interface Run {
@@ -859,6 +859,8 @@ declare namespace lightcode {
       notify(title: string, body: string, protocol: string): void;
       /** Whether the user's terminal window has the focus, from the terminal's focus reports (mode 1004); null when it has sent none (a terminal or multiplexer without them). */
       focused(): boolean | null;
+      /** Whether a dropdown pick is open over the screen (`choose` with `at: "dropdown"`). */
+      choosing(): boolean;
       /** Draw a segment any plugin added (null when none has the name). */
       drawSegment(name: string, ctx: SegmentContext): Run[] | null;
       /** Press a segment any plugin added; false when it has no press. */
@@ -1786,6 +1788,9 @@ declare namespace lightcode {
     band: string;
     /** A meter's track, behind its full and empty cells. */
     track: string;
+    /** A select's field carets: its list closed and open. */
+    selectClosed: string;
+    selectOpen: string;
     /** A file's git mark's color: M, A, U, D, R, !, and • for a folder holding changes. */
     marks: Record<string, string>;
     frames: readonly string[];

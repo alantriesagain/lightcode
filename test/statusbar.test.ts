@@ -69,7 +69,7 @@ const main = async (): Promise<void> => {
   let w = await make("{}");
   const table = draw(w, 164);
   eq("the default table: three rows", String(table.length), "3");
-  ok("row 1: folder, context, the cache, the title last", table[0].startsWith(" ◆ demo-") && table[0].includes("│ ctx ▰▱▱▱▱▱▱▱  10% 21k/200k") && table[0].includes("│ cache ● ") && table[0].includes(" 92% hit · 0 miss") && table[0].endsWith("│ List file edits"));
+  ok("row 1: folder, context, the cache, the title last", table[0].startsWith(" ◆ demo-") && table[0].includes("│ ctx ▰▱▱▱▱▱▱▱  10% 21k/200k") && table[0].includes("│ cache ● ") && table[0].includes(" 92% hit · 0 miss") && table[0].endsWith("│ List file edits ▾"));
   ok("row 2: the branch, the 5h limit, time and cost in one cell, the calls by kind, the activity last", table[1].startsWith(" main ") && table[1].includes("│ 5h  ▱▱▱▱▱▱▱▱   5% ↻") && table[1].includes("│ 0s · $0.02") && table[1].includes("│ R 0 W 2 X 0 A 0 │ ↳ Bash npm test"));
   ok("row 3: model and effort in one cell, the week, the mode, the thinking", table[2].startsWith(" Haiku 4.5 · low │") && table[2].includes("│ wk  ▰▰▰▰▰▱▱▱  65% ↻") && table[2].includes("│ bypass") && table[2].endsWith("│ think 267"));
   ok("no calls column", !table.join("|").includes("calls"));
@@ -82,7 +82,7 @@ const main = async (): Promise<void> => {
   ok("the message segment shows the message alone, not the hints", draw(w, 164)[2].endsWith("│ saved"));
   w.host.conversation.info.title = "A title far longer than the room the bar has left for it at this width";
   const clipped = draw(w, 74);
-  ok("a last cell longer than the bar ends in an ellipsis inside it", clipped[0].endsWith("…") && clipped.every((r) => r.length <= 70));
+  ok("a last cell longer than the bar ends in an ellipsis inside it, the caret kept", clipped[0].includes("…") && clipped[0].endsWith(" ▾") && clipped.every((r) => r.length <= 70));
   ok("narrow: columns dropped before the text", !clipped[0].includes("cache"));
   closeLightcode(w);
 
@@ -113,7 +113,7 @@ const main = async (): Promise<void> => {
   eq("an empty last cell leaves no dangling rule", quiet[0] + " /" + quiet[1], " $0.02 / $0.02 │ 2 calls");
   closeLightcode(w);
   w = await make('{"status": {"lines": [["queued", "cost", "title"], ["queued", "calls", "note"]]}}');
-  eq("a column blank in every row is left out", draw(w, 84).map((l) => l.replace(/ +$/, "")).join(" / ").replace(/│ [^/]*$/, "│ note"), " $0.02   │ List file edits /  2 calls │ note");
+  eq("a column blank in every row is left out", draw(w, 84).map((l) => l.replace(/ +$/, "")).join(" / ").replace(/│ [^/]*$/, "│ note"), " $0.02   │ List file edits ▾ /  2 calls │ note");
   closeLightcode(w);
   w = await make('{"status": {"lines": [[["cost", "calls", "queued"]], [{"segment": "cost", "fg": "salmon"}]]}}');
   const listed = draw(w, 84);

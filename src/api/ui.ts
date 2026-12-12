@@ -336,6 +336,9 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       const focus = rt.host.screen.terminalFocus;
       return answer(focus < 0 ? null : focus === 1);
     }
+    case "ui.choosing":
+      // Whether a dropdown pick is open over the screen (the status band draws its field's caret).
+      return answer(h.screen.chooser !== null);
     case "ui.choose": {
       // A plugin's list for the user: a Select in the request panel, or a dropdown under the cell it
       // opened from, answering the item's value and the key that closed it ("" when dismissed).
@@ -519,6 +522,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
         bell: () => call("ui.bell"),
         notify: (title, body, protocol) => call("ui.notify", String(title), String(body), String(protocol)),
         focused: () => call("ui.focused"),
+        choosing: () => call("ui.choosing"),
         drawSegment: (name, ctx) => call("ui.drawSegment", String(name), ctx),
         pressSegment: (name) => call("ui.pressSegment", String(name)),
 `);
