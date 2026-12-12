@@ -9,7 +9,9 @@ import { BUILD } from "../build.ts";
 import { harnessMain, isHarnessArgs } from "../harness/cli.ts";
 import { Store } from "../services/store.ts";
 
-export const matches = (argv: readonly string[]): boolean => isHarnessArgs(argv.slice());
+// --serve-agent harness passes the harness's own options through (--harness-fake, a model): that run is
+// serve-agent's, which turns the harness's remote tools on.
+export const matches = (argv: readonly string[]): boolean => isHarnessArgs(argv.slice()) && !argv.includes("--serve-agent");
 
 export const main = (argv: readonly string[]): Promise<number> => {
   const beside = join(dirname(process.execPath), "plugins");

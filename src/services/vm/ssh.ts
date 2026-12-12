@@ -78,7 +78,19 @@ const remoteQuote = (command: string[]): string => command.map((a: string) => sh
  */
 export const deviceSpawnArgv = (link: SshLink, remoteCommand: string[], forwards: Forward[]): string[] => {
   const args: string[] = ["ssh", "-T"];
-  for (const option of link.options) args.push(option);
+  // A forward set up through a shared connection is made by its master, which alone prints the port
+  // ssh picked for -R 0: a process with forwards gets a connection of its own, so its ssh says it.
+  const own = forwards.length > 0;
+  for (let i = 0; i < link.options.length; i++) {
+    const option = link.options[i];
+    const next = i + 1 < link.options.length ? link.options[i + 1] : "";
+    if (own && option === "-o" && /^Control(Master|Path|Persist)=/.test(next)) {
+      i++;
+      continue;
+    }
+    args.push(option);
+  }
+  if (own) args.push("-o", "ControlMaster=no", "-o", "ControlPath=none");
   args.push("-o", "ExitOnForwardFailure=yes");
   for (const f of forwards) args.push("-R", String(f.remotePort) + ":" + f.localHost + ":" + String(f.localPort));
   args.push(link.destination);

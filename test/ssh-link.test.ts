@@ -61,6 +61,13 @@ const main = async (): Promise<void> => {
   eq("spawn reaches the VM's agent user", spawn[spawn.length - 2], "agent@127.0.0.1");
   eq("spawn quotes the remote command", spawn[spawn.length - 1], "'lightcode' '--serve-agent' 'claude'");
   ok("spawn carries the vm's port", hasPair(spawn, "-p", "2310"));
+  // With a forward it takes a connection of its own, so its ssh prints the port it picked for -R 0.
+  const own = new Forward();
+  own.remotePort = 0;
+  own.localPort = 5555;
+  const forwarded = svc.deviceSpawnArgv(local, ["lightcode"], [own]);
+  ok("a spawn with a forward does not share the connection", hasPair(forwarded, "-o", "ControlMaster=no") && hasPair(forwarded, "-o", "ControlPath=none"));
+  ok("and names no control socket", !forwarded.some((a: string) => a.startsWith("ControlPath=/")) && !forwarded.includes("ControlMaster=auto"));
 
   // A VM behind a jump keeps the jump.
   const jumped = device("vm-work", "vm", "work", "alan@MacBook", 2311);

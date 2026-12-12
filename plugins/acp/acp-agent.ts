@@ -238,13 +238,39 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       check();
     });
 
+  /**
+   * Run shell `line` on the entry's device, in `folder` there when given, and answer its exit code and
+   * stdout. It goes through api.process.spawn with the device, as the agent itself does, so it asks
+   * nothing: the user named that device for this entry. api.devices.run is the agents' tool and asks.
+   */
+  const onDevice = (line: string, folder: string, timeout: number): Promise<{ code: number; out: string }> =>
+    new Promise((settle) => {
+      const out: string[] = [];
+      let done = false;
+      const finish = (code: number): void => {
+        if (done) return;
+        done = true;
+        settle({ code, out: out.join("\n") });
+      };
+      const script = (folder.length > 0 ? "cd " + quote(folder) + " && " : "") + line;
+      const handle = api.process.spawn(["sh", "-c", script], { device: entry.device }, {
+        lines: (lines) => {
+          for (const l of lines) out.push(l);
+        },
+        exit: (code) => finish(code),
+        error: () => {},
+      });
+      api.after(timeout, () => {
+        if (done) return;
+        handle.kill();
+        finish(-1);
+      });
+    });
+
   /** Run one of an entry's side commands in `folder`: on the worker for a device entry, else here through a file. */
   const runSide = (words: string[], folder: string, timeout: number): Promise<{ code: number; out: string }> => {
     if (entry.device.length > 0) {
-      return api.devices.run(entry.device, deviceLine(words), folder, timeout).then(
-        (r) => ({ code: r.ok ? r.code : -1, out: r.out }),
-        () => ({ code: -1, out: "" }),
-      );
+      return onDevice(deviceLine(words), folder, timeout);
     }
     return api.process.run(throughFile(folder, resolved(api, words)), "", timeout).then(
       (r) => ({ code: r.code, out: r.out }),
@@ -1212,12 +1238,12 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       run(remoteHome);
       return "";
     }
-    api.devices.run(entry.device, 'printf %s "$HOME"', "", 15000).then(
+    onDevice('printf %s "$HOME"', "", 15000).then(
       (r) => {
         const home = r.out.trim();
         if (home.length === 0) {
           if (mine === starting) {
-            notice(entry.name + " could not find its home on " + entry.device + (r.why.length > 0 ? ": " + r.why : ""), "error");
+            notice(entry.name + " could not find its home on " + entry.device + (r.code !== 0 ? ": exit " + String(r.code) : ""), "error");
             failQueue();
           }
           return;

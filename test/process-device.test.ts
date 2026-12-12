@@ -125,7 +125,8 @@ const main = async (): Promise<void> => {
 
   const argv = readFileSync(log, "utf8").split("\n").filter((l: string) => l.startsWith("arg:")).map((l: string) => l.slice(4));
   ok("ssh runs without a pty", argv[0] === "-T");
-  ok("ssh shares the device's connection", argv.includes("ControlMaster=auto") && argv.includes("ControlPersist=600") && argv.some((a: string) => a.startsWith("ControlPath=")));
+  // With a forward it takes a connection of its own: through a shared one, only the master would hear the port ssh picked.
+  ok("ssh with a forward takes its own connection", argv.includes("ControlMaster=no") && argv.includes("ControlPath=none") && !argv.includes("ControlMaster=auto"));
   let forwarded = false;
   for (let i = 0; i + 1 < argv.length; i++) if (argv[i] === "-R" && argv[i + 1] === "0:127.0.0.1:5555") forwarded = true;
   ok("ssh carries the reverse forward", forwarded);

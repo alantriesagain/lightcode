@@ -5,6 +5,7 @@
 // an unknown agent refused with exit 2, as a worker with no `claude` is. Each run is a child of
 // this same program (the compiled test natively, node under node), so the mode's own spawn and
 // pipes run where they are built.
+import { matches as harnessMatches } from "../src/modes/harness.ts";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,6 +116,7 @@ const runInteractive = (words: string[], env: Record<string, string>) => {
 
 const mainTest = async (): Promise<void> => {
   const flagged = parseServeAgent(["--serve-agent", "harness", "--harness-fake", "f.jsonl"]);
+  ok("the harness mode leaves a serve-agent run with harness options to serve-agent", !harnessMatches(["--serve-agent", "harness", "--harness-fake", "f.jsonl"]) && harnessMatches(["--harness", "--harness-fake", "f.jsonl"]));
   eq("the flagged agent", flagged.agent, "harness");
   eq("and its rest", flagged.rest.join(" "), "--harness-fake f.jsonl");
   const bare = parseServeAgent(["opencode", "--folder", "/tmp/w", "--session", "s1"]);
