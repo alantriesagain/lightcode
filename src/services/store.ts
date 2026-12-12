@@ -10,7 +10,7 @@
 // values are written as literals typed `unknown`, and read back through all-`unknown` interfaces.
 import { Limits } from "../conversation/session-store.ts";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { errorMessage, isRecord, recordOf, text } from "@lightstart/lib/json.ts";
+import { errorMessage, isRecord, parseJson, recordOf, text } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -71,6 +71,8 @@ export class Config {
   summaries = "session";
   /** Whether an agent's process is locked to the session's folders (`"scope"`). */
   scope = new ScopeConfig();
+  /** "orchestrator": agents run on workers, keys stay off this machine and Bash runs in the box (REMOTE.md); "default" leaves all as it is. */
+  profile = "default";
   /** Why the file was not used as written, or what was moved in it ("" for neither). */
   notice = "";
   /** There was no config.json: `seedConfig` writes one with the plugins' sections. */
@@ -92,6 +94,7 @@ interface Fields {
   pluginMemoryMb?: unknown;
   summaries?: unknown;
   scope?: unknown;
+  profile?: unknown;
   mode?: unknown;
   writable?: unknown;
   answers?: unknown;
@@ -120,6 +123,18 @@ interface Fields {
 }
 
 const fields = (v: unknown): Fields | null => (isRecord(v) ? (v as Fields) : null);
+
+/**
+ * config.json's "profile" at `configPath` ("default" for none or when it does not parse). Read whole
+ * each time, so a change on disk applies as the rest of the config does.
+ */
+export const profileAt = (configPath: string): string => {
+  const f = fields(parseJson(readTextOr(configPath, "")));
+  return f !== null && f.profile === "orchestrator" ? "orchestrator" : "default";
+};
+
+/** Whether `configPath`'s config.json turns on the orchestrator profile. */
+export const orchestratorAt = (configPath: string): boolean => profileAt(configPath) === "orchestrator";
 
 /** config.json's "log": false turns it off, true or nothing leaves it on, an object sets `enabled`, `dir` and `keep` (at least 1); what is not of its type is left at its default. */
 const logConfigOf = (v: unknown): LogConfig => {
@@ -358,6 +373,7 @@ export class Store {
     if (root.columns !== undefined) c.columns = root.columns;
     if (typeof root.agent === "string") c.agent = root.agent;
     if (typeof root.keymap === "string") c.keymap = root.keymap;
+    if (root.profile === "orchestrator") c.profile = "orchestrator";
     if (root.summaries === "session" || root.summaries === "turn" || root.summaries === "both" || root.summaries === "off") c.summaries = root.summaries;
     c.scope = scopeConfigOf(root.scope);
     if (root.permissions !== undefined) c.permissions = root.permissions;

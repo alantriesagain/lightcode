@@ -11,12 +11,59 @@ import { HarnessPaths } from "../harness/paths.ts";
 import { BashJobs } from "../harness/tools/proc.ts";
 import { ToolContext, ToolOutcome, ToolSet, builtInTools } from "../harness/tools/tool.ts";
 import { Scope, scopeSettingOf } from "../services/scope.ts";
-import { answer, answerText, json, listText, num, objectText, str } from "./values.ts";
+import { Store, orchestratorAt } from "../services/store.ts";
+import { readTextOr } from "@lightstart/lib/fs.ts";
+import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { answer, answerText, json, listText, num, objectText, str as valueStr } from "./values.ts";
 
 /** The tools this namespace runs: the harness's file and shell tools, never Skill, Web or Task. */
 const NAMES = ["Read", "Write", "Edit", "Bash", "BashOutput", "BashStop", "Grep", "Glob", "LS"];
 
 const toolset = (): ToolSet => new ToolSet(builtInTools()).only(NAMES);
+
+/** The box's script and proxy port from config.json's `plugins.acp.tasks.box` ("" and 8888 for none). */
+const boxOf = (store: Store | null): { script: string; proxyPort: number } => {
+  const out = { script: "", proxyPort: 8888 };
+  if (store === null) return out;
+  const root = recordOf(parseJson(readTextOr(store.configPath, "")));
+  const plugins = root !== null ? recordOf(root["plugins"]) : null;
+  const acp = plugins !== null ? recordOf(plugins["acp"]) : null;
+  const tasks = acp !== null ? recordOf(acp["tasks"]) : null;
+  const box = tasks !== null ? recordOf(tasks["box"]) : null;
+  if (box === null) return out;
+  out.script = str(box["script"]);
+  const port = box["proxyPort"];
+  if (typeof port === "number" && port >= 1 && port <= 65535) out.proxyPort = Math.floor(port);
+  return out;
+};
+
+/** The box script as `cwd` resolves it. */
+const boxScriptAt = (script: string, cwd: string): string => (script.length > 0 ? resolve(cwd, script) : "");
+
+/**
+ * Why Bash may not run under the orchestrator profile ("" when the box is there): no script named,
+ * bubblewrap missing, or the script not found. Without the profile, always "".
+ */
+export const bashBoxRefusal = (store: Store | null, cwd: string): string => {
+  if (store === null || !orchestratorAt(store.configPath)) return "";
+  const box = boxOf(store);
+  if (box.script.length === 0) return "the orchestrator profile runs Bash in the box, but config.json names no box script (plugins.acp.tasks.box.script)";
+  if (!existsSync("/usr/bin/bwrap")) return "the orchestrator profile runs Bash in the box, but bubblewrap is not installed (/usr/bin/bwrap)";
+  if (!existsSync(boxScriptAt(box.script, cwd))) return "the orchestrator profile runs Bash in the box, but its script is missing (" + boxScriptAt(box.script, cwd) + ")";
+  return "";
+};
+
+/**
+ * What wraps Bash's argv under the orchestrator profile: the box's jail, its proxy port and the
+ * session's folder as the one project (null without the profile).
+ */
+export const bashWrap = (store: Store | null, cwd: string): ((argv: string[]) => string[]) | null => {
+  if (store === null || !orchestratorAt(store.configPath)) return null;
+  const box = boxOf(store);
+  return (argv: string[]): string[] => ["node", box.script, "jail", "--proxy-port", String(box.proxyPort), "--project", cwd, "--", ...argv];
+};
 
 /** One session's tools: the context made on first use, with its folder, reads and Bash jobs, and what resets it. */
 class ToolsetState {
@@ -48,14 +95,6 @@ const contextOf = (rt: JsRuntime): ToolContext => {
   ctx.jobs = new BashJobs();
   ctx.trusted = h.session.trusted.peek();
   ctx.home = new HarnessPaths(store !== null ? store.root : "").userHome;
-  // The Bash command runs under the session's scope when the user's config turns it on, through the
-  // session's folders; Read, Write and the rest have no folder notion of their own, so they are
-  // not limited here (the scope's writable paths are what a locked Bash may write in).
-  if (store !== null && scopeSettingOf(store).mode === "on") {
-    const scope = new Scope(scopeSettingOf(store));
-    const folders = conversation.folders;
-    ctx.wrap = (argv: string[]): string[] => scope.wrap(argv, folders, cwd);
-  }
   current = new ToolsetState(rt, conversation.model, cwd, ctx);
   return ctx;
 };
@@ -74,6 +113,27 @@ const resultText = (o: ToolOutcome): string => {
 /** Run `name` with `inputJson` in the session's context; answers the result as JSON text. */
 const runTool = async (rt: JsRuntime, name: string, inputJson: string): Promise<string> => {
   const ctx = contextOf(rt);
+  const store = rt.host.session.store;
+  // The Bash command runs in the box under the orchestrator profile, else under the session's scope
+  // when the user's config turns it on. Read, Write and the rest have no folder notion of their own,
+  // so they are not limited here (the scope's writable paths are what a locked Bash may write in).
+  ctx.wrap = null;
+  if (store !== null && orchestratorAt(store.configPath)) {
+    if (name === "Bash") {
+      const why = bashBoxRefusal(store, ctx.cwd);
+      if (why.length > 0) {
+        const o = new ToolOutcome();
+        o.text = why;
+        o.isError = true;
+        return resultText(o);
+      }
+    }
+    ctx.wrap = bashWrap(store, ctx.cwd);
+  } else if (store !== null && scopeSettingOf(store).mode === "on") {
+    const scope = new Scope(scopeSettingOf(store));
+    const folders = rt.host.conversation.folders;
+    ctx.wrap = (argv: string[]): string[] => scope.wrap(argv, folders, ctx.cwd);
+  }
   const set = toolset();
   const why = set.checkInput(name, inputJson);
   if (why.length > 0) {
@@ -95,7 +155,7 @@ export const answerToolset = (rt: JsRuntime, name: string, a: unknown[]): HostAn
       return answerText(listText(out));
     }
     case "toolset.run":
-      return rt.settled(str(a[0]), num(a[3]), runTool(rt, str(a[1]), a[2] === undefined ? "{}" : JSON.stringify(a[2])));
+      return rt.settled(valueStr(a[0]), num(a[3]), runTool(rt, valueStr(a[1]), a[2] === undefined ? "{}" : JSON.stringify(a[2])));
   }
   return answer(null);
 };

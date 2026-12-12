@@ -1,19 +1,57 @@
 // The agent a start talks to when neither --agent nor config.json's "agent" names one: lightcode's
 // own harness when any model provider the harness knows has a key (the completer's check), else
-// Claude Code when its CLI is found, else the harness (which then says how to add a key).
+// Claude Code when its CLI is found, else the harness (which then says how to add a key). Under the
+// orchestrator profile (config.json's "profile") only an ACP entry with a "device" can be chosen, so
+// the default is the first such entry, or none with a line saying to add one.
 import { claudeExecutable } from "../agent/executable.ts";
 import { Auth } from "../harness/auth.ts";
 import { HarnessConfig } from "../harness/config.ts";
 import { ModelRegistry } from "../harness/model/registry.ts";
 import { HarnessPaths } from "../harness/paths.ts";
+import { readTextOr } from "@lightstart/lib/fs.ts";
+import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { orchestratorAt } from "./store.ts";
+
+const LOCAL_REFUSAL = "the orchestrator profile runs agents on workers only: pick an entry with a device";
+const NO_DEVICE = "the orchestrator profile runs agents on workers only: add an ACP entry with a \"device\" to config.json";
+
+/** The ACP entries of `configPath` whose `device` is set: the agents the orchestrator profile may use. */
+export const deviceAgents = (configPath: string): string[] => {
+  const root = recordOf(parseJson(readTextOr(configPath, "")));
+  const plugins = root !== null ? recordOf(root["plugins"]) : null;
+  const acp = plugins !== null ? recordOf(plugins["acp"]) : null;
+  const agents = acp !== null ? recordOf(acp["agents"]) : null;
+  const out: string[] = [];
+  if (agents === null) return out;
+  for (const id of Object.keys(agents)) {
+    const entry = recordOf(agents[id]);
+    if (entry !== null && str(entry["device"]).length > 0) out.push(id);
+  }
+  return out;
+};
+
+/**
+ * Why agent `id` may not be chosen under `configPath`'s profile ("" when it may): an empty id, the
+ * default, has none, and every entry without a `device` runs its process here.
+ */
+export const agentRefusal = (configPath: string, id: string): string => {
+  if (!orchestratorAt(configPath)) return "";
+  if (id.length === 0) return NO_DEVICE;
+  return deviceAgents(configPath).includes(id) ? "" : LOCAL_REFUSAL;
+};
 
 /**
  * The agent to talk to: `flag` (--agent) first, else `configAgent`, else the harness when a provider
- * has a key, else Claude Code when `claudeExecutable` finds its CLI, else the harness.
+ * has a key, else Claude Code when `claudeExecutable` finds its CLI, else the harness. Under the
+ * orchestrator profile the fallback is the first ACP entry with a device ("" for none).
  */
 export const chooseAgent = (flag: string, configAgent: string, storeRoot: string, configPath: string, path: string, home: string): string => {
   if (flag.length > 0) return flag;
   if (configAgent.length > 0) return configAgent;
+  if (orchestratorAt(configPath)) {
+    const devices = deviceAgents(configPath);
+    return devices.length > 0 ? devices[0] : "";
+  }
   const config = HarnessConfig.read(configPath);
   const registry = ModelRegistry.builtIn();
   config.addProviders(registry);

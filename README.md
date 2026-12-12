@@ -247,7 +247,12 @@ it is `sandbox-exec` with a profile that denies writes outside the same paths. c
 "rules": []}` adds writable paths (a leading `~` is the home folder) and keeps who answers an access
 request and its rules for a later step. A project's `.lightcode/config.json` cannot change the
 setting: only the user's own config.json is read. When the setting is on and neither lock is
-available, the session says so in the chat once and runs the agent as usual.
+available, the session says so in the chat once and runs the agent as usual. config.json's
+`"profile": "orchestrator"` is for a client that keeps nothing worth stealing: only an ACP entry
+with a `"device"` may be chosen (the default is the first such entry), keys are not read from the
+environment or `auth.json` (a provider with `"auth": "none"` goes through a relay, and
+`--harness-auth` refuses), and Bash runs in the box instead of the scope's lock. Without it
+lightcode behaves as before.
 
 A session
 gets a short title after its first turn, written by a cheap model of a provider the harness has a

@@ -21,6 +21,7 @@ import { Journal, TurnDigest } from "../conversation/journal.ts";
 import { Records } from "../services/records.ts";
 import { SessionRecords } from "../services/sessions.ts";
 import { Store } from "../services/store.ts";
+import { agentRefusal } from "../services/default-agent.ts";
 import { ControlServer, HubRegistrar } from "../hub/control.ts";
 import { LiveLightcode } from "../hub/protocol.ts";
 import { Titler } from "../agent/titles.ts";
@@ -244,10 +245,14 @@ export class SessionController extends Controller {
     if (a.id() === this.agentId.peek()) this.useAgent(a.id());
   }
 
-  /** Talk to agent `id` from now on ("claude" for "", the default); "" or why not. */
+  /** Talk to agent `id` from now on ("claude" for "", the default); "" or why not. Under the orchestrator profile only an ACP entry with a device may be chosen. */
   useAgent(id: string): string {
     const c = this.conversation;
     const want = id.length > 0 ? id : "claude";
+    if (this.store !== null) {
+      const refusal = agentRefusal(this.store.configPath, id);
+      if (refusal.length > 0) return refusal;
+    }
     for (const a of this.agents)
       if (a.id() === want) {
         if (c.agent !== a) {
@@ -274,6 +279,10 @@ export class SessionController extends Controller {
   handoff(id: string): string {
     const c = this.conversation;
     const want = id.length > 0 ? id : "claude";
+    if (this.store !== null) {
+      const refusal = agentRefusal(this.store.configPath, id);
+      if (refusal.length > 0) return refusal;
+    }
     const from = this.agentId.peek();
     if (want === from) return "already talking to " + want;
     if (c.running) return "wait for the turn to end or stop it";

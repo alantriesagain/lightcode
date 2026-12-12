@@ -161,6 +161,11 @@ export const harnessMain = (storeRoot: string, args: string[], build: string, bu
       process.stderr.write("no provider " + authFor + "; one of " + r.providers.map((p) => p.id).concat(SEARCH_KEYS).join(", ") + "\n");
       return done(2);
     }
+    const refusal = auth.keyRefusal();
+    if (refusal.length > 0) {
+      process.stderr.write(refusal + "\n");
+      return done(1);
+    }
     process.stderr.write("the key for " + authFor + " (not shown as you type it): ");
     return readLine().then((line: string) => {
       const key = line.trim();
