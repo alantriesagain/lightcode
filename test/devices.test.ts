@@ -278,8 +278,8 @@ const main = async (): Promise<void> => {
   const pulls = await tools.call("DevicePull", { device: "mac", from: "/tmp/a", to: join(folder, "b") });
   ok("a pull runs scp and answers it", pulls.includes("copied"));
   const calls = readFileSync(log, "utf8");
-  ok("the push passes scp its paths", calls.includes("scp -o BatchMode=yes -o ConnectTimeout=8 -r " + join(folder, "a") + " mac:/tmp/a"));
-  ok("the pull passes scp its paths", calls.includes("scp -o BatchMode=yes -o ConnectTimeout=8 -r mac:/tmp/a " + join(folder, "b")));
+  ok("the push passes scp its paths", calls.includes("-r " + join(folder, "a") + " mac:/tmp/a"));
+  ok("the pull passes scp its paths", calls.includes("-r mac:/tmp/a " + join(folder, "b")));
   eq("push and pull are journaled with their paths", [str(last(sink, "device.push")?.["from"]), str(last(sink, "device.pull")?.["to"])].join(" "), join(folder, "a") + " " + join(folder, "b"));
 
   // Sync: rsync copies the project to the device, approved like any act.
@@ -289,9 +289,9 @@ const main = async (): Promise<void> => {
   const syncText = await sync;
   ok("sync answers the folder on the device", syncText.includes("~/lightcode-devices/project"));
   const synced = readFileSync(log, "utf8");
-  ok("sync makes the folder on the device", synced.includes("ssh -o BatchMode=yes -o ConnectTimeout=5 buildbox mkdir -p ~/'lightcode-devices/project'"));
+  ok("sync makes the folder on the device", synced.includes(" buildbox mkdir -p ~/'lightcode-devices/project'"));
   ok("sync lists the project's files with git", synced.includes("git -C " + folder + " ls-files --cached --others --exclude-standard"));
-  ok("sync copies with rsync from the project root", synced.includes("rsync -az --delete -e ssh -o BatchMode=yes -o ConnectTimeout=8 --files-from=") && synced.includes(folder + "/ buildbox:~/lightcode-devices/project/"));
+  ok("sync copies with rsync from the project root", synced.includes("rsync -az --delete -e ssh ") && synced.includes("--files-from=") && synced.includes(folder + "/ buildbox:~/lightcode-devices/project/"));
   ok("rsync takes the listed files", synced.includes("a.txt") && synced.includes("src/b.ts"));
   eq("device.sync is journaled with its folder", str(last(sink, "device.sync")?.["folder"]), "~/lightcode-devices/project");
   const refusedSync = await tools.call("DeviceSync", { device: "local" });

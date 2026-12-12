@@ -10,7 +10,20 @@ import { basename, join } from "node:path";
 import { errorMessage, parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
 import { AddressLookup, Registry } from "../peers/index.ts";
-import { makeManager, scpOptions, sshArgsFor, sshCommand, VmSshTarget } from "./vm/ssh.ts";
+import {
+  controlExit as controlExitFor,
+  controlOptions,
+  controlPathFor,
+  deviceSpawnArgv as spawnArgvFor,
+  Forward,
+  SshLink,
+  makeManager,
+  scpOptions,
+  sshArgsFor,
+  sshOptions,
+  sshCommand,
+  VmSshTarget,
+} from "./vm/ssh.ts";
 import { VmManager } from "./vm/vms.ts";
 
 export class DeviceInfo {
@@ -571,7 +584,50 @@ export class Devices {
     t.knownHosts = manager.knownHostsFor(d.address);
     t.port = d.port;
     t.jump = manager.jump;
+    t.controlPath = this.controlPathOf(d);
     return t;
+  }
+
+  /** The control socket that shares one SSH connection for `d` (REMOTE.md, "What crosses a link"). */
+  controlPathOf(d: DeviceInfo): string {
+    return controlPathFor(d.id, this.root);
+  }
+
+  /** The ssh options an `ssh` device's commands run with, sharing its connection; the target follows. */
+  sshOptionsOf(d: DeviceInfo, connectTimeoutSec: number): string[] {
+    const args: string[] = [
+      "-o", "BatchMode=yes",
+      "-o", "ConnectTimeout=" + String(connectTimeoutSec),
+      "-o", "ForwardAgent=no",
+      "-o", "ForwardX11=no",
+    ];
+    for (const option of controlOptions(this.controlPathOf(d))) args.push(option);
+    return args;
+  }
+
+  /** The ssh destination and options of `d`, for the long-lived commands a client-held process runs. */
+  linkOf(d: DeviceInfo): SshLink {
+    const link = new SshLink();
+    link.kind = d.kind;
+    if (d.kind === "vm") {
+      const t = this.vmTargetOf(d);
+      for (const option of sshOptions(t)) link.options.push(option);
+      link.destination = "agent@127.0.0.1";
+    } else {
+      for (const option of this.sshOptionsOf(d, 8)) link.options.push(option);
+      link.destination = d.address;
+    }
+    return link;
+  }
+
+  /** The argv that runs one long-lived command on `d`, sharing its connection and its forwards. */
+  deviceSpawnArgv(d: DeviceInfo, remoteCommand: string[], forwards: Forward[]): string[] {
+    return spawnArgvFor(this.linkOf(d), remoteCommand, forwards);
+  }
+
+  /** The argv that closes the shared connection to `d`. */
+  controlExit(d: DeviceInfo): string[] {
+    return controlExitFor(this.linkOf(d));
   }
 
   /** The ssh argv a `vm` device's commands use (REMOTE.md, "Virtual machines on a host"). */
@@ -622,7 +678,7 @@ export class Devices {
       info.state = "";
       info.model = "";
     } else if (d.kind === "ssh") {
-      const r = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "uname -sm; sw_vers -productVersion 2>/dev/null || cat /etc/os-release"], 8000);
+      const r = await this.reach(d, "ssh", (target: string) => this.sshOptionsOf(d, 5).concat(target, "uname -sm; sw_vers -productVersion 2>/dev/null || cat /etc/os-release"), 8000);
       info.address = d.address;
       info.host = d.host;
       info.online = r.code === 0;
@@ -716,7 +772,7 @@ export class Devices {
     }
     const line = cwd.length > 0 ? "cd " + q(cwd) + " && " + command : command;
     if (d.kind === "ssh") {
-      const a = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", target, line], timeoutMs);
+      const a = await this.reach(d, "ssh", (target: string) => this.sshOptionsOf(d, 8).concat(target, line), timeoutMs);
       return fill(r, { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut });
     }
     if (d.kind === "vm") {
@@ -769,9 +825,10 @@ export class Devices {
       r.out = cut(ready.note + r.out);
       return r;
     }
+    const options = this.sshOptionsOf(d, 8);
     const a = push
-      ? await this.reach(d, "scp", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-r", from, target + ":" + to], 120000)
-      : await this.reach(d, "scp", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-r", target + ":" + from, to], 120000);
+      ? await this.reach(d, "scp", (target: string) => options.concat(["-r", from, target + ":" + to]), 120000)
+      : await this.reach(d, "scp", (target: string) => options.concat(["-r", target + ":" + from, to]), 120000);
     return fill(r, { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut });
   }
 
@@ -782,7 +839,7 @@ export class Devices {
     if (d.kind === "local") {
       via = "";
     } else if (d.kind === "ssh") {
-      if (d.id.startsWith("peer-")) await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "true"], 5000);
+      if (d.id.startsWith("peer-")) await this.reach(d, "ssh", (target: string) => this.sshOptionsOf(d, 5).concat(target, "true"), 5000);
       via = d.address;
     } else {
       return out;
@@ -827,7 +884,7 @@ export class Devices {
       return r;
     }
     let note = "";
-    const sshLine = d.kind === "vm" ? sshCommand(this.vmTargetOf(d)) : "ssh -o BatchMode=yes -o ConnectTimeout=8";
+    const sshLine = d.kind === "vm" ? sshCommand(this.vmTargetOf(d)) : ["ssh"].concat(this.sshOptionsOf(d, 8)).join(" ");
     if (d.kind === "vm") {
       const ready = await this.vmReady(d);
       if (!ready.ok) {
@@ -845,7 +902,7 @@ export class Devices {
       madeCode = made.code;
       madeErr = made.err;
     } else {
-      const made = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "mkdir -p ~/" + q("lightcode-devices/" + name)], 20000);
+      const made = await this.reach(d, "ssh", (target: string) => this.sshOptionsOf(d, 5).concat(target, "mkdir -p ~/" + q("lightcode-devices/" + name)), 20000);
       madeCode = made.code;
       madeErr = made.err;
     }

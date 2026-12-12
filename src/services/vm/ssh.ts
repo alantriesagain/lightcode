@@ -1,6 +1,9 @@
 // How the client reaches a VM (REMOTE.md, "Virtual machines on a host"): ssh to the agent user at
 // 127.0.0.1 on the VM's host, through the host as a jump when it is remote. One builder for the
 // mode's own login and for the registry's devices, which run, copy and sync over it.
+import { chmodSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { VmHost } from "./host.ts";
 import { VmInfo, VmManager } from "./vms.ts";
 
@@ -26,7 +29,76 @@ export class VmSshTarget {
   knownHosts = "";
   port = 0;
   jump = "";
+  /** The control socket that shares one connection (REMOTE.md, "What crosses a link"); "" for none. */
+  controlPath = "";
 }
+
+/** A Unix socket path is limited to about 104 bytes; stay under 100. */
+const SOCKET_MAX = 100;
+
+/** One connection's control socket under the store's ssh folder; a long id is hashed to keep the path short. */
+export const controlPathFor = (id: string, root: string): string => {
+  const dir = join(root, "ssh");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+  const name = id.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 40);
+  let path = join(dir, name.length > 0 ? name : "device");
+  if (path.length > SOCKET_MAX) path = join(dir, createHash("sha256").update(id).digest("hex").slice(0, 16));
+  return path;
+};
+
+/** The options that share one connection per device: ControlMaster auto, its socket, ControlPersist. */
+export const controlOptions = (path: string): string[] => {
+  if (path.length === 0) return [];
+  return ["-o", "ControlMaster=auto", "-o", "ControlPath=" + path, "-o", "ControlPersist=600"];
+};
+
+/** An ssh destination and the options to reach it, as deviceSpawnArgv and controlExit run them. */
+export class SshLink {
+  kind = "";
+  options: string[] = [];
+  destination = "";
+}
+
+/** A reverse forward: a remote port (0 lets ssh choose) to a local host and port. */
+export class Forward {
+  remotePort = 0;
+  localHost = "127.0.0.1";
+  localPort = 0;
+}
+
+const shellQuote = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
+
+const remoteQuote = (command: string[]): string => command.map((a: string) => shellQuote(a)).join(" ");
+
+/**
+ * The argv to run one long-lived command on `link` for a client-held process (an agent, a relay):
+ * no pty (`-T`, so stdout stays clean for stream-json and ACP), the shared connection, and each
+ * reverse forward. The ssh client stays in the foreground until the command ends.
+ */
+export const deviceSpawnArgv = (link: SshLink, remoteCommand: string[], forwards: Forward[]): string[] => {
+  const args: string[] = ["ssh", "-T"];
+  for (const option of link.options) args.push(option);
+  args.push("-o", "ExitOnForwardFailure=yes");
+  for (const f of forwards) args.push("-R", String(f.remotePort) + ":" + f.localHost + ":" + String(f.localPort));
+  args.push(link.destination);
+  if (remoteCommand.length > 0) args.push(remoteQuote(remoteCommand));
+  return args;
+};
+
+/** The argv that closes a published `link`'s shared connection. */
+export const controlExit = (link: SshLink): string[] => {
+  const args: string[] = ["ssh", "-O", "exit"];
+  for (const option of link.options) args.push(option);
+  args.push(link.destination);
+  return args;
+};
+
+/** The port ssh printed after `-R 0:...`, 0 when the line is not one (or names no port). */
+export const parseAllocatedPort = (line: string): number => {
+  const m = /Allocated port (\d+) for remote forward/.exec(line);
+  return m !== null ? Number(m[1]) : 0;
+};
 
 /** The ssh options for a VM, without the target. */
 export const sshOptions = (t: VmSshTarget): string[] => {
@@ -34,10 +106,13 @@ export const sshOptions = (t: VmSshTarget): string[] => {
     "-o", "BatchMode=yes",
     "-o", "StrictHostKeyChecking=accept-new",
     "-o", "UserKnownHostsFile=" + t.knownHosts,
+    "-o", "ForwardAgent=no",
+    "-o", "ForwardX11=no",
     "-i", t.key,
     "-p", String(t.port),
   ];
   if (t.jump.length > 0) args.push("-J", t.jump);
+  for (const option of controlOptions(t.controlPath)) args.push(option);
   return args;
 };
 
