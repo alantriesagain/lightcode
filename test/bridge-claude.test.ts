@@ -1,0 +1,162 @@
+// The bridge that serves Claude Code over ACP (src/bridge): an in-memory client asks it to
+// initialize, opens a session with lightcode's MCP server, and the CLI it starts is the fake
+// replaying a recorded turn. The test reads the fake's arguments and the config file it was given,
+// then checks the updates: a text chunk, an edit call and its result, the turn's stop reason.
+// A second fixture interrupts the turn and the prompt answers cancelled.
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ClaudeAcpBridge, ClaudeAcpOptions } from "../src/bridge/claude-acp.ts";
+import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { until } from "@lightstart/test/headless.ts";
+
+const fixtures = join(process.cwd(), "test", "fixtures");
+const fake = join(process.cwd(), "test", "fake-claude.mjs");
+
+/** One parsed line the bridge wrote. */
+const record = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** A client over an in-memory bridge: every line it writes is kept for the assertions. */
+class Client {
+  readonly out: string[] = [];
+  readonly bridge: ClaudeAcpBridge;
+  private id = 0;
+
+  constructor(options: ClaudeAcpOptions) {
+    this.bridge = new ClaudeAcpBridge(options);
+    this.bridge.server.sink = (line: string) => this.out.push(line);
+  }
+
+  request(method: string, params: unknown): number {
+    const id = ++this.id;
+    this.bridge.server.feed(Buffer.from('{"jsonrpc":"2.0","id":' + String(id) + ',"method":' + JSON.stringify(method) + ',"params":' + JSON.stringify(params) + "}\n"));
+    return id;
+  }
+
+  notify(method: string, params: unknown): void {
+    this.bridge.server.feed(Buffer.from('{"jsonrpc":"2.0","method":' + JSON.stringify(method) + ',"params":' + JSON.stringify(params) + "}\n"));
+  }
+
+  messages(): Record<string, unknown>[] {
+    const lines: Record<string, unknown>[] = [];
+    for (const line of this.out) {
+      const m = record(JSON.parse(line));
+      if (m !== null) lines.push(m);
+    }
+    return lines;
+  }
+
+  answer(id: number): Record<string, unknown> | null {
+    for (const m of this.messages()) {
+      if (m["id"] !== id) continue;
+      return record(m["result"]);
+    }
+    return null;
+  }
+
+  updates(): Record<string, unknown>[] {
+    const updates: Record<string, unknown>[] = [];
+    for (const m of this.messages()) {
+      const params = record(m["params"]);
+      if (params === null) continue;
+      const update = record(params["update"]);
+      if (update !== null) updates.push(update);
+    }
+    return updates;
+  }
+
+  close(): void {
+    this.bridge.close();
+  }
+}
+
+const startedArgs = (path: string): string[] => {
+  try {
+    return readFileSync(path, "utf8").split("\n").filter((l) => l.length > 0);
+  } catch {
+    return [];
+  }
+};
+
+const main = async (): Promise<void> => {
+  const folder = mkdtempSync(join(tmpdir(), "lightcode-bridge-claude-"));
+  const args = join(folder, "args.txt");
+  const options = new ClaudeAcpOptions();
+  options.executable = fake;
+  options.extraArgs = ["--fixture", join(fixtures, "edit.ndjson"), "--record-args", args];
+  const client = new Client(options);
+
+  const init = client.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+  ok("initialize is answered", await until(() => client.answer(init) !== null, 5000));
+  const caps = record(client.answer(init)?.["agentCapabilities"]);
+  eq("no session load, text and image prompts", [String(caps?.["loadSession"]), String(record(caps?.["promptCapabilities"])?.["image"])].join(" "), "false true");
+
+  const made = client.request("session/new", { cwd: folder, mcpServers: [{ type: "http", name: "lightcode", url: "http://127.0.0.1:4321/mcp", headers: [{ name: "Authorization", value: "Bearer token-1" }] }] });
+  ok("session/new is answered", await until(() => client.answer(made) !== null, 5000));
+  const sessionId = text(client.answer(made)?.["sessionId"]);
+  ok("with the bridge's own session id", sessionId.startsWith("claude-"));
+
+  ok("the CLI started", await until(() => startedArgs(args).length > 0, 5000));
+  const argv = startedArgs(args);
+  ok("as stream-json in and out, verbose, with partial messages", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].every((flag) => argv.includes(flag)));
+  const at = argv.indexOf("--disallowedTools");
+  const off = at >= 0 ? argv[at + 1].split(",") : [];
+  ok("its own file and shell tools are off, Task and web tools kept", ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "LS"].every((tool) => off.includes(tool)) && !off.includes("Task") && !off.includes("WebFetch"));
+  const configAt = argv.indexOf("--mcp-config");
+  const file = configAt >= 0 ? argv[configAt + 1] : "";
+  ok("the MCP servers went to a config file, not argv", configAt >= 0 && file.length > 0 && !argv.includes("http://127.0.0.1:4321/mcp"));
+  eq("the file is the user's alone", (statSync(file).mode & 0o777).toString(8), "600");
+  const config = record(JSON.parse(readFileSync(file, "utf8")))?.["mcpServers"] as Record<string, unknown> | undefined;
+  const server = config !== undefined ? record(config["lightcode"]) : null;
+  eq("naming the client's MCP server and its token", [String(server?.["type"]), text(server?.["url"]), text(record(server?.["headers"])?.["Authorization"])].join(" "), "http http://127.0.0.1:4321/mcp Bearer token-1");
+
+  const prompt = client.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "make hello.txt" }] });
+  ok("the reply streams as agent_message_chunk", await until(() => client.updates().some((u) => u["sessionUpdate"] === "agent_message_chunk"), 10000));
+  ok("the Write and Edit calls go out as edit calls", await until(() => client.updates().some((u) => u["sessionUpdate"] === "tool_call" && u["kind"] === "edit" && (u["title"] === "Write" || u["title"] === "Edit")), 10000));
+  ok("their results come back as tool_call_update", await until(() => client.updates().some((u) => u["sessionUpdate"] === "tool_call_update" && u["status"] === "completed"), 10000));
+  ok("the prompt ends", await until(() => client.answer(prompt) !== null, 10000));
+  eq("with end_turn", text(client.answer(prompt)?.["stopReason"]), "end_turn");
+  const usage = record(client.answer(prompt)?.["usage"]);
+  ok("and the turn's usage", usage !== null && typeof usage["inputTokens"] === "number" && typeof usage["outputTokens"] === "number");
+
+  client.close();
+  rmSync(folder, { recursive: true, force: true });
+
+  // A cancel interrupts the CLI and the prompt answers cancelled.
+  const folder2 = mkdtempSync(join(tmpdir(), "lightcode-bridge-cancel-"));
+  const cancelFixture = join(folder2, "cancel.ndjson");
+  const line = (dir: string, value: unknown): string => JSON.stringify({ dir, raw: JSON.stringify(value) });
+  writeFileSync(
+    cancelFixture,
+    [
+      line("in", { type: "user" }),
+      line("out", { type: "system", subtype: "init", cwd: folder2, session_id: "11111111-2222-3333-4444-555555555555" }),
+      line("in", { type: "control_request", request: { subtype: "interrupt" } }),
+      line("out", { type: "control_response", response: { subtype: "success", request_id: "probe", response: { still_queued: [] } } }),
+      line("out", { type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_streaming", session_id: "11111111-2222-3333-4444-555555555555", usage: { input_tokens: 1, output_tokens: 0 } }),
+    ].join("\n") + "\n",
+  );
+  const cancelOptions = new ClaudeAcpOptions();
+  cancelOptions.executable = fake;
+  cancelOptions.extraArgs = ["--fixture", cancelFixture];
+  const cancelling = new Client(cancelOptions);
+  const init2 = cancelling.request("initialize", { protocolVersion: 1 });
+  ok("the second bridge initializes", await until(() => cancelling.answer(init2) !== null, 5000));
+  const made2 = cancelling.request("session/new", { cwd: folder2, mcpServers: [] });
+  ok("and opens a session", await until(() => cancelling.answer(made2) !== null, 5000));
+  const session2 = text(cancelling.answer(made2)?.["sessionId"]);
+  const prompt2 = cancelling.request("session/prompt", { sessionId: session2, prompt: [{ type: "text", text: "sleep" }] });
+  cancelling.notify("session/cancel", { sessionId: session2 });
+  ok("the cancelled prompt answers", await until(() => cancelling.answer(prompt2) !== null, 10000));
+  eq("cancelled", text(cancelling.answer(prompt2)?.["stopReason"]), "cancelled");
+  cancelling.close();
+  rmSync(folder2, { recursive: true, force: true });
+
+  done();
+};
+
+main().catch((err: unknown) => {
+  console.log("FAIL " + (err instanceof Error ? err.message : "error"));
+  process.exit(1);
+});
