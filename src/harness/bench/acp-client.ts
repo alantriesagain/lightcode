@@ -37,6 +37,8 @@ export class AcpClient {
   stderr = "";
   onNote: ((n: AgentNote) => void) | null = null;
   onExit: ((code: number) => void) | null = null;
+  /** Each stderr chunk as it arrives, for a wrapper's line (ssh's allocated port). */
+  onStderr: ((text: string) => void) | null = null;
 
   /** Start `command` in `cwd` with `env` added. */
   start(command: string[], cwd: string, env: Record<string, string>): void {
@@ -50,7 +52,10 @@ export class AcpClient {
     this.child = child;
     child.stdout!.on("data", (c: Buffer) => this.feed(c.toString("utf8")));
     child.stderr!.on("data", (c: Buffer) => {
-      this.stderr = (this.stderr + c.toString("utf8")).slice(-4000);
+      const text = c.toString("utf8");
+      this.stderr = (this.stderr + text).slice(-4000);
+      const fn = this.onStderr;
+      if (fn !== null) fn(text);
     });
     child.on("error", (err: Error) => {
       this.stderr = (this.stderr + err.message).slice(-4000);

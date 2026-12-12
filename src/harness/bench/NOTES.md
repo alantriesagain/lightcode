@@ -69,6 +69,45 @@ Both delegated every part in the background and edited nothing themselves; the h
 45% less, from a smaller system prompt and tool list. Two tasks of one run each is a small sample:
 the three- to four-part and web tasks, with repeats, are the next round.
 
+## Local against remote
+
+The bench can run the harness twice over the same tasks: once here with its own tools, and once
+served on a worker over SSH (`lightcode --serve-agent harness`, the worker's copy of the binary).
+The remote arm's tools are the bench's `BenchToolServer`, reached from the worker through ssh's
+reverse forward: the runner listens on the loopback, inserts `-R 0:127.0.0.1:<port>` before the ssh
+destination, reads the port ssh allocates from its stderr, and gives the worker a `session/new`
+whose `mcpServers` names the `lightcode` server at that port. Both arms get the task's instructions,
+the local one from the copied folder and the remote one in `_meta.lightcode.context`, so the only
+difference is where the tools run.
+
+The model's key is the worker's own auth (`~/.lightcode/auth.json` there, or its provider's
+environment variable). The bench copies no key to the worker. A worker with no key for the chosen
+model makes that run a setup failure naming the reason, not a task failure.
+
+A run of both arms, interleaved by repeat, task, model and agent as usual:
+
+    node src/harness/bench/run.ts --agent harness --model <model> --repeat 3 \
+      --remote lc-mac --ssh "ssh -T -o BatchMode=yes -o UserKnownHostsFile=<file> -i <key> -J <jump> -p <port> -o ControlMaster=no -o ControlPath=none agent@127.0.0.1" \
+      --out bench/results/local-remote.jsonl
+
+The ssh words are everything up to the destination, with no remote command; the destination is the
+last word. `--model` picks the model for both arms, and the worker's key decides whether the remote
+one can run it. Give `--remote` a short name: the arm appears in the records as `harness@lc-mac`
+beside `harness`.
+
+Each run's record now carries `toolMs`, the sum of its tool calls' durations from the call to its
+completed or failed update, `toolCallMs` by tool name, and for a remote run `serverToolMs`, the tool
+server's own time with the calls. `toolMs - serverToolMs` is what ssh's round trip and the worker
+added; a large gap on small reads points at the network rather than the tools.
+
+`--report` with both arms in one results file keeps the tables and adds a statistics section per
+shared model: per task the solved count of each arm, then solved rate, turns (requests), tool calls,
+tokens in and out, cost, wall time and tool time as median with interquartile range per arm. Each
+metric has the bootstrap 95% CI of the paired difference (paired by task and repeat, 2000 resamples,
+a fixed seed) and a one-line verdict. `no difference shown` means the interval contains 0. Otherwise
+the verdict names the better arm and the size of the difference. Lower is better for everything but
+the solved rate.
+
 ## What went wrong, so it does not again
 
 - The orchestration runner first started lightcode without `LIGHTCODE_HOME`, on the user's store: it

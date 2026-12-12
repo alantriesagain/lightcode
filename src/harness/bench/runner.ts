@@ -13,8 +13,10 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { listOf, num, objectText, recordOf, str } from "@lightstart/lib/json.ts";
 import { HarnessConfig } from "../config.ts";
 import { ModelRegistry } from "../model/registry.ts";
+import { contextFiles } from "../prompt/context-files.ts";
 import { AcpClient, AgentNote, RpcReply } from "./acp-client.ts";
 import { PiClient } from "./pi-client.ts";
+import { BenchToolServer, type BenchToolAddress } from "./tool-server.ts";
 
 /** A model's prices per million tokens (below 0: unknown). */
 export class ModelPrice {
@@ -102,6 +104,18 @@ export const pricesFromConfig = (path: string): PriceTable => {
 /** Exa's hosted MCP server: the web search every agent of a run searches with. */
 export const EXA_MCP = "https://mcp.exa.ai/mcp";
 
+/** The port ssh printed after `-R 0:...`, 0 when the line names none (the app's parser, copied here so the bench imports no service). */
+export const allocatedPort = (line: string): number => {
+  const m = /Allocated port (\d+) for remote forward/.exec(line);
+  return m !== null ? Number(m[1]) : 0;
+};
+
+/** The project's instructions for a run, as the client sends them to a worker: `<file path>` blocks joined by blank lines. */
+export const contextFor = (folder: string): string =>
+  contextFiles(folder, true, "")
+    .map((f) => '<file path="' + f.path + '">\n' + f.text + "\n</file>")
+    .join("\n\n");
+
 /** A task: its name, its prompt, the folder holding `repo/` and `check.mjs`, its time, whether it needs the web. */
 export class BenchTask {
   readonly name: string;
@@ -170,11 +184,15 @@ export class TranscriptCall {
   resultChars = 0;
   result = "";
   atMs = 0;
+  /** From the call to its completed or failed update (0 when the stream never gave one). */
+  ms = 0;
+  /** When the call started, wall clock, to measure its end. */
+  startedWall = 0;
 
   line(): string {
     return objectText(
-      ["kind", "n", "tool", "as", "path", "command", "input", "failed", "resultChars", "result", "atMs"],
-      ['"call"', String(this.n), JSON.stringify(this.tool), JSON.stringify(this.as), JSON.stringify(this.path), JSON.stringify(this.command), JSON.stringify(this.input), this.failed ? "true" : "false", String(this.resultChars), JSON.stringify(this.result), String(this.atMs)],
+      ["kind", "n", "tool", "as", "path", "command", "input", "failed", "resultChars", "result", "atMs", "ms"],
+      ['"call"', String(this.n), JSON.stringify(this.tool), JSON.stringify(this.as), JSON.stringify(this.path), JSON.stringify(this.command), JSON.stringify(this.input), this.failed ? "true" : "false", String(this.resultChars), JSON.stringify(this.result), String(this.atMs), String(this.ms)],
     );
   }
 }
@@ -329,6 +347,10 @@ export class RunSpec {
   prices: PriceTable | null = null;
   /** Run the harness over the user's store rather than a fresh one (for a comparison with the benchmark's clean runs). */
   userStore = false;
+  /** A worker's name the harness is served on over SSH ("" for a local harness). */
+  remote = "";
+  /** The ssh words to the worker, the destination last, without a remote command ([] for none). */
+  ssh: string[] = [];
   /** Where the run's transcript is written ("" for none). */
   transcript = "";
 }
@@ -352,6 +374,12 @@ export class RunResult {
   failedCalls = 0;
   /** Calls by tool, as "Name=n" pairs in the order first seen. */
   tools: string[] = [];
+  /** The time the run spent in its tool calls, start to their completed or failed update. */
+  toolMs = 0;
+  /** Time in tool calls by tool, as "Name=ms" pairs in the order first seen. */
+  toolCallMs: string[] = [];
+  /** The tool server's own time for a remote run (below 0: no server). */
+  serverToolMs = -1;
   inputTokens = 0;
   /** Of the input, the tokens read from the cache, when the agent reports them (`cachedReadTokens`). */
   cacheReadTokens = 0;
@@ -380,8 +408,8 @@ export class RunResult {
 
   line(): string {
     return objectText(
-      ["task", "agent", "model", "effort", "passed", "setupFailed", "checkOutput", "stopReason", "error", "ms", "firstTokenMs", "calls", "failedCalls", "tools", "inputTokens", "cacheReadTokens", "outputTokens", "contextUsed", "firstInputTokens", "requests", "compacted", "peakContext", "costUsd", "computedCostUsd", "reply", "folder", "transcript"],
-      [JSON.stringify(this.task), JSON.stringify(this.agent), JSON.stringify(this.model), JSON.stringify(this.effort), this.passed ? "true" : "false", this.setupFailed ? "true" : "false", JSON.stringify(this.checkOutput), JSON.stringify(this.stopReason), JSON.stringify(this.error), String(this.ms), String(this.firstTokenMs), String(this.calls), String(this.failedCalls), "[" + this.tools.map((t) => JSON.stringify(t)).join(",") + "]", String(this.inputTokens), String(this.cacheReadTokens), String(this.outputTokens), String(this.contextUsed), String(this.firstInputTokens), String(this.requests), String(this.compacted), String(this.peakContext), String(this.costUsd), String(this.computedCostUsd), JSON.stringify(this.reply), JSON.stringify(this.folder), JSON.stringify(this.transcript)],
+      ["task", "agent", "model", "effort", "passed", "setupFailed", "checkOutput", "stopReason", "error", "ms", "firstTokenMs", "calls", "failedCalls", "tools", "toolMs", "toolCallMs", "serverToolMs", "inputTokens", "cacheReadTokens", "outputTokens", "contextUsed", "firstInputTokens", "requests", "compacted", "peakContext", "costUsd", "computedCostUsd", "reply", "folder", "transcript"],
+      [JSON.stringify(this.task), JSON.stringify(this.agent), JSON.stringify(this.model), JSON.stringify(this.effort), this.passed ? "true" : "false", this.setupFailed ? "true" : "false", JSON.stringify(this.checkOutput), JSON.stringify(this.stopReason), JSON.stringify(this.error), String(this.ms), String(this.firstTokenMs), String(this.calls), String(this.failedCalls), "[" + this.tools.map((t) => JSON.stringify(t)).join(",") + "]", String(this.toolMs), "[" + this.toolCallMs.map((t) => JSON.stringify(t)).join(",") + "]", String(this.serverToolMs), String(this.inputTokens), String(this.cacheReadTokens), String(this.outputTokens), String(this.contextUsed), String(this.firstInputTokens), String(this.requests), String(this.compacted), String(this.peakContext), String(this.costUsd), String(this.computedCostUsd), JSON.stringify(this.reply), JSON.stringify(this.folder), JSON.stringify(this.transcript)],
     );
   }
 
@@ -409,6 +437,9 @@ export class RunResult {
     o.calls = num(r["calls"], 0);
     o.failedCalls = num(r["failedCalls"], 0);
     for (const t of listOf(r["tools"])) o.tools.push(str(t));
+    o.toolMs = num(r["toolMs"], 0);
+    for (const t of listOf(r["toolCallMs"])) o.toolCallMs.push(str(t));
+    o.serverToolMs = num(r["serverToolMs"], -1);
     o.inputTokens = num(r["inputTokens"], 0);
     o.cacheReadTokens = num(r["cacheReadTokens"], 0);
     o.outputTokens = num(r["outputTokens"], 0);
@@ -542,6 +573,26 @@ const within = (p: Promise<RpcReply>, ms: number): Promise<RpcReply> =>
     });
   });
 
+/** The port ssh allocates, as its stderr prints it before our handshake, or 0 after `ms` or the agent's end. */
+const waitForAllocatedPort = (client: AcpClient, ms: number): Promise<number> =>
+  new Promise<number>((settle) => {
+    let done = false;
+    const finish = (port: number): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      client.onStderr = null;
+      client.onExit = null;
+      settle(port);
+    };
+    const timer = setTimeout(() => finish(0), ms);
+    client.onStderr = () => {
+      const port = allocatedPort(client.stderr);
+      if (port > 0) finish(port);
+    };
+    client.onExit = () => finish(0);
+  });
+
 /** The user's store: $LIGHTCODE_HOME, else ~/.lightcode. */
 const userStoreRoot = (): string => {
   const env = process.env["LIGHTCODE_HOME"] ?? "";
@@ -623,6 +674,16 @@ const finishRun = async (
       }
     }
   }
+  let toolMs = 0;
+  const byTool = new Map<string, number>();
+  const names: string[] = [];
+  for (const c of transcript.calls) {
+    toolMs += c.ms;
+    if (!names.includes(c.tool)) names.push(c.tool);
+    byTool.set(c.tool, (byTool.get(c.tool) ?? 0) + c.ms);
+  }
+  result.toolMs = toolMs;
+  result.toolCallMs = names.map((n) => n + "=" + String(Math.round(byTool.get(n) ?? 0)));
   if (spec.prices !== null && (result.inputTokens > 0 || result.outputTokens > 0))
     result.computedCostUsd = spec.prices.cost(spec.model, result.inputTokens, result.cacheReadTokens, result.outputTokens);
   const check = spawnSync("node", [join(task.dir, "check.mjs")], { cwd: work, encoding: "utf8", timeout: 60000 });
@@ -724,6 +785,7 @@ const runPiTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult> => 
       call.command = args !== null && typeof args["command"] === "string" ? args["command"] : "";
       call.input = cut(jsonText(r["args"]), 2000);
       call.atMs = Date.now() - started;
+      call.startedWall = Date.now();
       callById.set(str(r["toolCallId"]), call);
       transcript.calls.push(call);
     } else if (kind === "tool_execution_end") {
@@ -734,6 +796,7 @@ const runPiTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult> => 
         call.failed = r["isError"] === true;
         call.resultChars = text.length;
         call.result = cut(text, 300);
+        if (call.startedWall > 0) call.ms = Math.max(0, Date.now() - call.startedWall);
       }
     } else if (kind === "message_end") {
       const message = recordOf(r["message"]);
@@ -816,7 +879,9 @@ export const runTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult
   let store = "";
   let emptyHome = "";
   let configDir = "";
-  if (spec.agent === "harness" && !spec.userStore) {
+  let toolServer: BenchToolServer | null = null;
+  let allocated = 0;
+  if (spec.agent === "harness" && spec.remote.length === 0 && !spec.userStore) {
     const clean = cleanHarness(spec);
     command = clean.command;
     forget = clean.forget;
@@ -898,12 +963,15 @@ export const runTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult
       call.input = cut(inputJson, 2000);
       call.failed = str(u["status"]) === "failed";
       call.atMs = Date.now() - started;
+      call.startedWall = Date.now();
       callById.set(str(u["toolCallId"]), call);
       transcript.calls.push(call);
     } else if (kind === "tool_call_update") {
-      if (str(u["status"]) === "failed") result.failedCalls++;
+      const status = str(u["status"]);
+      if (status === "failed") result.failedCalls++;
       const call = callById.get(str(u["toolCallId"]));
       if (call !== undefined) {
+        if ((status === "completed" || status === "failed") && call.startedWall > 0) call.ms = Math.max(0, Date.now() - call.startedWall);
         let text = "";
         for (const v of listOf(u["content"])) {
           const block = recordOf(v);
@@ -937,12 +1005,20 @@ export const runTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult
       if (cost !== null && typeof cost["amount"] === "number") result.costUsd = cost["amount"] as number;
     }
   };
-  client.start(command, work, env);
   const finish = async (): Promise<RunResult> => {
     flushText();
     result.tools = order.map((t) => t + "=" + String(seen.get(t) ?? 0));
     result.reply = replyParts.join("").trim().slice(-600);
-    const done = await finishRun(task, spec, result, work, started, sessionId, () => client.stop(), forget, transcript, env);
+    if (toolServer !== null) {
+      let serverMs = 0;
+      for (const c of toolServer.calls) serverMs += c.ms;
+      result.serverToolMs = serverMs;
+    }
+    const stop = (): void => {
+      client.stop();
+      if (toolServer !== null) toolServer.stop();
+    };
+    const done = await finishRun(task, spec, result, work, started, sessionId, stop, forget, transcript, env);
     if (!spec.keep) {
       if (store.length > 0) rmSync(store, { recursive: true, force: true });
       if (emptyHome.length > 0) rmSync(emptyHome, { recursive: true, force: true });
@@ -950,13 +1026,72 @@ export const runTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult
     }
     return done;
   };
+  let portWait: Promise<number> | null = null;
+  if (spec.remote.length > 0) {
+    if (spec.ssh.length < 2) {
+      result.error = "the remote arm " + spec.agent + " names no ssh command with a destination";
+      result.setupFailed = true;
+      return finish();
+    }
+    toolServer = new BenchToolServer();
+    let address: BenchToolAddress | null = null;
+    try {
+      address = await toolServer.start(work);
+    } catch (err) {
+      result.error = "the bench tool server: " + (err instanceof Error ? err.message : String(err));
+      result.setupFailed = true;
+      toolServer = null;
+      return finish();
+    }
+    if (address === null) {
+      result.error = "the bench tool server gave no address";
+      result.setupFailed = true;
+      return finish();
+    }
+    const sessionName = "bench-" + task.name + "-" + String(process.pid) + "-" + String(Date.now());
+    const remote = 'exec "$HOME/.local/bin/lightcode" --serve-agent harness --session ' + sessionName;
+    const words = spec.ssh.slice(0, spec.ssh.length - 1);
+    words.push(
+      "-o",
+      "ExitOnForwardFailure=yes",
+      "-R",
+      "0:127.0.0.1:" + String(address.port),
+      spec.ssh[spec.ssh.length - 1],
+      "sh",
+      "-c",
+      remote,
+    );
+    command = words;
+    portWait = waitForAllocatedPort(client, 15000);
+  }
+  client.start(command, work, env);
+  if (portWait !== null) {
+    allocated = await portWait;
+    if (allocated === 0) {
+      result.error = "ssh did not report an allocated port for the bench tool server" + (client.stderr.trim().length > 0 ? ": " + client.stderr.trim().slice(-300) : "");
+      result.setupFailed = true;
+      return finish();
+    }
+  }
   const init = await within(client.request("initialize", '{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}'), 30000);
   if (init.error.length > 0) {
     result.error = "initialize: " + init.error + (client.stderr.length > 0 ? " | " + client.stderr.trim().slice(-300) : "");
     result.setupFailed = true;
     return finish();
   }
-  const made = await within(client.request("session/new", '{"cwd":' + JSON.stringify(work) + ',"mcpServers":[]}'), 30000);
+  const servers: unknown[] = [];
+  const meta: Record<string, unknown> = { trusted: true };
+  if (spec.remote.length > 0) {
+    const context = contextFor(work);
+    if (context.length > 0) meta["context"] = context;
+    if (allocated > 0 && toolServer !== null) {
+      const address = await toolServer.start(work);
+      servers.push({ type: "http", name: "lightcode", url: "http://127.0.0.1:" + String(allocated) + "/mcp", headers: address.headers });
+    }
+  }
+  const newSession =
+    '{"cwd":' + JSON.stringify(work) + ',"mcpServers":' + JSON.stringify(servers) + ',"_meta":{"lightcode":' + JSON.stringify(meta) + "}}";
+  const made = await within(client.request("session/new", newSession), 30000);
   if (made.error.length > 0) {
     result.error = "session/new: " + made.error;
     result.setupFailed = true;
@@ -994,6 +1129,8 @@ export const runTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult
   if (turn.error.length > 0) {
     result.error = turn.error;
     result.stopReason = "error";
+    // The model could not be reached at all: a worker with no key for it is a setup failure, as is the local harness's.
+    if (turn.error.startsWith("no key for ")) result.setupFailed = true;
     return finish();
   }
   const answer = recordOf(JSON.parse(turn.resultJson));

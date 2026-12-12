@@ -222,6 +222,103 @@ const main = async (): Promise<void> => {
     "answer-from-code-harness-1.jsonl,answer-from-code-harness-2.jsonl,answer-from-code-pi-1.jsonl,answer-from-code-pi-2.jsonl,edit-json-harness-1.jsonl,edit-json-harness-2.jsonl,edit-json-pi-1.jsonl,edit-json-pi-2.jsonl",
   );
   ok("the record names its transcript", linesOf(records).every((r) => String(r["transcript"]).length > 0 && existsSync(String(r["transcript"]))));
+  // A remote arm: ssh's words reach a fake ssh that prints the reverse forward's allocated port and
+  // runs the remote command here; the worker's lightcode is a wrapper around the same harness on the
+  // fake model with the client's tools. The tool server's calls are the run's tool calls.
+  const remoteHome = join(home, "remote-home");
+  const remoteBin = join(remoteHome, ".local", "bin");
+  const remoteStore = join(remoteHome, "store");
+  mkdirSync(remoteBin, { recursive: true });
+  const fakeLightcode = join(remoteBin, "lightcode");
+  writeFileSync(
+    fakeLightcode,
+    "#!/bin/sh\nexec \"" + process.execPath + '" "' + daemon + '" --harness --harness-remote-tools --harness-fake "' + fixture + '" --harness-home "' + remoteStore + '" "$@"\n',
+  );
+  chmodSync(fakeLightcode, 0o755);
+  const fakeSsh = join(bin, "ssh");
+  writeFileSync(
+    fakeSsh,
+    [
+      "#!/bin/sh",
+      'port=""',
+      'prev=""',
+      'for a in "$@"; do',
+      '  if [ "$prev" = "-R" ]; then port="${a##*:}"; fi',
+      '  prev="$a"',
+      "done",
+      'if [ -z "$port" ]; then echo "ssh: no reverse forward" >&2; exit 255; fi',
+      'echo "Allocated port $port for remote forward to 127.0.0.1:$port" >&2',
+      'eval "script=\\${$#}"',
+      'exec sh -c "$script"',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(fakeSsh, 0o755);
+  const noPortSsh = join(bin, "ssh-noport");
+  writeFileSync(noPortSsh, "#!/bin/sh\necho \"ssh: no forward here\" >&2\nexit 255\n");
+  chmodSync(noPortSsh, 0o755);
+  const remoteSpec = new RunSpec();
+  remoteSpec.agent = "harness@lc-mac";
+  remoteSpec.remote = "lc-mac";
+  remoteSpec.ssh = [fakeSsh, "worker@127.0.0.1"];
+  remoteSpec.model = "fake/fake";
+  remoteSpec.effort = "low";
+  remoteSpec.prices = prices;
+  remoteSpec.env = { HOME: remoteHome, PATH: bin + ":" + (process.env["PATH"] ?? "") };
+  remoteSpec.transcript = join(home, "remote-transcript.jsonl");
+  const remoteGood = await runTask(task, remoteSpec);
+  eq(
+    "a remote run passes through the tool server",
+    String(remoteGood.passed) + " " + remoteGood.stopReason + " " + remoteGood.error + "|" + remoteGood.tools.join(",") + " " + String(remoteGood.calls),
+    "true end_turn |Write=1 1",
+  );
+  ok(
+    "its calls are timed on both sides of ssh",
+    remoteGood.toolMs >= 0 &&
+      remoteGood.serverToolMs >= 0 &&
+      remoteGood.toolCallMs.some((t) => t.startsWith("Write=")) &&
+      remoteGood.transcript.length > 0,
+  );
+  const remoteLines = linesOf(remoteSpec.transcript);
+  const remoteCalls = remoteLines.filter((l) => l["kind"] === "call");
+  ok("its transcript call carries its duration", remoteCalls.length === 1 && Number(remoteCalls[0]["ms"]) >= 0);
+  const noPort = new RunSpec();
+  noPort.agent = "harness@nowhere";
+  noPort.remote = "nowhere";
+  noPort.ssh = [noPortSsh, "worker@127.0.0.1"];
+  noPort.model = "fake/fake";
+  noPort.env = { HOME: remoteHome, PATH: bin + ":" + (process.env["PATH"] ?? "") };
+  const noPortRun = await runTask(task, noPort);
+  ok(
+    "no allocated port is a setup failure with ssh's reason",
+    noPortRun.setupFailed && !noPortRun.passed && noPortRun.error.includes("ssh did not report an allocated port") && noPortRun.error.includes("ssh: no forward here"),
+  );
+  const equalStats = reportText([
+    record("harness", "t1", true),
+    record("opencode", "t1", true),
+    record("harness", "t2", true),
+    record("opencode", "t2", true),
+  ]);
+  ok(
+    "paired statistics: an equal pair shows no difference",
+    equalStats.includes("### Statistics: fake/fake, harness against opencode") && equalStats.includes("| solved |") && equalStats.includes("no difference shown"),
+  );
+  const worseRun = (agent: string, taskName: string, passed: boolean, turns: number): RunResult => {
+    const r = record(agent, taskName, passed);
+    r.requests = turns;
+    return r;
+  };
+  const worseStats = reportText([
+    worseRun("harness", "t1", true, 1),
+    worseRun("opencode", "t1", false, 5),
+    worseRun("harness", "t2", true, 1),
+    worseRun("opencode", "t2", false, 5),
+  ]);
+  ok(
+    "paired statistics: the clearly worse arm is named",
+    worseStats.includes("harness is better than opencode by") && worseStats.includes("| turns | 1.0 [0.0] | 5.0 [0.0] |"),
+  );
+  rmSync(remoteHome, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
   done();
 };

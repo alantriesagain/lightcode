@@ -17,6 +17,11 @@
 //   --user-store                         run the harness over the user's ~/.lightcode and opencode over the
 //                                        user's config, as they do for the app, rather than fresh temp folders
 //   --fake <fixture>                     the harness on its fake model (the runner's own test)
+//   --remote <name> --ssh "<words>"      also an arm `harness@<name>`: the harness served on that worker
+//                                        (`lightcode --serve-agent harness`), its tools from a BenchToolServer
+//                                        here over ssh's reverse forward. The words reach the worker without a
+//                                        remote command; the destination is the last. The model's key is the
+//                                        worker's own auth; both arms see the task's instructions
 //   --prices <file.json>                 model prices, per million tokens (`{ "<model>": [input, output, cacheRead] }`);
 //                                        by default the harness's registry: its built-in models and those config.json adds
 //   --keep                               keep each run's folder, its store or config folder
@@ -103,6 +108,22 @@ const agentNames = commandGiven
   : value("--agent", "harness").split(",").map((a) => a.trim()).filter((a) => a.length > 0);
 if (agentNames.length === 0) agentNames.push("harness");
 const bases = agentNames.map((name) => specFor(name));
+const remoteName = value("--remote", "");
+const sshWords = value("--ssh", "").split(/\s+/).filter((w) => w.length > 0);
+if (remoteName.length > 0) {
+  if (sshWords.length === 0) {
+    console.error("--remote " + remoteName + " needs --ssh \"<words>\" reaching the worker, the destination last");
+    process.exit(2);
+  }
+  const remote = new RunSpec();
+  remote.agent = "harness@" + remoteName;
+  remote.remote = remoteName;
+  remote.ssh = sshWords;
+  remote.effort = value("--effort", "");
+  remote.keep = args.includes("--keep");
+  remote.userStore = args.includes("--user-store");
+  bases.push(remote);
+}
 const models = value("--model", "").split(",").filter((m) => m.length > 0);
 const only = value("--tasks", "").split(",").filter((t) => t.length > 0);
 const repeat = Math.max(1, Number(value("--repeat", "1")) || 1);
@@ -115,7 +136,7 @@ const prices = pricesFile.length > 0 ? pricesFromFile(pricesFile) : pricesFromCo
 let tasks: BenchTask[] = loadTasks(join(here, "tasks"), only);
 if (args.includes("--web")) tasks = tasks.filter((t) => t.web);
 if (args.includes("--no-web")) tasks = tasks.filter((t) => !t.web);
-const out = value("--out", join(here, "results", stamp() + "-" + agentNames.join("+") + ".jsonl"));
+const out = value("--out", join(here, "results", stamp() + "-" + bases.map((b) => b.agent).join("+") + ".jsonl"));
 mkdirSync(dirname(out), { recursive: true });
 const transcriptDir = out.endsWith(".jsonl") ? out.slice(0, -".jsonl".length) : out;
 mkdirSync(transcriptDir, { recursive: true });

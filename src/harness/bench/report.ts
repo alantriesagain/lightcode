@@ -22,6 +22,169 @@ const agentOrder = (agents: string[]): string[] => {
   return names.includes("harness") ? ["harness", ...names.filter((a) => a !== "harness")] : names;
 };
 
+/** Two runs of one task and repeat, one for each arm. */
+class PairedRun {
+  readonly a: RunResult;
+  readonly b: RunResult;
+
+  constructor(a: RunResult, b: RunResult) {
+    this.a = a;
+    this.b = b;
+  }
+}
+
+const sorted = (xs: number[]): number[] => xs.slice().sort((a, b) => a - b);
+
+/** The median of `xs` (0 when empty). */
+const median = (xs: number[]): number => {
+  if (xs.length === 0) return 0;
+  const s = sorted(xs);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid];
+};
+
+const quantile = (xs: number[], q: number): number => {
+  if (xs.length === 0) return 0;
+  const s = sorted(xs);
+  const pos = (s.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  return s[base] + (s[Math.min(base + 1, s.length - 1)] - s[base]) * rest;
+};
+
+/** The interquartile range of `xs` (75th less 25th percentile). */
+const iqr = (xs: number[]): number => quantile(xs, 0.75) - quantile(xs, 0.25);
+
+/** A deterministic PRNG (mulberry32), so a report's intervals do not move between reads. */
+const seeded = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return (): number => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/** The 2.5th and 97.5th percentiles of the statistic `stat` over 2000 paired resamples, and its point estimate. */
+const bootstrap = (as: number[], bs: number[], stat: (a: number[], b: number[]) => number, seed: number): { lo: number; hi: number; mid: number } => {
+  const rand = seeded(seed);
+  const n = as.length;
+  const diffs: number[] = [];
+  for (let round = 0; round < 2000; round++) {
+    const ra: number[] = [];
+    const rb: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const at = Math.floor(rand() * n);
+      ra.push(as[at]);
+      rb.push(bs[at]);
+    }
+    diffs.push(stat(ra, rb));
+  }
+  const mid = stat(as, bs);
+  return { lo: quantile(diffs, 0.025), hi: quantile(diffs, 0.975), mid: mid };
+};
+
+const meanOf = (xs: number[]): number => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
+
+/** The metrics the paired statistics compare, their unit and whether less is better; solved is a rate, the only larger-is-better one. */
+const STAT_METRICS: string[][] = [
+  ["solved", "points", "high"],
+  ["turns", "count", "low"],
+  ["tool calls", "count", "low"],
+  ["tokens in", "tokens", "low"],
+  ["tokens out", "tokens", "low"],
+  ["cost", "usd", "low"],
+  ["wall time", "ms", "low"],
+  ["tool time", "ms", "low"],
+];
+
+/** A run's value for a metric (below 0: unknown; solved is always known). */
+const statValue = (metric: string, r: RunResult): number => {
+  if (metric === "solved") return r.passed ? 1 : 0;
+  if (metric === "turns") return r.requests;
+  if (metric === "tool calls") return r.calls;
+  if (metric === "tokens in") return r.inputTokens;
+  if (metric === "tokens out") return r.outputTokens;
+  if (metric === "cost") return r.computedCostUsd >= 0 ? r.computedCostUsd : r.costUsd;
+  if (metric === "wall time") return r.ms;
+  if (metric === "tool time") return r.toolMs;
+  return -1;
+};
+
+const formatStat = (unit: string, x: number): string => {
+  if (unit === "points") return (x * 100).toFixed(1) + " pts";
+  if (unit === "usd") return "$" + x.toFixed(4);
+  if (unit === "ms") return (x / 1000).toFixed(1) + " s";
+  if (unit === "tokens") return x.toFixed(0);
+  return x.toFixed(1);
+};
+
+/** The runs of `a` and `b` paired by task and repeat, each task's k-th run of one with the k-th of the other. */
+const pairRuns = (runs: RunResult[], a: string, b: string): PairedRun[] => {
+  const pairs: PairedRun[] = [];
+  const tasks: string[] = [];
+  for (const r of runs) if (!tasks.includes(r.task)) tasks.push(r.task);
+  for (const task of tasks) {
+    const as = runs.filter((r) => r.agent === a && r.task === task);
+    const bs = runs.filter((r) => r.agent === b && r.task === task);
+    const n = Math.min(as.length, bs.length);
+    for (let i = 0; i < n; i++) pairs.push(new PairedRun(as[i], bs[i]));
+  }
+  return pairs;
+};
+
+/** The paired statistics of two arms: solved rates and each metric's medians and IQR, with a bootstrap CI of the median difference and a verdict. */
+const pairedStatistics = (runs: RunResult[], a: string, b: string): string[] => {
+  const pairs = pairRuns(runs, a, b);
+  const lines: string[] = [];
+  lines.push("| metric | " + a + " | " + b + " | difference (95% CI) | verdict |");
+  lines.push("|---|---|---|---|---|");
+  for (let m = 0; m < STAT_METRICS.length; m++) {
+    const name = STAT_METRICS[m][0];
+    const unit = STAT_METRICS[m][1];
+    const high = STAT_METRICS[m][2] === "high";
+    const as: number[] = [];
+    const bs: number[] = [];
+    for (const p of pairs) {
+      const av = statValue(name, p.a);
+      const bv = statValue(name, p.b);
+      if (av < 0 || bv < 0) continue;
+      as.push(av);
+      bs.push(bv);
+    }
+    if (as.length === 0) continue;
+    const stat = name === "solved" ? (x: number[], y: number[]): number => meanOf(x) - meanOf(y) : (x: number[], y: number[]): number => median(x) - median(y);
+    const b0 = bootstrap(as, bs, stat, 20261212 + m);
+    const verdict =
+      b0.lo <= 0 && b0.hi >= 0
+        ? "no difference shown"
+        : (b0.mid > 0) === high
+          ? a + " is better than " + b + " by " + formatStat(unit, Math.abs(b0.mid))
+          : b + " is better than " + a + " by " + formatStat(unit, Math.abs(b0.mid));
+    const cell = (xs: number[]): string => formatStat(unit, median(xs)) + " [" + formatStat(unit, iqr(xs)) + "]";
+    lines.push(
+      "| " +
+        name +
+        " | " +
+        cell(as) +
+        " | " +
+        cell(bs) +
+        " | " +
+        formatStat(unit, b0.mid) +
+        " (" +
+        formatStat(unit, b0.lo) +
+        " to " +
+        formatStat(unit, b0.hi) +
+        ") | " +
+        verdict +
+        " |",
+    );
+  }
+  return lines;
+};
+
 /** The results as a markdown table and a matrix of tasks, then a paired table per shared model. */
 export const reportText = (results: RunResult[]): string => {
   const groups: string[] = [];
@@ -101,6 +264,12 @@ export const reportText = (results: RunResult[]): string => {
       return points(rate(rs.filter((r) => r.passed).length, rs.length) - rate(base.filter((r) => r.passed).length, base.length));
     };
     lines.push("| total | " + agents.map(totalCell).join(" | ") + " | " + others.map(totalDiff).join(" | ") + " |");
+    // The same arms' paired statistics: paired by task and repeat, a bootstrap CI of each difference.
+    for (const other of others) {
+      lines.push("");
+      lines.push("### Statistics: " + model + ", " + baseline + " against " + other);
+      for (const line of pairedStatistics(runs, baseline, other)) lines.push(line);
+    }
   }
   const failures = results.filter((r) => !r.passed);
   if (failures.length > 0) {
