@@ -18,6 +18,8 @@
 //                              the hub owns (`lightcode --dir <folder> [--agent] [--resume] [--prompt]`);
 //                              it registers itself like any lightcode once it starts
 //   GET  /api/children         -> { children: [HubChild] }, the lightcodes the hub started
+//   GET  /api/workers          -> { workers: [WorkerInfo] }, what each registered ssh or vm device
+//                              answered to `lightcode --node-info` (src/hub/workers.ts)
 //   GET  /api/attach?target=&cols=&rows=
 //                              a stream of the child's terminal output as it comes (chunked); on
 //                              open the hub sizes the child's terminal to cols x rows, which makes it
@@ -66,7 +68,7 @@
 // line before it, so the agent knows it is not the user's; it never answers a request in the
 // panel, and lightcode's prompt paragraph tells the agent such a message cannot approve anything.
 import { join } from "node:path";
-import { num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
+import { listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 
 /** Where the hub keeps its files under the store. */
 export class HubPaths {
@@ -109,6 +111,147 @@ export class HubState {
     const token = str(r["token"]);
     if (pid <= 0 || port <= 0 || token.length === 0) return null;
     return new HubState(pid, port, token, num(r["startedMs"], 0), str(r["build"]));
+  }
+}
+
+/** An agent a worker reported from `lightcode --node-info`: what it is, its version and whether it is logged in. */
+export class WorkerAgent {
+  id = "";
+  version = "";
+  login = false;
+
+  toJson(): unknown {
+    const v: unknown = { id: this.id, version: this.version, login: this.login };
+    return v;
+  }
+
+  static of(value: unknown): WorkerAgent | null {
+    const r = recordOf(value);
+    if (r === null) return null;
+    const a = new WorkerAgent();
+    a.id = str(r["id"]);
+    a.version = str(r["version"]);
+    a.login = r["login"] === true;
+    return a.id.length > 0 ? a : null;
+  }
+}
+
+/**
+ * A registered `ssh` or `vm` device as a worker (REMOTE.md, "Nodes"): the device it is, whether its
+ * last poll answered (`online`) or kept an older answer (`stale`), when it last answered, and what
+ * `lightcode --node-info` printed there. A device that never answered is not a worker and is not listed.
+ */
+export class WorkerInfo {
+  id = "";
+  name = "";
+  kind = "";
+  online = false;
+  stale = false;
+  lastSeenMs = 0;
+  /** The node-info fields: the lightcode version, the machine, and what it offers. */
+  lightcode = "";
+  os = "";
+  arch = "";
+  host = "";
+  cpus = 0;
+  memoryMb = 0;
+  load: number[] = [];
+  agents: WorkerAgent[] = [];
+  /** The harness providers the node holds keys for. */
+  providers: string[] = [];
+  box = false;
+  /** The lightcodes (sessions) the node's hub serves. */
+  hubSessions = 0;
+
+  toJson(): unknown {
+    const load: unknown[] = [];
+    for (const n of this.load) load.push(n);
+    const agents: unknown[] = [];
+    for (const a of this.agents) agents.push(a.toJson());
+    const providers: unknown[] = [];
+    for (const p of this.providers) providers.push(p);
+    const v: unknown = {
+      id: this.id,
+      name: this.name,
+      kind: this.kind,
+      online: this.online,
+      stale: this.stale,
+      lastSeenMs: this.lastSeenMs,
+      lightcode: this.lightcode,
+      os: this.os,
+      arch: this.arch,
+      host: this.host,
+      cpus: this.cpus,
+      memoryMb: this.memoryMb,
+      load: load,
+      agents: agents,
+      providers: providers,
+      box: this.box,
+      hubSessions: this.hubSessions,
+    };
+    return v;
+  }
+
+  /** The node-info fields of `value` as a worker that answered on `device` at `lastSeenMs`; null when it is not node info. */
+  static fromNodeInfo(id: string, name: string, kind: string, lastSeenMs: number, value: unknown): WorkerInfo | null {
+    const r = recordOf(value);
+    if (r === null) return null;
+    const w = new WorkerInfo();
+    w.id = id;
+    w.name = name;
+    w.kind = kind;
+    w.online = true;
+    w.stale = false;
+    w.lastSeenMs = lastSeenMs;
+    w.lightcode = str(r["lightcode"]);
+    w.os = str(r["os"]);
+    w.arch = str(r["arch"]);
+    w.host = str(r["host"]);
+    w.cpus = num(r["cpus"], 0);
+    w.memoryMb = num(r["memoryMb"], 0);
+    for (const n of listOf(r["load"])) w.load.push(num(n, 0));
+    w.box = r["box"] === true;
+    const hub = recordOf(r["hub"]);
+    w.hubSessions = hub !== null ? num(hub["sessions"], 0) : 0;
+    for (const value of listOf(r["agents"])) {
+      const agent = WorkerAgent.of(value);
+      if (agent === null) continue;
+      w.agents.push(agent);
+      if (agent.id !== "harness") continue;
+      const ar = recordOf(value);
+      if (ar === null) continue;
+      for (const p of strs(ar["providers"])) w.providers.push(p);
+    }
+    for (const p of strs(r["providers"])) if (!w.providers.includes(p)) w.providers.push(p);
+    if (w.lightcode.length === 0 && w.os.length === 0 && w.host.length === 0) return null;
+    return w;
+  }
+
+  static of(value: unknown): WorkerInfo | null {
+    const r = recordOf(value);
+    if (r === null) return null;
+    const w = new WorkerInfo();
+    w.id = str(r["id"]);
+    w.name = str(r["name"]);
+    w.kind = str(r["kind"]);
+    w.online = r["online"] === true;
+    w.stale = r["stale"] === true;
+    w.lastSeenMs = num(r["lastSeenMs"], 0);
+    w.lightcode = str(r["lightcode"]);
+    w.os = str(r["os"]);
+    w.arch = str(r["arch"]);
+    w.host = str(r["host"]);
+    w.cpus = num(r["cpus"], 0);
+    w.memoryMb = num(r["memoryMb"], 0);
+    for (const n of listOf(r["load"])) w.load.push(num(n, 0));
+    for (const value of listOf(r["agents"])) {
+      const agent = WorkerAgent.of(value);
+      if (agent !== null) w.agents.push(agent);
+    }
+    w.providers = strs(r["providers"]);
+    w.box = r["box"] === true;
+    w.hubSessions = num(r["hubSessions"], 0);
+    return w.id.length > 0 ? w : null;
   }
 }
 

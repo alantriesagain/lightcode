@@ -11,7 +11,7 @@ import { trail } from "@lightstart/lib/log.ts";
 import { TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
 import { processAlive } from "../peers/daemon.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage, WorkerInfo } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
 
 export class HubAnswer {
@@ -399,6 +399,20 @@ export class HubClient {
     for (const v of listOf(r["children"])) {
       const c = HubChild.of(v);
       if (c !== null) out.push(c);
+    }
+    return out;
+  }
+
+  /** The workers the hub polls, with what each last answered; empty when none answers. */
+  async workers(): Promise<WorkerInfo[]> {
+    const a = await this.call("GET", "/api/workers", null);
+    const out: WorkerInfo[] = [];
+    if (!a.ok) return out;
+    const r = recordOf(parseJson(a.text));
+    if (r === null) return out;
+    for (const v of listOf(r["workers"])) {
+      const w = WorkerInfo.of(v);
+      if (w !== null) out.push(w);
     }
     return out;
   }

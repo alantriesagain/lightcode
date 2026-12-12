@@ -145,6 +145,15 @@ attaches. One timer reads every child every 15 ms. `GET /api/attach` streams the
 sizes its terminal to the client's, `POST /api/input` and `/api/resize` carry its keys and size, and
 `GET /api/children` lists them. On stop the hub stops its children; their sessions resume later.
 
+The hub also knows its workers (`src/hub/workers.ts`): every 30 seconds it runs
+`lightcode --node-info` on each registered `ssh` or `vm` device over the device's shared connection,
+one device at a time, and `GET /api/workers` answers what each reported: the lightcode version, the
+OS, architecture, host, CPUs, memory and load, the agents with their versions and logins, the harness
+providers, whether it has a box, and the sessions its own hub serves. A stopped VM is not started to
+ask. A device that stops answering keeps its last answer with `stale` set; one that never answered is
+not listed. The answer is its own route rather than part of `/api/state`, because the node
+description is large and changes at its own pace, while `/api/state` stays the live lightcodes.
+
 Every lightcode serves a small control endpoint of its own (`src/hub/control.ts`): `GET
 /control/state`, and `POST /control/send` and `/control/access`, behind its own token. It registers
 with the hub when the hub is new, when its folder, project, agent, session, state or title moves, and

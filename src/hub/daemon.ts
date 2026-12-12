@@ -18,6 +18,7 @@ import { AccessAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenR
 import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "../conversation/journal-types.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
+import { Workers, WORKERS_INTERVAL_MS } from "./workers.ts";
 
 const MAX_BODY = 1048576;
 /** How long one session gets to answer with its open requests; past it, that session is skipped. */
@@ -30,6 +31,12 @@ export class HubOptions {
   childCommand: string[] = [process.execPath];
   /** The build this hub reports (the running build unless a test gives another). */
   build = BUILD_ID;
+  /** The store whose device registry the workers come from ("" for the store the hub runs over). */
+  storeRoot = "";
+  /** How often the workers are polled (0 for 30 s). */
+  workerIntervalMs = WORKERS_INTERVAL_MS;
+  /** A worker poller a test gives instead of one over the store; null builds one. */
+  workers: Workers | null = null;
 }
 
 /** The state file the hub writes and a lightcode reads. */
@@ -76,6 +83,7 @@ export class Hub {
   readonly paths: HubPaths;
   readonly tasks: TaskBook;
   readonly children: HubChildren;
+  readonly workers: Workers;
   readonly token = newToken();
   readonly startedMs = Date.now();
   readonly build: string;
@@ -88,12 +96,13 @@ export class Hub {
   /** Hears that the hub stopped (stop was asked, or its state file went away). */
   onStop: (() => void) | null = null;
 
-  constructor(paths: HubPaths, recordsRoot: string, childCommand: string[], build = "") {
+  constructor(paths: HubPaths, recordsRoot: string, childCommand: string[], build: string, workers: Workers) {
     this.paths = paths;
     this.build = build;
     this.tasks = new TaskBook(recordsRoot);
     this.children = new HubChildren(childCommand, (key: string) => this.pidOfKey(key), build);
     this.children.onLog = (line: string) => this.note(line);
+    this.workers = workers;
   }
 
   note(line: string): void {
@@ -115,6 +124,7 @@ export class Hub {
     chmodSync(this.paths.state, 0o600);
     this.stateWritten = true;
     this.children.start();
+    this.workers.start();
     this.note("listening on 127.0.0.1:" + String(port));
     return "";
   }
@@ -126,6 +136,7 @@ export class Hub {
   }
 
   stop(): void {
+    this.workers.stop();
     this.children.stop();
     const server = this.server;
     this.server = null;
@@ -498,6 +509,12 @@ export class Hub {
       const v: unknown = { children };
       return json(res, 200, v);
     }
+    if (req.method === "GET" && url.path === "/api/workers") {
+      const workers: unknown[] = [];
+      for (const w of this.workers.list()) workers.push(w.toJson());
+      const v: unknown = { workers };
+      return json(res, 200, v);
+    }
     if (req.method === "GET" && url.path === "/api/requests") {
       const requests: unknown[] = [];
       for (const request of await this.allRequests()) requests.push(request.toJson());
@@ -576,7 +593,9 @@ export const startHub = async (storeRoot: string, options: HubOptions): Promise<
   const running = readHubState(paths);
   if (running !== null && (await hubAnswers(running))) return "another hub is running (pid " + String(running.pid) + ", port " + String(running.port) + ")";
   const recordsRoot = options.recordsRoot.length > 0 ? options.recordsRoot : join(storeRoot, "records");
-  const hub = new Hub(paths, recordsRoot, options.childCommand, options.build);
+  const workersStore = options.storeRoot.length > 0 ? options.storeRoot : storeRoot;
+  const workers = options.workers !== null ? options.workers : new Workers(workersStore, options.workerIntervalMs);
+  const hub = new Hub(paths, recordsRoot, options.childCommand, options.build, workers);
   const why = await hub.start();
   return why.length > 0 ? why : hub;
 };
