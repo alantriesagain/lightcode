@@ -1,0 +1,171 @@
+// lightcode --serve-agent <agent> [--folder <path>] [--session <name>] [args]: a worker's agent
+// served over ACP on stdio (REMOTE.md, "An agent served by a worker"). Whatever the agent, the
+// client's ACP plugin drives it the same way: the harness answers ACP itself, opencode is
+// `opencode acp` passed straight through, and Claude Code is not built yet. stdout is the
+// protocol, so the mode's own log is a file; the folder is made and is the child's.
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
+import { BUILD } from "../build.ts";
+import { HarnessPaths } from "../harness/paths.ts";
+import { Store } from "../services/store.ts";
+import * as harnessMode from "./harness.ts";
+
+export const matches = (argv: readonly string[]): boolean => argv.includes("--serve-agent");
+
+/** The words `--serve-agent` takes: the agent, the folder and the session name, and the rest. */
+export class ServeAgentArgs {
+  agent = "";
+  folder = "";
+  session = "";
+  rest: string[] = [];
+}
+
+/** Read `argv`; a word without its value throws with what it needs. The host's entry hands `main`
+ * the words without `--serve-agent`, leaving the agent first; both forms parse. */
+export const parseServeAgent = (argv: readonly string[]): ServeAgentArgs => {
+  const a = new ServeAgentArgs();
+  const flagged = argv.includes("--serve-agent");
+  if (!flagged && argv.length > 0 && !argv[0].startsWith("--")) {
+    a.agent = argv[0];
+    for (let i = 1; i < argv.length; i++) {
+      const word = argv[i];
+      if (word === "--folder") {
+        const value = argv[i + 1];
+        if (value === undefined) throw new Error("--folder needs a path");
+        a.folder = value;
+        i++;
+        continue;
+      }
+      if (word === "--session") {
+        const value = argv[i + 1];
+        if (value === undefined) throw new Error("--session needs a name");
+        a.session = value;
+        i++;
+        continue;
+      }
+      a.rest.push(word);
+    }
+    if (a.agent.length === 0) throw new Error("--serve-agent needs an agent");
+    return a;
+  }
+  for (let i = 0; i < argv.length; i++) {
+    const word = argv[i];
+    if (word === "--serve-agent") {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) throw new Error("--serve-agent needs an agent");
+      a.agent = value;
+      i++;
+      continue;
+    }
+    if (word === "--folder") {
+      const value = argv[i + 1];
+      if (value === undefined) throw new Error("--folder needs a path");
+      a.folder = value;
+      i++;
+      continue;
+    }
+    if (word === "--session") {
+      const value = argv[i + 1];
+      if (value === undefined) throw new Error("--session needs a name");
+      a.session = value;
+      i++;
+      continue;
+    }
+    a.rest.push(word);
+  }
+  if (a.agent.length === 0) throw new Error("--serve-agent needs an agent");
+  return a;
+};
+
+/** The folder the agent runs in: `--folder`, else ~/lightcode-work/<session, else "default">. */
+export const folderFor = (a: ServeAgentArgs): string =>
+  a.folder.length > 0 ? a.folder : join(homedir(), "lightcode-work", a.session.length > 0 ? a.session : "default");
+
+/** Where `opencode` is: ~/.opencode/bin/opencode when there is one, else the PATH's. */
+const opencodePath = (home: string): string => {
+  const own = join(home, ".opencode", "bin", "opencode");
+  return existsSync(own) ? own : "opencode";
+};
+
+/** Run `opencode acp` in `folder`, its stdin ours and its output ours, and settle with its exit code. */
+const serveOpencode = (folder: string, command: string): Promise<number> =>
+  new Promise<number>((settle) => {
+    let child: ChildProcess;
+    try {
+      // The child's folder through the shell: a native spawn has no cwd of its own.
+      child = spawn("sh", ["-c", 'cd "$1" && exec "$2" acp', "sh", folder, command], { stdio: ["pipe", "inherit", "inherit"] });
+    } catch (err) {
+      log("cannot start opencode: " + (err instanceof Error ? err.message : String(err)));
+      settle(127);
+      return;
+    }
+    process.stdin.on("data", (chunk: Uint8Array) => {
+      try {
+        child.stdin?.write(chunk);
+      } catch {
+      }
+    });
+    process.stdin.on("end", () => {
+      try {
+        child.stdin?.end();
+      } catch {
+      }
+    });
+    const pass = (signal: "SIGTERM" | "SIGINT"): void => {
+      try {
+        child.kill(signal);
+      } catch {
+      }
+    };
+    process.on("SIGTERM", () => pass("SIGTERM"));
+    process.on("SIGINT", () => pass("SIGINT"));
+    let done = false;
+    const finish = (code: number): void => {
+      if (done) return;
+      done = true;
+      settle(code);
+    };
+    child.on("error", (err: Error) => {
+      log("cannot start opencode: " + err.message);
+      finish(127);
+    });
+    child.on("exit", (code: number | null) => finish(code === null ? 1 : code));
+  });
+
+export const main = async (argv: readonly string[]): Promise<number> => {
+  let a: ServeAgentArgs;
+  try {
+    a = parseServeAgent(argv);
+  } catch (err) {
+    process.stderr.write("lightcode serve-agent: " + (err instanceof Error ? err.message : String(err)) + "\n");
+    return 2;
+  }
+  if (a.agent === "claude") {
+    process.stderr.write("serving Claude Code over ACP is not built yet\n");
+    return 2;
+  }
+  if (a.agent !== "harness" && a.agent !== "opencode") {
+    process.stderr.write("unknown agent " + a.agent + "; one of harness, opencode, claude\n");
+    return 2;
+  }
+  const folder = folderFor(a);
+  try {
+    mkdirSync(folder, { recursive: true });
+  } catch (err) {
+    process.stderr.write("lightcode serve-agent: cannot make " + folder + ": " + (err instanceof Error ? err.message : String(err)) + "\n");
+    return 1;
+  }
+  if (a.agent === "harness") {
+    // The harness reads the folder it runs in; a native process has no chdir through spawn, so
+    // move this one and call the same entry `--harness` does.
+    process.chdir(folder);
+    return harnessMode.main(["--harness", ...a.rest]);
+  }
+  nameLog("lightcode-serve-agent");
+  openLogIn(new HarnessPaths(Store.defaultRoot()).logsDir(), 10);
+  log(BUILD + " serve-agent opencode; folder " + folder);
+  return serveOpencode(folder, opencodePath(homedir()));
+};

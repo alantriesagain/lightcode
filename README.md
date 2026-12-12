@@ -480,6 +480,13 @@ worker allows it, and run the agents' installers. A missing binary prints the
 client: `--login` opens an `ssh -t` terminal on the worker and the user types there. Every step can
 run again safely, and the run exits 0 only when the worker is ready.
 
+A worker serves an agent over ACP with `lightcode --serve-agent <agent>`: the protocol is on its
+stdio, so the client's ACP plugin drives it like an agent on its own machine. `harness` answers ACP
+itself, `opencode` is `opencode acp` passed straight through, and `claude` is not built yet.
+`--folder <path>` is the folder the agent runs in, made when missing, by default
+`~/lightcode-work/<session, else "default">` with the session named by `--session`. The mode's own
+log is a file, never stdout.
+
 ## Peers: the machines on your network
 
 lightcode shares a machine's repositories with the machines paired with it over the LAN, in place and read-only, and the other side fetches. Each machine runs one daemon (`lightcode --peers-daemon`, started by the app when the bridge is in use or asked for) that serves git's smart HTTP protocol out of the shared checkouts, announces itself over mDNS (avahi on Linux, dns-sd on macOS) and keeps a registry under `~/.lightcode/peers/`: its keypair, the peers it paired with and their tokens, what it shares. Nothing is written into a repository, and a working tree is never touched: a fetch writes refs.
