@@ -142,7 +142,8 @@ export const harnessMain = (storeRoot: string, args: string[], build: string, bu
       if (got.status === 200) for (const v of listOf(recordOf(parseJson(got.body))?.["data"])) ids.add(str(recordOf(v)?.["id"]));
       for (const p of r.providers) {
         const key = auth.keyFor(p);
-        process.stdout.write(p.name + " (" + p.id + "): " + (key.length > 0 ? "key set" : "no key: set " + p.keyEnv + " or run lightcode --harness-auth " + p.id) + "\n");
+        const says = p.auth === "none" ? "no key needed" : key.length > 0 ? "key set" : "no key: set " + p.keyEnv + " or run lightcode --harness-auth " + p.id;
+        process.stdout.write(p.name + " (" + p.id + "): " + says + "\n");
         for (const m of r.models) {
           if (m.provider !== p.id) continue;
           const note = p.id === "opencode" && ids.size > 0 && !ids.has(m.id) ? "  (not enabled for this key)" : "";
@@ -182,14 +183,14 @@ export const harnessMain = (storeRoot: string, args: string[], build: string, bu
     const fixture = argValue(args, "--harness-fake");
     const registry = registryFor(config, fixture !== null);
     const fake = fixture !== null ? FakeClient.fromFile(fixture) : null;
-    // The model a session starts on: the config's, else the fake's with a fixture, else the first whose provider has a key.
+    // The model a session starts on: the config's, else the fake's with a fixture, else the first whose provider is usable.
     if (registry.model(config.model) === null) {
       config.model = "";
       if (fixture !== null) config.model = "fake/fake";
       else
         for (const m of registry.models) {
           const p = registry.provider(m.provider);
-          if (p !== null && auth.keyFor(p).length > 0) {
+          if (p !== null && auth.usable(p)) {
             config.model = m.modelValue();
             break;
           }

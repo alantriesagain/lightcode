@@ -25,6 +25,11 @@ export class Auth {
     return entry !== null ? str(entry["key"]) : "";
   }
 
+  /** Whether `p` can be used: a provider with `"auth": "none"` needs no key, another needs one here. */
+  usable(p: Provider): boolean {
+    return p.auth === "none" || this.keyFor(p).length > 0;
+  }
+
   /** Keep `key` for provider `id` in the file, readable by the user alone. */
   writeKey(id: string, key: string): void {
     const root = recordOf(parseJson(readTextOr(this.path, "{}"))) ?? {};

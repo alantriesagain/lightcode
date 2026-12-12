@@ -28,6 +28,8 @@ export class Provider {
   anthropicExtras: boolean;
   /** The API its models speak unless a model says otherwise. */
   api = ANTHROPIC_API;
+  /** "none" for a provider reached without a key (a relay adds it): no key is read and no auth header sent. */
+  auth = "";
 
   constructor(id: string, name: string, baseUrl: string, keyEnv: string, anthropicExtras: boolean) {
     this.id = id;

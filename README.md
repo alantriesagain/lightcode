@@ -332,6 +332,12 @@ Another provider is an entry of `harness.providers`, speaking the Anthropic Mess
 "OPENROUTER_API_KEY", "models": [{"id": "qwen/qwen3-coder", "context": 262144}]}`, a model's
 `"thinking"` being `toggle` (`thinking: {type}`) or `effort` (`reasoning_effort`).
 
+A provider with `"auth": "none"` is reached without a key: none is looked up and no auth header is
+sent. That is how a client uses a relay on a worker, with the forwarded port and the provider's id
+as its base URL: `"relay": {"baseUrl": "http://127.0.0.1:<port>/anthropic", "auth": "none",
+"models": [{"id": "claude-sonnet-5"}]}`, where `<port>` is an `ssh -L <port>:127.0.0.1:7470 <worker>`
+forward and `lightcode --relay` on the worker holds the key.
+
 Its tools are named as Claude Code names them: Read, Write, Edit, Bash, Grep, Glob, LS, Skill,
 WebFetch, WebSearch and Task (a subagent: the task run as a session of its own on the same model,
 its report the call's result), and lightcode's own over its MCP server (AskUser and PresentPlan in the

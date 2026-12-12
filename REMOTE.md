@@ -248,9 +248,9 @@ An agent on the same machine as the folder keeps its own tools, as today.
 
 `lightcode --relay` on a worker listens on its loopback and forwards model requests to the
 provider's API, adding the key it holds. The client's harness reaches it through the link and names
-the forwarded port as a provider's `baseUrl`, with no key. The harness accepts a provider with no
-key and then sends no auth header (today `src/harness/model/anthropic.ts:208` and `openai.ts:247`
-refuse). A compromised client can use the relay while linked, and cannot read the key.
+the forwarded port as a provider's `baseUrl`, with no key. A provider with `"auth": "none"` reads no
+key and sends no auth header. A compromised client can use the relay while linked, and cannot read
+the key.
 
 This is how the client's own harness, and its titles and summaries, run with no key on the client.
 A Claude Code subscription is used through Claude Code alone, so it is reached as an agent served by

@@ -205,8 +205,9 @@ export class AnthropicClient {
     const provider = model !== null ? this.registry.provider(model.provider) : null;
     if (model === null || provider === null) return failed("no model " + req.model);
     const base = model.baseUrl.length > 0 ? model.baseUrl : provider.baseUrl;
-    const key = this.auth.keyFor(provider);
-    if (key.length === 0) return failed("no key for " + provider.name + ": set " + provider.keyEnv + " or run lightcode --harness-auth " + provider.id);
+    const keyless = provider.auth === "none";
+    const key = keyless ? "" : this.auth.keyFor(provider);
+    if (!keyless && key.length === 0) return failed("no key for " + provider.name + ": set " + provider.keyEnv + " or run lightcode --harness-auth " + provider.id);
     const body = requestBody(req, model, provider);
     for (let attempt = 1; ; attempt++) {
       if (abort.aborted) return new StreamEnd(CANCELLED);
@@ -232,9 +233,9 @@ export class AnthropicClient {
       r.headers = [
         ["content-type", "application/json"],
         ["accept", "text/event-stream"],
-        ["x-api-key", key],
         ["anthropic-version", VERSION],
       ];
+      if (!keyless) r.headers.push(["x-api-key", key]);
       r.body = body;
       const end = await http.start(r);
       abort.unwatch(stopper);

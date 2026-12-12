@@ -17,7 +17,7 @@ import { stampOf } from "@lightstart/lib/fs.ts";
 import { trail } from "@lightstart/lib/log.ts";
 
 const TIMEOUT_MS = 30000;
-const NO_KEY = "no model provider has a key: set one with lightcode --harness-auth <provider>";
+const NO_KEY = "no model provider is usable: set a key with lightcode --harness-auth <provider> or add a provider with \"auth\": \"none\"";
 
 /** A prepared registry, auth and client (a test): the production path over config.json is skipped. */
 export class CompleterOptions {
@@ -138,7 +138,7 @@ export class ProviderCompleter extends Completer {
       if (m !== null && this.keyed(registry, auth, m)) return m;
     }
     for (const p of registry.providers) {
-      if (auth.keyFor(p).length === 0) continue;
+      if (!auth.usable(p)) continue;
       const m = registry.firstOf(p.id);
       if (m !== null) return m;
     }
@@ -147,6 +147,6 @@ export class ProviderCompleter extends Completer {
 
   private keyed(registry: ModelRegistry, auth: Auth, m: ModelInfo): boolean {
     const p = registry.provider(m.provider);
-    return p !== null && auth.keyFor(p).length > 0;
+    return p !== null && auth.usable(p);
   }
 }

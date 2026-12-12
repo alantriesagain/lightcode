@@ -4,7 +4,7 @@
 // each session and prompt.
 //
 //   "harness": { "model": "anthropic/claude-sonnet-5", "effort": "high", "fetchModel": "anthropic/claude-haiku-4-5", "compactAt": 200000, "http": "node",
-//     (a provider with "api": "openai" speaks chat completions; a model's "api", "baseUrl", "thinking": "toggle" | "effort", "reasoningField")
+//     (a provider with "api": "openai" speaks chat completions; "auth": "none" is a provider reached without a key, its baseUrl a relay; a model's "api", "baseUrl", "thinking": "toggle" | "effort", "reasoningField")
 //     "search": { "order": ["searxng", "brave", "tavily", "exa", "google"], "searxng": "http://127.0.0.1:8080" },
 //     "browser": { "command": "" },
 //     "providers": { "mine": { "name": "Mine", "baseUrl": "https://host/anthropic", "keyEnv": "MINE_API_KEY",
@@ -70,11 +70,13 @@ export class HarnessConfig {
       if (provider === null) {
         provider = new Provider(id, str(p["name"]).length > 0 ? str(p["name"]) : id, str(p["baseUrl"]), str(p["keyEnv"]).length > 0 ? str(p["keyEnv"]) : id.toUpperCase().replace(/[^A-Z0-9]/g, "_") + "_API_KEY", p["anthropicExtras"] === true);
         if (str(p["api"]) === OPENAI_API) provider.api = OPENAI_API;
+        if (str(p["auth"]) === "none") provider.auth = "none";
         r.providers.push(provider);
       } else {
         if (str(p["baseUrl"]).length > 0) provider.baseUrl = str(p["baseUrl"]);
         if (str(p["keyEnv"]).length > 0) provider.keyEnv = str(p["keyEnv"]);
         if (typeof p["anthropicExtras"] === "boolean") provider.anthropicExtras = p["anthropicExtras"] === true;
+        if (str(p["auth"]) === "none") provider.auth = "none";
       }
       for (const v of listOf(p["models"])) {
         const m = recordOf(v);

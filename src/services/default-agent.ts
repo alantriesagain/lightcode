@@ -18,6 +18,6 @@ export const chooseAgent = (flag: string, configAgent: string, storeRoot: string
   const registry = ModelRegistry.builtIn();
   config.addProviders(registry);
   const auth = new Auth(new HarnessPaths(storeRoot).authPath());
-  for (const provider of registry.providers) if (auth.keyFor(provider).length > 0) return "harness";
+  for (const provider of registry.providers) if (auth.usable(provider)) return "harness";
   return claudeExecutable("", path, home) !== "claude" ? "claude" : "harness";
 };

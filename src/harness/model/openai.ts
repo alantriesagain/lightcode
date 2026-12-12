@@ -245,8 +245,9 @@ export class OpenAiClient {
     const model = this.registry.model(req.model);
     const provider: Provider | null = model !== null ? this.registry.provider(model.provider) : null;
     if (model === null || provider === null) return failed("no model " + req.model);
-    const key = this.auth.keyFor(provider);
-    if (key.length === 0) return failed("no key for " + provider.name + ": set " + provider.keyEnv + " or run lightcode --harness-auth " + provider.id);
+    const keyless = provider.auth === "none";
+    const key = keyless ? "" : this.auth.keyFor(provider);
+    if (!keyless && key.length === 0) return failed("no key for " + provider.name + ": set " + provider.keyEnv + " or run lightcode --harness-auth " + provider.id);
     const base = (model.baseUrl.length > 0 ? model.baseUrl : provider.baseUrl).replace(/\/+$/, "");
     const body = chatRequestBody(req, model);
     for (let attempt = 1; ; attempt++) {
@@ -273,8 +274,8 @@ export class OpenAiClient {
       r.headers = [
         ["content-type", "application/json"],
         ["accept", "text/event-stream"],
-        ["authorization", "Bearer " + key],
       ];
+      if (!keyless) r.headers.push(["authorization", "Bearer " + key]);
       r.body = body;
       const end = await http.start(r);
       abort.unwatch(stopper);
