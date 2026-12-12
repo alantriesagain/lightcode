@@ -22,6 +22,7 @@ export class InfoFields {
   modelId: string | null = null;
   knownWindow: number | null = null;
   mode: string | null = null;
+  device: string | null = null;
   contextInput: number | null = null;
   contextOutput: number | null = null;
   contextCacheRead: number | null = null;
@@ -336,6 +337,7 @@ const infoFieldsOf = (v: unknown): InfoFields | null => {
   f.modelId = stringOrNull(r.modelId);
   f.knownWindow = numberOrNull(r.knownWindow);
   f.mode = stringOrNull(r.mode);
+  f.device = stringOrNull(r.device);
   f.contextInput = numberOrNull(r.contextInput);
   f.contextOutput = numberOrNull(r.contextOutput);
   f.contextCacheRead = numberOrNull(r.contextCacheRead);

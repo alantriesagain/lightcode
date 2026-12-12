@@ -6,7 +6,7 @@
 // denying answers an error and leaves the file; an "allow for this session" lets the next Edit of
 // the tool through without a request; a path outside the session's folders is refused. With serve
 // off (or the plugin switched off) none of the tools is listed.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,6 +147,66 @@ const main = async (): Promise<void> => {
   const switchedNames = await listed(switchedUrl, switched.js.mcp.tokenFor("acp"));
   ok("switched off, nothing is listed", TOOLS.every((name) => !switchedNames.includes(name)));
   closeLightcode(switched);
+
+  // With serve "auto" (the default), the tools are on the server while the session's agent runs on a
+  // device and gone while it runs here. The ACP device entry sets the session's device in an info
+  // event before it asks for lightcode's MCP server, so the tools are listed by the time the agent
+  // lists them after session/new.
+  const devBase = mkdtempSync(join(tmpdir(), "lightcode-toolset-auto-"));
+  const devHome = join(devBase, "home");
+  const devStore = join(devBase, "store");
+  const devBin = join(devBase, "bin");
+  const devSshLog = join(devBase, "ssh.log");
+  const devRemoteLog = join(devBase, "remote.log");
+  const devLocalLog = join(devBase, "local.log");
+  mkdirSync(join(devHome, ".ssh"), { recursive: true });
+  mkdirSync(devStore);
+  mkdirSync(devBin);
+  writeFileSync(join(devStore, "devices.json"), JSON.stringify({ devices: [{ id: "worker", name: "Worker", kind: "ssh", address: "worker", via: "", role: "", trusted: true }], grants: [] }, null, 2) + "\n");
+  writeFileSync(join(devBin, "ssh"), ["#!/bin/sh", 'for a in "$@"; do printf "arg:%s\\n" "$a" >> "$SSH_LOG"; done', 'prev=""', 'cmd=""', 'for a in "$@"; do', '  if [ "$prev" = "-R" ]; then', '    case "$a" in', '      0:*) port="${a##*:}"; printf "Allocated port 41235 for remote forward to 127.0.0.1:%s\\n" "$port" >&2 ;;', '    esac', '  fi', '  prev="$a"', '  cmd="$a"', 'done', 'exec sh -c "$cmd"', ""].join("\n"));
+  chmodSync(join(devBin, "ssh"), 0o755);
+  process.env["HOME"] = devHome;
+  process.env["LIGHTCODE_HOME"] = devStore;
+  process.env["SSH_LOG"] = devSshLog;
+  process.env["PATH"] = devBin + ":" + (process.env["PATH"] ?? "");
+  const fake = join(process.cwd(), "test/fake-acp.mjs");
+  const auto = await openLightcode({
+    folder: realpathSync(folder),
+    hubRoot: devStore,
+    load: true,
+    plugins: {
+      acp: {
+        agents: {
+          local: { name: "Local", command: ["node", fake, "--log", devLocalLog] },
+          remote: { name: "Remote", device: "worker", command: ["node", fake, "--log", devRemoteLog] },
+        },
+      },
+      toolset: { serve: "auto" },
+    },
+    before: (w: Lightcode) => {
+      w.host.session.agentId.value = "local";
+    },
+  });
+  const autoConv = auto.host.conversation;
+  autoConv.prepare();
+  ok("the local entry starts", await until(() => autoConv.started && autoConv.sessionId.length > 0));
+  const autoUrl = await auto.js.mcp.start();
+  const autoToken = auto.js.mcp.tokenFor("acp");
+  const localNames = await listed(autoUrl, autoToken);
+  ok("with auto a local agent gets no tools", !localNames.includes("Read") && !localNames.includes("Bash"));
+
+  auto.host.session.useAgent("remote");
+  autoConv.prepare();
+  ok("the device entry starts", await until(() => autoConv.started && autoConv.info.device === "worker"));
+  const deviceNames = await listed(autoUrl, autoToken);
+  ok("the tools are listed once a device session starts", TOOLS.every((name) => deviceNames.includes(name)));
+
+  autoConv.stop();
+  ok("the device state clears when the agent stops", await until(() => autoConv.info.device === "", 5000));
+  const stoppedNames = await listed(autoUrl, autoToken);
+  ok("and the tools are gone", TOOLS.every((name) => !stoppedNames.includes(name)));
+  closeLightcode(auto);
+  rmSync(devBase, { recursive: true, force: true });
 
   rmSync(folder, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });

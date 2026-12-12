@@ -24,6 +24,14 @@ export const answerTools = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       rt.toolsDirty = true;
       return answer(null);
     }
+    case "tools.remove": {
+      // Drop plugin `owner`'s tool `name`: its agent no longer sees it (the ACP plugin's device state makes the toolset come and go).
+      const tool = str(a[1]);
+      const before = mcp.tools.length;
+      mcp.tools = mcp.tools.filter((t) => !(t.owner === str(a[0]) && t.name === tool));
+      if (mcp.tools.length !== before) rt.toolsDirty = true;
+      return answer(null);
+    }
     case "tools.onCancel": {
       // A tool call registered what ends its work when the agent cancels it.
       rt.setToolCancel(str(a[0]), num(a[1]), num(a[2]));
@@ -73,6 +81,7 @@ export const NAMESPACE_TOOLS = new PreludePart("tools", `        add: (t) =>
               failed(e);
             }
           }), Array.from(t.except ?? [], String)),
+        remove: (name) => call("tools.remove", id, String(name)),
         server: () => later("tools.server", id),
         serverFor: (names) => later("tools.serverFor", id, Array.from(names ?? [], String)),
 `);

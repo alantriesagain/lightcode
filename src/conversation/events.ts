@@ -61,6 +61,7 @@ const setInfo = (info: StatusInfo, f: InfoFields): void => {
   if (f.modelId !== null) info.modelId = f.modelId;
   if (f.knownWindow !== null) info.knownWindow = f.knownWindow;
   if (f.mode !== null) info.mode = f.mode;
+  if (f.device !== null) info.device = f.device;
   if (f.contextInput !== null) info.contextInput = f.contextInput;
   if (f.contextOutput !== null) info.contextOutput = f.contextOutput;
   if (f.contextCacheRead !== null) info.contextCacheRead = f.contextCacheRead;

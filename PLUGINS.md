@@ -443,8 +443,10 @@ worker so the agent still gets the tools. With no `command`, the worker's lightc
 `$HOME/.local/bin/lightcode --serve-agent <agent> --session <name>`, where the agent is `serves`
 (`harness` or `opencode`) and the session name is a short hash of the folder. `session/new` names the
 worker's folder for the session (`<home>/lightcode-work/<name>`), and the entry's `sessions` and
-`forget` commands run on the worker. A device entry is not checked for liveness on this machine and
-takes no new folders from here. For example:
+`forget` commands run on the worker. `session/new` carries the folder's `AGENTS.md`, `CLAUDE.md`,
+`.claude/CLAUDE.md` and `.claude/rules/*.md` as `_meta.lightcode.context`, which the harness puts where
+its context files go. A device entry is not checked for liveness on this machine and takes no new
+folders from here. For example:
 
 ```json
 { "id": "harness@lc-mac", "name": "Harness on lc-mac", "device": "vm-lc-mac@Alans-MacBook-Pro.local", "serves": "harness" }
@@ -835,7 +837,7 @@ phase, the agent's events) and the screen as it was.
 | `folders` | `/add-folder [path]` adds a folder the agent may write in (a `~` expanded, a relative path from the session's first folder) and says the agent gets it when its turn ends; with no path it lists the session's folders | | |
 | `assistant` | the assistant's tools, offered only where its section has `enabled` true (which `lightcode --assistant` writes): `Sessions`, `Session`, `Cost`, `Outcomes`, `Projects`, `Tasks`, `RecordsGuide`, `Live`, `Send`, `AddTask`, `UpdateTask` over the records and the hub | `enabled` (false by default) | |
 | `box` | host actions: `HostAction` asks the user to run a command only the host can run (an install, a deploy), and runs it in the session's folder when approved, or without asking when `approve` is `never`; an action with an argument has it matched, quoted and shown; `/box` lists the configured actions | `hostActions` (`run`, `description`, `timeoutMs`, `arg` as a glob, `approve`, `show` for each) | |
-| `toolset` | lightcode's tool set for an agent on another machine (REMOTE.md, "The tools"): `Read`, `Write`, `Edit`, `Bash`, `BashOutput`, `BashStop`, `Grep`, `Glob` and `LS` served over the MCP server, run in the session's folder through `api.toolset`, each Write, Edit, Bash or BashStop approved as the session's permission rules and the request panel decide, and a path outside the folder refused unless an allow rule names it; kept from Claude Code, which has its own | `serve` (`off` by default, `on` to serve) | the calls allowed for the session |
+| `toolset` | lightcode's tool set for an agent on another machine (REMOTE.md, "The tools"): `Read`, `Write`, `Edit`, `Bash`, `BashOutput`, `BashStop`, `Grep`, `Glob` and `LS` served over the MCP server, run in the session's folder through `api.toolset`, each Write, Edit, Bash or BashStop approved as the session's permission rules and the request panel decide, and a path outside the folder refused unless an allow rule names it; kept from Claude Code, which has its own | `serve` (`auto` by default: served while the session's agent runs on a device; `on` and `off` force it) | the calls allowed for the session |
 | `harness` | lightcode's tools for the agent to probe and reshape lightcode itself, over the MCP server: `screen`, `state`, `log`, `api`, `check`, `reload`, `config` (The harness, above) | | |
 | `languages` | JavaScript, TypeScript, JSON, CSS, HTML, Markdown | | |
 | `emacs` | the emacs keymap, in use unless config.json or /keymap says otherwise: Ctrl+F/B, Ctrl+P/N, Alt+D, Alt+< and Alt+>; the composer has readline's other keys already | | |

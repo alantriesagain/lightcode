@@ -1,8 +1,9 @@
 // lightcode's tool set served to an agent on another machine (REMOTE.md, "The tools"): Read, Write,
 // Edit, Bash, BashOutput, BashStop, Grep, Glob and LS, the harness's own file and shell tools, run on
-// the client in the session's folder through api.toolset. The plugin's section turns it on
-// ({ "plugins": { "toolset": { "serve": "on" } } }); it is off by default, and its tools are kept
-// from Claude Code, which has its own.
+// the client in the session's folder through api.toolset. The plugin's section says when it serves
+// ({ "plugins": { "toolset": { "serve": "auto" } } }): "auto" (the default) serves while the session's
+// agent runs on a device, "on" and "off" force it. Its tools are kept from Claude Code, which has its
+// own.
 //
 // Read, Grep, Glob, LS and BashOutput run at once. Write, Edit, Bash and BashStop follow the
 // session's permission rules when they decide (allow or deny); otherwise the call opens a request in
@@ -38,10 +39,11 @@ const { obj, str } = lightcode.util;
 
 lightcode.plugin({
   id: "toolset",
-  defaults: () => ({ serve: "off" }),
+  defaults: () => ({ serve: "auto" }),
   activate(api) {
     const section = obj(api.settings.section());
-    if (section === null || str(section["serve"]) !== "on") return;
+    const serve = section !== null && str(section["serve"]).length > 0 ? str(section["serve"]) : "auto";
+    if (serve === "off") return;
 
     /** The calls let through for the rest of the session: a tool's name, or "Bash <first word>". */
     let allowed: string[] = [];
@@ -152,18 +154,36 @@ lightcode.plugin({
       return answered(result);
     };
 
-    for (const tool of api.toolset.list()) {
-      if (!NAMES.includes(tool.name)) continue;
-      const category = CATEGORY[tool.name] ?? "";
-      api.tools.add({
-        name: tool.name,
-        category: category,
-        description: tool.description,
-        input: tool.input,
-        except: ["claude"],
-        call: (args: Record<string, unknown>) => run(tool.name, args),
-      });
-    }
+    const tools = api.toolset.list().filter((tool) => NAMES.includes(tool.name));
+
+    /** Whether the tools are on the server now. */
+    let serving = false;
+
+    /** Serve when `serve` says so: "on" always, "auto" while the chosen agent runs on a device. */
+    const sync = (): void => {
+      const device = serve === "on" ? "forced" : serve === "auto" ? api.state.info().lightcode.device : "";
+      const want = device.length > 0;
+      if (want === serving) return;
+      serving = want;
+      if (want) {
+        for (const tool of tools) {
+          api.tools.add({
+            name: tool.name,
+            category: CATEGORY[tool.name] ?? "",
+            description: tool.description,
+            input: tool.input,
+            except: ["claude"],
+            call: (args: Record<string, unknown>) => run(tool.name, args),
+          });
+        }
+      } else {
+        for (const tool of tools) api.tools.remove(tool.name);
+      }
+    };
+    sync();
+    // The ACP plugin sets the device in an info event when a device session starts and clears it when
+    // the agent stops, so this hears both and the tools follow.
+    api.on("conversationChanged", sync);
   },
 });
 

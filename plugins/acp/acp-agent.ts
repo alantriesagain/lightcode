@@ -16,6 +16,10 @@ import type { Setting, Option } from "./settings.ts";
 import { TaskCalls } from "./tasks.ts";
 import { approve, pathsOf } from "./approval.ts";
 
+/** A project instruction file's cap, and all of a device session's together: the harness's own (src/harness/prompt/context-files.ts). */
+const FILE_MAX = 32 * 1024;
+const ALL_MAX = 128 * 1024;
+
 export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls: TaskCalls): lightcode.AgentAdapter => {
   const entries: Record<string, Entry> = {};
   entries[id] = entry;
@@ -34,8 +38,19 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   let skillReads = 0;
   /** What the harness is told in `_meta.lightcode` with each session and prompt: the project's prompt text and whether the folder is trusted (an entry with `own`). */
   let harnessPrompt = "";
-  /** lightcode's _meta for its own agent: the project's prompt and trust, and `side` on a side question's fork. */
-  const metaOf = (side = false): Record<string, unknown> => (entry.own ? { _meta: { lightcode: side ? { systemPrompt: harnessPrompt, trusted: api.harness.info().trusted, side: true } : { systemPrompt: harnessPrompt, trusted: api.harness.info().trusted } } } : {});
+  /** A device entry's project instructions, gathered here and sent in `_meta.lightcode.context` ("" for a local entry). */
+  let projectContext = "";
+  /** lightcode's _meta for its own agent: the project's prompt and trust, `side` on a side question's fork, and a device's project instructions. */
+  const metaOf = (side = false): Record<string, unknown> => {
+    const lightcode: Record<string, unknown> = {};
+    if (entry.own) {
+      lightcode["systemPrompt"] = harnessPrompt;
+      lightcode["trusted"] = api.harness.info().trusted;
+      if (side) lightcode["side"] = true;
+    }
+    if (entry.device.length > 0) lightcode["context"] = projectContext;
+    return Object.keys(lightcode).length > 0 ? { _meta: { lightcode } } : {};
+  };
   /** The sessions listed last, the folder and when, and whether a listing is under way. */
   let listed: lightcode.AgentSession[] = [];
   let listedFolder = "";
@@ -158,6 +173,43 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       h = Math.imul(h, 16777619);
     }
     return (h >>> 0).toString(16);
+  };
+
+  /** A device entry's project instructions, gathered here as the harness reads them (order and caps), as the harness's context section: `<file path>` blocks joined by blank lines. */
+  const contextFor = (folder: string): string => {
+    const blocks: string[] = [];
+    const seen: string[] = [];
+    let total = 0;
+    const add = (path: string, read: string): boolean => {
+      let text = read.trim();
+      if (text.length === 0 || seen.includes(text)) return true;
+      if (text.length > FILE_MAX) text = text.slice(0, FILE_MAX) + "\n[… cut at " + String(FILE_MAX) + " characters]";
+      if (total + text.length > ALL_MAX) return false;
+      total += text.length;
+      seen.push(text);
+      blocks.push('<file path="' + path + '">\n' + text + "\n</file>");
+      return true;
+    };
+    for (const name of ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md"]) {
+      const path = folder + "/" + name;
+      const text = api.fs.text(path);
+      if (text !== null && !add(path, text)) return blocks.join("\n\n");
+    }
+    const rules = folder + "/.claude/rules";
+    const entries = api.fs.list(rules).filter((e) => e.file && e.name.endsWith(".md"));
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      const path = rules + "/" + e.name;
+      const text = api.fs.text(path);
+      if (text !== null && !add(path, text)) return blocks.join("\n\n");
+    }
+    return blocks.join("\n\n");
+  };
+
+  /** The device the agent runs on as the session's state: set when a device session starts, cleared when it stops ("" for here). */
+  const setDevice = (device: string): void => {
+    emit({ type: "info", fields: { device } });
+    flush();
   };
 
   /** The port an MCP URL names. */
@@ -1055,6 +1107,8 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     clearUi();
     if (code !== 0 && code !== -1) notice(entry.name + " ended (exit code " + String(code) + ")", "error");
     emit({ type: "process", state: "ended" });
+    // It no longer runs on its device: the state, and the tools that follow it, go.
+    if (entry.device.length > 0) emit({ type: "info", fields: { device: "" } });
     flush();
   };
 
@@ -1126,7 +1180,9 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       return launch(resolved(api, entry.command), { cwd: where, scoped: true }, then);
     }
     // A device entry runs in the worker's folder for the session; its command goes there, with a
-    // reverse forward of lightcode's MCP port when there is a server for the agent.
+    // reverse forward of lightcode's MCP port when there is a server for the agent. Its project
+    // instructions come from the folder here, which the worker does not have.
+    projectContext = contextFor(where);
     const name = sessionNameOf(where);
     const command = entry.command.length > 0 ? entry.command : serveCommand(name);
     const run = (home: string): void => {
@@ -1134,6 +1190,9 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
       remoteHome = home;
       const remoteFolder = home.replace(/\/+$/, "") + "/lightcode-work/" + name;
       cwd = remoteFolder;
+      // The session's state says where it runs before the tools are asked for, so the toolset has
+      // served them by the time the agent asks for its list after session/new.
+      setDevice(entry.device);
       api.tools.server().then(
         (s) => {
           if (mine !== starting) return;

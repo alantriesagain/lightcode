@@ -39,6 +39,7 @@ const main = async (): Promise<void> => {
   mkdirSync(bin);
   mkdirSync(folder);
   const real = realpathSync(folder);
+  writeFileSync(join(folder, "AGENTS.md"), "# Project rules\n\nKeep the tests green.\n");
   // The name and folder `--serve-agent` would make for the session on the worker.
   let h = 2166136261;
   for (let i = 0; i < real.length; i++) {
@@ -114,6 +115,8 @@ const main = async (): Promise<void> => {
   const params = fresh !== undefined && fresh.params !== undefined ? fresh.params : {};
   const cwd = String(params["cwd"]);
   eq("session/new names the worker's folder for the session", cwd, workerFolder);
+  const meta = params["_meta"] as { lightcode?: { context?: string } } | undefined;
+  ok("session/new carries the folder's AGENTS.md as the project context", String(meta?.lightcode?.context ?? "").includes("Keep the tests green.") && String(meta?.lightcode?.context ?? "").includes("AGENTS.md"));
   const servers = Array.isArray(params["mcpServers"]) ? (params["mcpServers"] as { url?: string; headers?: { name: string; value: string }[] }[]) : [];
   eq("the MCP server is the worker port ssh allocated, with its token", servers.length === 1 ? [String(servers[0].url), String(servers[0].headers?.[0]?.name), String(servers[0].headers?.[0]?.value).slice(0, 7)].join(" ") : "none", "http://127.0.0.1:41234/mcp Authorization Bearer ");
   const argv = readFileSync(sshLog, "utf8").split("\n");
@@ -181,6 +184,8 @@ const main = async (): Promise<void> => {
   ok("the local entry makes its session", await until(() => c2.started && c2.sessionId.length > 0));
   const local = messages(localLog).find((m) => m.method === "session/new");
   ok("a local entry names this folder and gets no worker forward", String(local?.params?.["cwd"]) === real && readFileSync(sshLog, "utf8") === beforeSsh);
+  const localMeta = local?.params?.["_meta"] as { lightcode?: { context?: string } } | undefined;
+  ok("a local entry sends no project context", localMeta?.lightcode?.context === undefined);
   closeLightcode(w2);
 
   rmSync(base, { recursive: true, force: true });

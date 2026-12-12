@@ -171,7 +171,7 @@ declare namespace lightcode {
     prompt_cache: { warm: boolean; caching_observed: boolean; ttl: string; expires_at: number; requests: number; misses: number; hit_ratio: number };
     effort: { level: string };
     rate_limits: { five_hour: { used_percentage: number; resets_at: number }; seven_day: { used_percentage: number; resets_at: number } };
-    lightcode: { branch: string; mode: string; activity: string; activity_ms: number; queued: number; reads: number; writes: number; execs: number; agents: number; calls: number; thinking_tokens: number };
+    lightcode: { branch: string; mode: string; device: string; activity: string; activity_ms: number; queued: number; reads: number; writes: number; execs: number; agents: number; calls: number; thinking_tokens: number };
   }
 
   /** What a status segment draws from. */
@@ -236,6 +236,7 @@ declare namespace lightcode {
     modelId: string;
     knownWindow: number;
     mode: string;
+    device: string;
     contextInput: number;
     contextOutput: number;
     contextCacheRead: number;
@@ -1008,6 +1009,8 @@ declare namespace lightcode {
      */
     tools: {
       add(tool: Tool): void;
+      /** Drop this plugin's tool `name`, if it has one. */
+      remove(name: string): void;
       /** Where the server listens, the headers that let this plugin's agent in, the tools it sees and a config file naming the server (Claude Code's --mcp-config shape, readable by the user alone; "" when it could not be written), once it listens; null with no tools for it, or when it cannot listen. */
       server(): Promise<{ url: string; headers: { name: string; value: string }[]; tools: { name: string; category: string }[]; file: string } | null>;
       /** The same server for this plugin's agent, its tools limited to the ones named (every tool it sees when the list is empty). */

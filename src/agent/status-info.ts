@@ -31,6 +31,8 @@ export class StatusInfo {
   effort = "";
   /** The CLI's permission mode ("bypassPermissions", "plan", …). */
   mode = "";
+  /** The registry device the agent runs on, a value the ACP plugin sets from an `info` event ("" here). */
+  device = "";
   contextInput = 0;
   contextOutput = 0;
   contextCacheRead = 0;
@@ -118,7 +120,7 @@ export class StatusInfo {
       prompt_cache: { warm: this.warm(now), caching_observed: this.cacheTtlMs > 0, ttl: this.cacheTtlMs >= 3600000 ? "1h" : "5m", expires_at: expires, requests: this.requests, misses: this.misses, hit_ratio: Math.round(this.hitRatio() * 100) / 100 },
       effort: { level: this.effort },
       rate_limits: { five_hour: { used_percentage: this.fiveHourPct, resets_at: this.fiveHourResets }, seven_day: { used_percentage: this.weekPct, resets_at: this.weekResets } },
-      lightcode: { branch: this.branch, mode: this.mode, activity: this.activity, activity_ms: this.activitySince > 0 ? Math.max(0, now - this.activitySince) : -1, queued: this.queued, reads: this.reads, writes: this.writes, execs: this.execs, agents: this.agents, calls: this.calls, thinking_tokens: this.thinking },
+      lightcode: { branch: this.branch, mode: this.mode, device: this.device, activity: this.activity, activity_ms: this.activitySince > 0 ? Math.max(0, now - this.activitySince) : -1, queued: this.queued, reads: this.reads, writes: this.writes, execs: this.execs, agents: this.agents, calls: this.calls, thinking_tokens: this.thinking },
     };
     return JSON.stringify(v);
   }
