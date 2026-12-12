@@ -130,6 +130,8 @@ export class OverviewWidget extends AnalyticsView {
     bind.add("overview.deviceType", ["char:+"], "type a device", (_key: KeyEvent) => host.deviceAddManual());
     bind.add("overview.devicePair", ["char:p"], "pair a phone", (_key: KeyEvent) => host.devicePair());
     bind.add("overview.deviceTest", ["char:t"], "test a device", (_key: KeyEvent) => host.deviceTest());
+    bind.add("overview.deviceForward", ["char:f"], "forward a port", (_key: KeyEvent) => host.deviceForward());
+    bind.add("overview.deviceUnforward", ["char:c"], "close a forward", (_key: KeyEvent) => host.deviceUnforward());
     bind.add("overview.deviceScan", ["char:s"], "scan for phones", (_key: KeyEvent) => host.deviceScan());
     bind.add("overview.deviceRename", ["char:n"], "rename a device", (_key: KeyEvent) => host.deviceRename());
     bind.add("overview.deviceRole", ["char:r"], "set a device role", (_key: KeyEvent) => host.deviceRole());

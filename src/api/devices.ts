@@ -8,7 +8,7 @@ import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { Ask } from "../conversation/requests.ts";
 import { DEVICE_PULL, DEVICE_PUSH, DEVICE_RUN, DEVICE_SYNC } from "../conversation/journal-types.ts";
-import { DeviceInfo, DeviceResult, Devices } from "../services/devices.ts";
+import { DeviceForward, DeviceInfo, DeviceResult, Devices } from "../services/devices.ts";
 import { Store } from "../services/store.ts";
 import { parseJson, recordOf, listOf } from "@lightstart/lib/json.ts";
 import { str, num, json, listText, objectText } from "./values.ts";
@@ -166,6 +166,35 @@ export const answerDevices = (rt: JsRuntime, name: string, a: unknown[]): HostAn
         return listText(out);
       })());
     }
+    case "devices.forward": {
+      const deviceId = str(a[1]);
+      const remote = num(a[2]);
+      const local = num(a[3]);
+      return rt.settled(str(a[0]), num(a[4]), (async (): Promise<string> => {
+        const pass = await allowed(rt, "DeviceForward", deviceId, "forward port " + String(remote) + " from " + deviceId, "127.0.0.1:" + String(remote));
+        if (typeof pass === "string") throw new Error(pass === "denied" ? "the user denied it" : pass);
+        const f = await pass.svc.forward(pass.device, remote, local > 0 ? local : 0);
+        return json(f.local);
+      })());
+    }
+    case "devices.unforward": {
+      const deviceId = str(a[1]);
+      const remote = num(a[2]);
+      return rt.settled(str(a[0]), num(a[3]), (async (): Promise<string> => {
+        const svc = serviceOf(rt);
+        const device = svc.find(deviceId);
+        if (device === null) throw new Error("unknown device: " + deviceId);
+        const closed = await svc.unforward(device, remote);
+        return closed ? "true" : "false";
+      })());
+    }
+    case "devices.forwards": {
+      return rt.settled(str(a[0]), num(a[1]), (async (): Promise<string> => {
+        const out: string[] = [];
+        for (const f of serviceOf(rt).forwards()) out.push(forwardText(f));
+        return listText(out);
+      })());
+    }
     case "devices.sync": {
       const deviceId = str(a[1]);
       return rt.settled(str(a[0]), num(a[2]), (async (): Promise<string> => {
@@ -183,6 +212,9 @@ export const answerDevices = (rt: JsRuntime, name: string, a: unknown[]): HostAn
   return null;
 };
 
+const forwardText = (f: DeviceForward): string =>
+  objectText(["device", "remote", "local", "since"], [json(f.device), String(f.remote), String(f.local), String(f.since)]);
+
 /** The `devices` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_DEVICES = new PreludePart("devices", `        list: () => later("devices.list", id),
         run: (device, command, cwd, timeoutMs) => later("devices.run", id, String(device), String(command), String(cwd ?? ""), Number(timeoutMs ?? 60000)),
@@ -190,4 +222,7 @@ export const NAMESPACE_DEVICES = new PreludePart("devices", `        list: () =>
         pull: (device, from, to) => later("devices.pull", id, String(device), String(from), String(to)),
         scan: (device) => later("devices.scan", id, String(device)),
         sync: (device) => later("devices.sync", id, String(device)),
+        forward: (device, remotePort, localPort) => later("devices.forward", id, String(device), Number(remotePort), Number(localPort ?? 0)),
+        unforward: (device, remotePort) => later("devices.unforward", id, String(device), Number(remotePort)),
+        forwards: () => later("devices.forwards", id),
 `);

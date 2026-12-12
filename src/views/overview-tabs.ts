@@ -879,6 +879,45 @@ export class OverviewHost extends ColumnTabHost {
     this.bump();
   }
 
+  /** `f` asks for a port on the selected device and opens a forward from it to the loopback here. */
+  deviceForward(): boolean {
+    if (this.pick !== null) return false;
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const svc = this.devicesSvc;
+    const d = this.selectedDevice();
+    if (svc === null || d === null || (d.kind !== "ssh" && d.kind !== "vm")) return false;
+    this.beginEdit("device-forward", "Forward a port from " + (d.name.length > 0 ? d.name : d.id) + ": ");
+    this.edit!.deviceId = d.id;
+    return true;
+  }
+
+  /** `c` closes one of the selected device's forwards. */
+  deviceUnforward(): boolean {
+    if (this.pick !== null) return false;
+    if (this.edit !== null) return false;
+    if (this.active().id !== "devices") return false;
+    const svc = this.devicesSvc;
+    const d = this.selectedDevice();
+    if (svc === null || d === null) return false;
+    const forwards = svc.forwardsOf(d.id);
+    if (forwards.length === 0) return false;
+    const items: SelectItem[] = [];
+    for (const f of forwards) items.push(new SelectItem(String(f.remote), String(f.remote) + " \u2192 http://127.0.0.1:" + String(f.local), ""));
+    this.openPick("Close a forward on " + (d.name.length > 0 ? d.name : d.id), items, (remote: string) => {
+      void (async (): Promise<void> => {
+        try {
+          await svc.unforward(d, Number(remote));
+          this.notice = "closed the forward of " + remote;
+        } catch (e) {
+          this.notice = e instanceof Error ? e.message : "could not close the forward";
+        }
+        this.bump();
+      })();
+    });
+    return true;
+  }
+
   /** `s` scans the selected SSH device, or this machine, for phones. */
   deviceScan(): boolean {
     if (this.pick !== null) return false;
@@ -1427,6 +1466,8 @@ export class OverviewHost extends ColumnTabHost {
     this.trustAt = out.length;
     out.push(trust);
     if (this.deviceTestId === d.id && this.deviceTestText.length > 0) out.push(this.headerLine(" test     " + truncate(this.deviceTestText, Math.max(4, width - 11))));
+    const forwards = this.devicesSvc !== null ? this.devicesSvc.forwardsOf(d.id) : [];
+    for (const f of forwards) out.push(this.headerLine(" forward  " + String(f.remote) + " \u2192 http://127.0.0.1:" + String(f.local)));
     this.pushGrants(out, d);
     this.pushDeviceEvents(out, d, width);
     this.pushPeerRepos(out, d, width);
@@ -1902,6 +1943,27 @@ export class OverviewHost extends ColumnTabHost {
       if (svc === null) return;
       svc.setRole(edit.deviceId, text);
       void this.pullDeviceList();
+      return;
+    }
+    if (edit.mode === "device-forward") {
+      const svc = this.devicesSvc;
+      const d = svc !== null ? svc.find(edit.deviceId) : null;
+      const port = Number(text);
+      if (svc === null || d === null) return;
+      if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+        this.notice = "a port is 1-65535";
+        this.bump();
+        return;
+      }
+      void (async (): Promise<void> => {
+        try {
+          const f = await svc.forward(d, port, 0);
+          this.notice = "forwarded " + String(f.remote) + " to http://127.0.0.1:" + String(f.local);
+        } catch (e) {
+          this.notice = e instanceof Error ? e.message : "could not forward the port";
+        }
+        this.bump();
+      })();
       return;
     }
     if (edit.mode === "device-trust") {

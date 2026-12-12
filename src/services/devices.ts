@@ -4,18 +4,25 @@
 // copying files, scanning for phones, copying the session's project with rsync). Every command is
 // bounded; a status is kept 30 s.
 import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { errorMessage, parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
 import { AddressLookup, Registry } from "../peers/index.ts";
 import {
+  controlCheck,
   controlExit as controlExitFor,
   controlOptions,
   controlPathFor,
   deviceSpawnArgv as spawnArgvFor,
   Forward,
+  forwardAddArgv,
+  forwardCancelArgv,
+  forwardSpec,
+  forwardStartArgv,
   SshLink,
   makeManager,
   scpOptions,
@@ -101,10 +108,39 @@ export class DeviceResult {
   }
 }
 
+/** One open port forward (REMOTE.md, "Previews"): a loopback port here to one on the device. */
+export class DeviceForward {
+  device = "";
+  remote = 0;
+  local = 0;
+  since = 0;
+  /** The `-L` spec the ssh connection carries: 127.0.0.1:local:127.0.0.1:remote. */
+  spec = "";
+
+  toJson(): unknown {
+    const v: unknown = { device: this.device, remote: this.remote, local: this.local, since: this.since };
+    return v;
+  }
+}
+
 class RegistryFile {
   devices: DeviceInfo[] = [];
   grants: DeviceGrant[] = [];
 }
+
+const isPort = (n: number): boolean => Number.isInteger(n) && n > 0 && n <= 65535;
+
+/** A free loopback port, asked of this machine. */
+const freeLocalPort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const server = createServer();
+    server.on("error", (e: Error) => reject(e));
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = address !== null && typeof address === "object" ? address.port : 0;
+      server.close(() => (port > 0 ? resolve(port) : reject(new Error("could not choose a local port"))));
+    });
+  });
 
 type Cache = { atMs: number; info: DeviceInfo };
 
@@ -231,10 +267,15 @@ export class Devices {
   vmManager: VmManager | null = null;
   /** Runs a `vm` device's ssh, scp or rsync; a test replaces it. */
   vmCommand: VmCommand = new VmCommand();
+  /** The forwards open now (REMOTE.md, "Previews"). */
+  private readonly openForwards: DeviceForward[] = [];
+  /** The ssh processes that made a forward's shared connection, closed on quit. */
+  private readonly forwardMasters = new Map<string, ChildProcess>();
 
   constructor(root: string, lookup: AddressLookup = new AddressLookup()) {
     this.root = root;
     this.lookup = lookup;
+    process.on("exit", () => this.closeForwardsNow());
   }
 
   get file(): string {
@@ -628,6 +669,143 @@ export class Devices {
   /** The argv that closes the shared connection to `d`. */
   controlExit(d: DeviceInfo): string[] {
     return controlExitFor(this.linkOf(d));
+  }
+
+  /** The forwards open now: a device's loopback port reached here (REMOTE.md, "Previews"). */
+  forwards(): DeviceForward[] {
+    const out: DeviceForward[] = [];
+    for (const f of this.openForwards) out.push(f);
+    return out;
+  }
+
+  /** The forwards open on `device`. */
+  forwardsOf(device: string): DeviceForward[] {
+    const out: DeviceForward[] = [];
+    for (const f of this.openForwards) if (f.device === device) out.push(f);
+    return out;
+  }
+
+  /** Run one ssh command for a forward, over a `vm` device's runner when it has one. */
+  private async forwardRun(d: DeviceInfo, args: string[], timeoutMs: number): Promise<{ code: number; out: string; err: string }> {
+    if (d.kind === "vm") {
+      const a = await this.vmCommand.run("ssh", args, timeoutMs);
+      return { code: a.code, out: a.out, err: a.err };
+    }
+    const a = await run("ssh", args, "", timeoutMs);
+    return { code: a.code, out: a.out, err: a.err };
+  }
+
+  /**
+   * Open a forward from `remotePort` on `d` to `localPort` here (0 lets lightcode pick a free one),
+   * over the device's shared connection, adding it to a connection already up or making one. Only
+   * loopback on both ends. Answers the forward; throws why it could not.
+   */
+  async forward(d: DeviceInfo, remotePort: number, localPort: number = 0): Promise<DeviceForward> {
+    if (d.kind !== "ssh" && d.kind !== "vm") throw new Error("a port forward runs on an ssh or vm device");
+    if (!isPort(remotePort)) throw new Error("the remote port must be 1-65535");
+    if (!Number.isInteger(localPort) || localPort < 0 || localPort > 65535) throw new Error("the local port must be 0-65535");
+    for (const f of this.openForwards) if (f.device === d.id && f.remote === remotePort) return f;
+    const local = localPort === 0 ? await freeLocalPort() : localPort;
+    const spec = forwardSpec(remotePort, local);
+    const link = this.linkOf(d);
+    const up = await this.forwardRun(d, controlCheck(link), 20000);
+    if (up.code !== 0) {
+      const master = await this.startForwardMaster(d, link, spec);
+      if (master.length > 0) throw new Error(master);
+    } else {
+      const added = await this.forwardRun(d, forwardAddArgv(link, spec), 20000);
+      if (added.code !== 0) throw new Error(added.err.trim().length > 0 ? added.err.trim() : "ssh could not open the forward");
+    }
+    const f = new DeviceForward();
+    f.device = d.id;
+    f.remote = remotePort;
+    f.local = local;
+    f.since = Date.now();
+    f.spec = spec;
+    this.openForwards.push(f);
+    return f;
+  }
+
+  /** Make the shared connection with the forward on it; "" when it came up, else why not. */
+  private startForwardMaster(d: DeviceInfo, link: SshLink, spec: string): Promise<string> {
+    return new Promise((resolve) => {
+      let why = "";
+      let done = false;
+      let child: ChildProcess;
+      try {
+        child = spawn("ssh", forwardStartArgv(link, spec).slice(1), { stdio: ["ignore", "ignore", "pipe"] });
+      } catch (e) {
+        resolve(errorMessage(e, "cannot start ssh"));
+        return;
+      }
+      const key = d.id;
+      const finish = (text: string): void => {
+        if (done) return;
+        done = true;
+        clearInterval(timer);
+        if (text.length > 0) {
+          try {
+            child.kill();
+          } catch {}
+          resolve(text);
+          return;
+        }
+        this.forwardMasters.set(key + "|" + spec, child);
+        resolve("");
+      };
+      child.stderr?.on("data", (chunk: Buffer) => {
+        why += chunk.toString("utf8");
+      });
+      child.on("exit", (code: number | null) => {
+        if (code !== 0) finish(why.trim().length > 0 ? why.trim() : "ssh exited with " + String(code));
+      });
+      const timer = setInterval(() => {
+        void this.forwardRun(d, controlCheck(link), 10000).then((a: { code: number; err: string }) => {
+          if (a.code === 0) finish("");
+          else if (why.trim().length > 0) finish(why.trim());
+        });
+      }, 100);
+      setTimeout(() => finish(why.trim().length > 0 ? why.trim() : "the shared connection did not come up"), 20000);
+    });
+  }
+
+  /** Close the forward of `d` for `remotePort`; false when none was open. */
+  async unforward(d: DeviceInfo, remotePort: number): Promise<boolean> {
+    let at = -1;
+    for (let i = 0; i < this.openForwards.length; i++) if (this.openForwards[i].device === d.id && this.openForwards[i].remote === remotePort) at = i;
+    if (at < 0) return false;
+    const f = this.openForwards[at];
+    this.openForwards.splice(at, 1);
+    const link = this.linkOf(d);
+    const a = await this.forwardRun(d, forwardCancelArgv(link, f.spec), 20000);
+    const master = this.forwardMasters.get(d.id + "|" + f.spec);
+    if (master !== undefined) {
+      this.forwardMasters.delete(d.id + "|" + f.spec);
+      try {
+        master.kill();
+      } catch {}
+    }
+    if (a.code !== 0) throw new Error(a.err.trim().length > 0 ? a.err.trim() : "ssh could not close the forward");
+    return true;
+  }
+
+  /** Close every forward now, synchronously, as the process ends. */
+  private closeForwardsNow(): void {
+    const list: DeviceForward[] = this.openForwards.slice();
+    this.openForwards.length = 0;
+    for (const f of list) {
+      const d = this.find(f.device);
+      if (d === null) continue;
+      try {
+        spawnSync("ssh", forwardCancelArgv(this.linkOf(d), f.spec).slice(1), { timeout: 5000, stdio: "ignore" });
+      } catch {}
+    }
+    this.forwardMasters.forEach((child: ChildProcess) => {
+      try {
+        child.kill();
+      } catch {}
+    });
+    this.forwardMasters.clear();
   }
 
   /** The ssh argv a `vm` device's commands use (REMOTE.md, "Virtual machines on a host"). */

@@ -106,6 +106,42 @@ export const controlExit = (link: SshLink): string[] => {
   return args;
 };
 
+/** Whether a shared connection is up: `ssh -O check`. */
+export const controlCheck = (link: SshLink): string[] => {
+  const args: string[] = ["ssh", "-O", "check"];
+  for (const option of link.options) args.push(option);
+  args.push(link.destination);
+  return args;
+};
+
+/** The `-L` spec of a forward that listens on this machine's loopback and reaches the device's loopback only. */
+export const forwardSpec = (remotePort: number, localPort: number): string =>
+  "127.0.0.1:" + String(localPort) + ":127.0.0.1:" + String(remotePort);
+
+/** The argv that adds a forward to a shared connection already up: `ssh -O forward -L ...`. */
+export const forwardAddArgv = (link: SshLink, spec: string): string[] => {
+  const args: string[] = ["ssh", "-O", "forward", "-L", spec];
+  for (const option of link.options) args.push(option);
+  args.push(link.destination);
+  return args;
+};
+
+/** The argv that opens a forward and, with controlOptions, makes the shared connection: `ssh -N -L ...`. */
+export const forwardStartArgv = (link: SshLink, spec: string): string[] => {
+  const args: string[] = ["ssh", "-N"];
+  for (const option of link.options) args.push(option);
+  args.push("-L", spec, link.destination);
+  return args;
+};
+
+/** The argv that closes a forward: `ssh -O cancel -L ...`. */
+export const forwardCancelArgv = (link: SshLink, spec: string): string[] => {
+  const args: string[] = ["ssh", "-O", "cancel", "-L", spec];
+  for (const option of link.options) args.push(option);
+  args.push(link.destination);
+  return args;
+};
+
 /** The port ssh printed after `-R 0:...`, 0 when the line is not one (or names no port). */
 export const parseAllocatedPort = (line: string): number => {
   const m = /Allocated port (\d+) for remote forward/.exec(line);

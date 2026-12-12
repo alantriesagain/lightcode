@@ -384,6 +384,17 @@ declare namespace lightcode {
     why: string;
   }
 
+  /** A port forward open now (REMOTE.md, "Previews"): a loopback port on the device reached at one here. */
+  interface DeviceForward {
+    device: string;
+    /** The port on the device. */
+    remote: number;
+    /** The loopback port here. */
+    local: number;
+    /** When it opened (epoch ms). */
+    since: number;
+  }
+
   interface LiveSession {
     pid: number;
     folder: string;
@@ -1286,6 +1297,12 @@ declare namespace lightcode {
       scan(device: string): Promise<Device[]>;
       /** Copy the session's project to an SSH device with rsync (`~/lightcode-devices/<project name>/`: its tracked and untracked files that git does not ignore, or its files minus node_modules, .git, dist and target when it is no repository), answering that folder. Only an SSH device takes it. */
       sync(device: string): Promise<DeviceResult>;
+      /** Open a forward from `remotePort` on the device to `localPort` here (0 picks a free one), over its shared SSH connection and on loopback at both ends: a server the agent starts there is reached at `http://127.0.0.1:<local>`. Asks like DeviceRun unless a grant covers the device; answers the local port, or an error. */
+      forward(device: string, remotePort: number, localPort?: number): Promise<number>;
+      /** Close the forward of `remotePort` on the device; false when none was open. */
+      unforward(device: string, remotePort: number): Promise<boolean>;
+      /** The forwards open now, every device's. */
+      forwards(): Promise<DeviceForward[]>;
     };
     peers: {
       /**

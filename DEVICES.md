@@ -50,6 +50,19 @@ else by its address, so a new DHCP lease does not break it. When an SSH connect 
 advertisement (`_ssh._tcp`), saves the new address and host name in `~/.lightcode/peers/peers.json`,
 and retries the command once.
 
+## Previews
+
+A server an agent starts on this machine is reached directly. One it starts on a device is reached
+through a port forward (REMOTE.md, "Previews"): a loopback port here to a loopback port there, over the
+device's shared SSH connection and on loopback at both ends. The Devices tab lists a device's
+forwards under it (`remote -> http://127.0.0.1:<local>`), `f` on a device asks for a port and opens
+one, and `c` closes one. An agent on a device has the `Port` tool for the same, and the `ports`
+plugin's section forwards ports named there when a device session starts:
+
+```json
+{ "plugins": { "ports": { "ports": [5173] } } }
+```
+
 ## For agents
 
 Every agent has the tools `Devices` (the list), `DeviceRun` (a shell line on a device), `DevicePush`
@@ -57,5 +70,7 @@ and `DevicePull` (copy files) and `DeviceSync` (copy the session's project to an
 rsync, into `~/lightcode-devices/<project name>` there; a scan lists the phones a device sees). The
 acts run outside the session's folder lock, so each opens a request of category `device` in the
 panel: allow once, allow for this session, allow for this project, always allow (the device becomes
-trusted), or deny. A scan only lists, so it does not ask. The journal records each call (`device.run`
-and its kin: the device, the command or paths, the exit code, the time, who allowed it).
+trusted), or deny. A scan only lists, so it does not ask. An agent on a device also has `Port`,
+which forwards a port from that device and answers the URL here; opening a forward asks like
+`DeviceRun`, while closing one does not. The journal records each call (`device.run` and its kin: the
+device, the command or paths, the exit code, the time, who allowed it).
