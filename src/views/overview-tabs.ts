@@ -1290,7 +1290,7 @@ export class OverviewHost extends ColumnTabHost {
     main.add(selected ? "\u25b8 " : "  ", selected ? VALUE : MUTED);
     main.add(mark + " ", found ? MUTED : color);
     main.add(padEnd(d.name.length > 0 ? d.name : d.id, 16) + " ", selected ? VALUE : found ? MUTED : VALUE);
-    main.add(padEnd(d.kind, 7) + " ", MUTED);
+    main.add(padEnd(this.deviceKind(d), 7) + " ", MUTED);
     main.add(truncate(d.address.length > 0 ? d.address : "-", Math.max(4, width - 28)), MUTED);
     out.push(main);
     const parts: string[] = [];
@@ -1411,7 +1411,7 @@ export class OverviewHost extends ColumnTabHost {
     title.add(" " + truncate(d.name.length > 0 ? d.name : d.id, Math.max(4, width - 2)), VALUE);
     if (title.runs.length > 0) title.runs[0].bold = true;
     out.push(title);
-    out.push(this.headerLine(" kind     " + d.kind + " \u00b7 " + this.deviceState(d)));
+    out.push(this.headerLine(" kind     " + this.deviceKind(d) + " \u00b7 " + this.deviceState(d)));
     out.push(this.headerLine(" address  " + truncate(d.address.length > 0 ? d.address : "-", Math.max(4, width - 11))));
     if (d.host.length > 0) out.push(this.headerLine(" host     " + truncate(d.host, Math.max(4, width - 11))));
     out.push(this.headerLine(" via      " + (d.via.length > 0 ? d.via : "-")));
@@ -1431,6 +1431,11 @@ export class OverviewHost extends ColumnTabHost {
     this.pushDeviceEvents(out, d, width);
     this.pushPeerRepos(out, d, width);
     return out;
+  }
+
+  private deviceKind(d: DeviceInfo): string {
+    if (d.kind !== "vm") return d.kind;
+    return d.via.length > 0 ? "vm on " + d.via : "vm here";
   }
 
   private deviceState(d: DeviceInfo): string {

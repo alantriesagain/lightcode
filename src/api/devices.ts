@@ -34,8 +34,8 @@ const serviceOf = (rt: JsRuntime): Devices => {
 
 const deviceText = (d: DeviceInfo): string =>
   objectText(
-    ["id", "name", "kind", "address", "host", "via", "role", "online", "model", "os", "state", "lastSeenMs", "trusted"],
-    [json(d.id), json(d.name), json(d.kind), json(d.address), json(d.host), json(d.via), json(d.role), String(d.online), json(d.model), json(d.os), json(d.state), String(d.lastSeenMs), String(d.trusted)],
+    ["id", "name", "kind", "address", "host", "via", "port", "role", "online", "model", "os", "state", "lastSeenMs", "trusted"],
+    [json(d.id), json(d.name), json(d.kind), json(d.address), json(d.host), json(d.via), String(d.port), json(d.role), String(d.online), json(d.model), json(d.os), json(d.state), String(d.lastSeenMs), String(d.trusted)],
   );
 
 const resultText = (r: DeviceResult): string =>

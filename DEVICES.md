@@ -11,6 +11,7 @@ grant covers it.
 | `local` | This machine, always listed. | A shell here. |
 | `ssh` | A machine over SSH: a host from `~/.ssh/config`, a paired peer from the peers bridge, or one typed. | `ssh` with the user's key (BatchMode, no password prompts). |
 | `android` | An Android phone, over USB or Wi-Fi (wireless debugging), attached here or to an `ssh` device (`via`). | `adb` (`adb -s <serial> ...`), and `fastboot` for a phone in fastboot mode; over the `via` device's SSH when it is attached there. |
+| `vm` | A Linux VM lightcode made with QEMU (`lightcode --vm`), on this machine or on a host (`via`). | `ssh` to `agent@127.0.0.1` on its host, on the VM's forwarded port, through the host as a jump when it is remote. |
 
 A phone over Wi-Fi is paired once (`adb pair <ip:port> <code>`, from the phone's wireless debugging
 screen) and reached with `adb connect <ip:port>`. lightcode finds phones offering it with
@@ -24,13 +25,20 @@ screen) and reached with `adb connect <ip:port>`. lightcode finds phones offerin
 {
   "devices": [
     { "id": "mac", "name": "MacBook", "kind": "ssh", "address": "alanleal@Alans-MacBook-Pro.local", "via": "", "role": "build machine", "trusted": false },
-    { "id": "redmi", "name": "Redmi", "kind": "android", "address": "192.168.15.40:37123", "via": "", "role": "test phone", "trusted": false }
+    { "id": "redmi", "name": "Redmi", "kind": "android", "address": "192.168.15.40:37123", "via": "", "role": "test phone", "trusted": false },
+    { "id": "vm-lc-mac@Alans-MacBook-Pro.local", "name": "lc-mac", "kind": "vm", "address": "lc-mac", "via": "alanleal@Alans-MacBook-Pro.local", "port": 2304, "role": "", "trusted": false }
   ],
   "grants": [
     { "device": "mac", "scope": "project", "project": "git-<root commit>", "until": 0 }
   ]
 }
 ```
+
+A `vm` device's `address` is the VM's name, `via` is its host (empty for this machine, else an SSH
+target or the id of an `ssh` device whose address is that target), and `port` is the VM's forwarded SSH
+port on that host. `lightcode --vm create` writes the entry; `lightcode --vm add <name> [--host <target>]`
+adds a VM made before it, reading the port from its `vm.json` on the host, and `lightcode --vm destroy`
+removes it. A stopped VM is started, and its SSH awaited, by the first run, push, pull or sync.
 
 A grant's `scope` is `session` (kept in memory for that session only, never written), `project` or
 `always` (the device's `trusted`). Status (online, model, OS, state, last seen) is checked when

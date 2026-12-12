@@ -7,9 +7,11 @@ import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
+import { errorMessage, parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
 import { AddressLookup, Registry } from "../peers/index.ts";
+import { makeManager, scpOptions, sshArgsFor, sshCommand, VmSshTarget } from "./vm/ssh.ts";
+import { VmManager } from "./vm/vms.ts";
 
 export class DeviceInfo {
   id = "";
@@ -19,6 +21,8 @@ export class DeviceInfo {
   /** The peer's mDNS host name (`<name>.local`), "" when its address is all lightcode knows. */
   host = "";
   via = "";
+  /** A `vm` device's forwarded SSH port on its host; 0 for the other kinds. */
+  port = 0;
   role = "";
   online = false;
   model = "";
@@ -35,6 +39,7 @@ export class DeviceInfo {
       address: this.address,
       host: this.host,
       via: this.via,
+      port: this.port,
       role: this.role,
       online: this.online,
       model: this.model,
@@ -193,6 +198,13 @@ const fastbootSerials = async (via: string = ""): Promise<string[]> => {
   return out;
 };
 
+/** Runs a command for a `vm` device; a test subclasses it. */
+export class VmCommand {
+  run(command: string, args: string[], timeoutMs: number): Promise<{ code: number; out: string; err: string; timedOut: boolean }> {
+    return run(command, args, "", timeoutMs);
+  }
+}
+
 export class Devices {
   readonly root: string;
   /** The LAN lookup a failed SSH connect to a peer uses; a test replaces it. */
@@ -202,6 +214,10 @@ export class Devices {
   private readonly status = new Map<string, Cache>();
   private discoveredAt = 0;
   private discovered: DeviceInfo[] = [];
+  /** The manager a test uses for every `vm` device, instead of building one from its host. */
+  vmManager: VmManager | null = null;
+  /** Runs a `vm` device's ssh, scp or rsync; a test replaces it. */
+  vmCommand: VmCommand = new VmCommand();
 
   constructor(root: string, lookup: AddressLookup = new AddressLookup()) {
     this.root = root;
@@ -239,6 +255,7 @@ export class Devices {
     d.address = str(r["address"]);
     d.host = str(r["host"]);
     d.via = str(r["via"]);
+    d.port = num(r["port"], 0);
     d.role = str(r["role"]);
     d.trusted = r["trusted"] === true;
     return d.id.length > 0 ? d : null;
@@ -535,6 +552,51 @@ export class Devices {
     return { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut, target: target };
   }
 
+  /** The SSH target of a `vm` device's host: "" for this machine, else the `via` device's address. */
+  private vmHostOf(d: DeviceInfo): string {
+    if (d.via.length === 0) return "";
+    const via = this.find(d.via);
+    return via !== null ? via.address : d.via;
+  }
+
+  private vmManagerOf(d: DeviceInfo): VmManager {
+    if (this.vmManager !== null) return this.vmManager;
+    return makeManager(this.vmHostOf(d), homedir());
+  }
+
+  private vmTargetOf(d: DeviceInfo): VmSshTarget {
+    const manager = this.vmManagerOf(d);
+    const t = new VmSshTarget();
+    t.key = manager.keyPath(d.address);
+    t.knownHosts = manager.knownHostsFor(d.address);
+    t.port = d.port;
+    t.jump = manager.jump;
+    return t;
+  }
+
+  /** The ssh argv a `vm` device's commands use (REMOTE.md, "Virtual machines on a host"). */
+  vmSshArgs(d: DeviceInfo): string[] {
+    return sshArgsFor(this.vmTargetOf(d));
+  }
+
+  /** Start a stopped `vm` device and wait for its SSH; the line to say so, or why not. */
+  private async vmReady(d: DeviceInfo): Promise<{ ok: boolean; note: string; why: string }> {
+    const manager = this.vmManagerOf(d);
+    const name = d.address;
+    try {
+      const info = await manager.status(name);
+      if (info === null) return { ok: false, note: "", why: "no VM named " + name + " on its host" };
+      if (info.running) return { ok: true, note: "", why: "" };
+      await manager.up(name);
+      const key = manager.keyPath(name);
+      const up = await manager.waitSsh(name, key, 120000);
+      if (!up) return { ok: false, note: "", why: "the VM did not answer SSH in 2 minutes" };
+      return { ok: true, note: "started " + name + " and waited for SSH\n", why: "" };
+    } catch (e) {
+      return { ok: false, note: "", why: errorMessage(e, "could not start the VM") };
+    }
+  }
+
   private async statusOf(d: DeviceInfo): Promise<DeviceInfo> {
     const now = Date.now();
     const cached = this.status.get(d.id);
@@ -563,6 +625,32 @@ export class Devices {
         info.os = lines.length > 1 ? lines[1].slice(0, STATUS_MAX) : "";
         const osr = r.out.match(/PRETTY_NAME="?([^"\n]+)"?/);
         if (osr !== null) info.os = osr[1].slice(0, STATUS_MAX);
+      }
+    } else if (d.kind === "vm") {
+      const manager = this.vmManagerOf(d);
+      try {
+        const vm = await manager.status(d.address);
+        if (vm === null) {
+          info.online = false;
+          info.state = "missing";
+        } else if (!vm.running) {
+          info.online = false;
+          info.state = "stopped";
+        } else {
+          info.state = "running";
+          const a = await this.vmCommand.run("ssh", this.vmSshArgs(d).concat("uname -sm; sw_vers -productVersion 2>/dev/null || cat /etc/os-release"), 8000);
+          info.online = a.code === 0;
+          if (info.online) {
+            const lines = a.out.split("\n").map((l: string) => l.trim()).filter((l: string) => l.length > 0);
+            info.model = lines.length > 0 ? lines[0].slice(0, STATUS_MAX) : "";
+            info.os = lines.length > 1 ? lines[1].slice(0, STATUS_MAX) : "";
+            const osr = a.out.match(/PRETTY_NAME="?([^"\n]+)"?/);
+            if (osr !== null) info.os = osr[1].slice(0, STATUS_MAX);
+          }
+        }
+      } catch {
+        info.online = false;
+        info.state = "host unreachable";
       }
     } else {
       const listed = await adbDevices(d.via);
@@ -601,6 +689,7 @@ export class Devices {
     c.address = d.address;
     c.host = d.host;
     c.via = d.via;
+    c.port = d.port;
     c.role = d.role;
     c.online = d.online;
     c.model = d.model;
@@ -621,7 +710,18 @@ export class Devices {
     const line = cwd.length > 0 ? "cd " + q(cwd) + " && " + command : command;
     if (d.kind === "ssh") {
       const a = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", target, line], timeoutMs);
-      return fill(r, { code: a.code, out: a.out, err: a.err });
+      return fill(r, { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut });
+    }
+    if (d.kind === "vm") {
+      const ready = await this.vmReady(d);
+      if (!ready.ok) {
+        r.why = ready.why;
+        return r;
+      }
+      const a = await this.vmCommand.run("ssh", this.vmSshArgs(d).concat(line), timeoutMs);
+      fill(r, a);
+      r.out = cut(ready.note + r.out);
+      return r;
     }
     if (d.via.length > 0) {
       const remote = "adb -s " + q(d.address) + " shell " + line;
@@ -648,10 +748,24 @@ export class Devices {
       const a = push ? await run("adb", ["-s", d.address, "push", from, to], "", 120000) : await run("adb", ["-s", d.address, "pull", from, to], "", 120000);
       return fill(r, a);
     }
+    if (d.kind === "vm") {
+      const ready = await this.vmReady(d);
+      if (!ready.ok) {
+        r.why = ready.why;
+        return r;
+      }
+      const options = scpOptions(this.vmTargetOf(d));
+      const a = push
+        ? await this.vmCommand.run("scp", options.concat(["-r", from, "agent@127.0.0.1:" + to]), 120000)
+        : await this.vmCommand.run("scp", options.concat(["-r", "agent@127.0.0.1:" + from, to]), 120000);
+      fill(r, a);
+      r.out = cut(ready.note + r.out);
+      return r;
+    }
     const a = push
       ? await this.reach(d, "scp", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-r", from, target + ":" + to], 120000)
       : await this.reach(d, "scp", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-r", target + ":" + from, to], 120000);
-    return fill(r, { code: a.code, out: a.out, err: a.err });
+    return fill(r, { code: a.code, out: a.out, err: a.err, timedOut: a.timedOut });
   }
 
   /** The phones `d` sees over adb and fastboot, as candidates attached through it (`via`); not added. */
@@ -694,10 +808,10 @@ export class Devices {
     return out;
   }
 
-  /** Copy the session's project `folder` to SSH device `d` with rsync; answers its folder there. */
+  /** Copy the session's project `folder` to SSH or `vm` device `d` with rsync; answers its folder there. */
   async syncTo(d: DeviceInfo, folder: string): Promise<DeviceResult> {
     const r = new DeviceResult();
-    if (d.kind !== "ssh") {
+    if (d.kind !== "ssh" && d.kind !== "vm") {
       r.why = "the project is copied only to an ssh device";
       return r;
     }
@@ -705,12 +819,32 @@ export class Devices {
       r.why = "the session has no project folder";
       return r;
     }
+    let note = "";
+    const sshLine = d.kind === "vm" ? sshCommand(this.vmTargetOf(d)) : "ssh -o BatchMode=yes -o ConnectTimeout=8";
+    if (d.kind === "vm") {
+      const ready = await this.vmReady(d);
+      if (!ready.ok) {
+        r.why = ready.why;
+        return r;
+      }
+      note = ready.note;
+    }
     const name = basename(folder);
     const remote = "~/lightcode-devices/" + name;
-    const made = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "mkdir -p ~/" + q("lightcode-devices/" + name)], 20000);
-    if (made.code !== 0) {
-      r.code = made.code;
-      r.err = cut(made.err);
+    let madeCode = 0;
+    let madeErr = "";
+    if (d.kind === "vm") {
+      const made = await this.vmCommand.run("ssh", sshArgsFor(this.vmTargetOf(d)).concat("mkdir -p ~/" + q("lightcode-devices/" + name)), 20000);
+      madeCode = made.code;
+      madeErr = made.err;
+    } else {
+      const made = await this.reach(d, "ssh", (target: string) => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, "mkdir -p ~/" + q("lightcode-devices/" + name)], 20000);
+      madeCode = made.code;
+      madeErr = made.err;
+    }
+    if (madeCode !== 0) {
+      r.code = madeCode;
+      r.err = cut(madeErr);
       r.why = "could not make the folder on the device";
       return r;
     }
@@ -733,11 +867,15 @@ export class Devices {
         filesFrom = true;
       }
       const argsOf = (target: string): string[] => {
-        if (filesFrom) return ["-az", "--delete", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=8", "--files-from=" + listPath, folder + "/", target + ":" + remote + "/"];
-        return ["-az", "--delete", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=8", "--exclude", "node_modules", "--exclude", ".git", "--exclude", "dist", "--exclude", "target", folder + "/", target + ":" + remote + "/"];
+        if (filesFrom) return ["-az", "--delete", "-e", sshLine, "--files-from=" + listPath, folder + "/", target + ":" + remote + "/"];
+        return ["-az", "--delete", "-e", sshLine, "--exclude", "node_modules", "--exclude", ".git", "--exclude", "dist", "--exclude", "target", folder + "/", target + ":" + remote + "/"];
       };
-      const copied = await this.reach(d, "rsync", argsOf, 300000);
-      fill(r, { code: copied.code, out: copied.out, err: copied.err });
+      if (d.kind === "vm") {
+        fill(r, await this.vmCommand.run("rsync", argsOf("agent@127.0.0.1"), 300000));
+      } else {
+        const copied = await this.reach(d, "rsync", argsOf, 300000);
+        fill(r, { code: copied.code, out: copied.out, err: copied.err, timedOut: copied.timedOut });
+      }
       if (!r.ok) {
         r.why = "rsync failed";
         return r;
@@ -745,12 +883,12 @@ export class Devices {
     } finally {
       if (listDir.length > 0) rmSync(listDir, { recursive: true, force: true });
     }
-    r.out = remote;
+    r.out = note + remote;
     return r;
   }
 }
 
-const fill = (r: DeviceResult, a: { code: number; out: string; err: string }): DeviceResult => {
+const fill = (r: DeviceResult, a: { code: number; out: string; err: string; timedOut: boolean }): DeviceResult => {
   r.code = a.code;
   r.out = cut(a.out);
   r.err = cut(a.err);
@@ -759,7 +897,7 @@ const fill = (r: DeviceResult, a: { code: number; out: string; err: string }): D
 };
 
 /** An adb command for `d`, over its via device's SSH when it is attached there. */
-const adb = async (d: DeviceInfo, args: string[]): Promise<{ code: number; out: string; err: string }> => {
+const adb = async (d: DeviceInfo, args: string[]): Promise<{ code: number; out: string; err: string; timedOut: boolean }> => {
   if (d.via.length > 0) {
     const line = "adb -s " + q(d.address) + " " + args.map((a: string) => q(a)).join(" ");
     return run("ssh", ["-o", "BatchMode=yes", d.via, line], "", 8000);

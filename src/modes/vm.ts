@@ -5,9 +5,13 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { errorMessage } from "@lightstart/lib/json.ts";
-import { VmHost } from "../services/vm/host.ts";
 import { shellQuote, VmSpec } from "../services/vm/plan.ts";
+import { isRemote, makeManager, sshArgs } from "../services/vm/ssh.ts";
 import { VmInfo, VmManager } from "../services/vm/vms.ts";
+import { DeviceInfo, Devices } from "../services/devices.ts";
+import { Store } from "../services/store.ts";
+
+export { makeManager };
 
 const SSH_TIMEOUT_MS = 5 * 60 * 1000;
 const PROGRESS_MS = 5000;
@@ -18,6 +22,7 @@ const USAGE = [
   "commands:",
   "  list",
   "  create <name> [--memory MB] [--cpus N] [--disk GB] [--image <path>]",
+  "  add <name>",
   "  up <name>",
   "  down <name>",
   "  status <name>",
@@ -52,8 +57,6 @@ const valueAfter = (argv: readonly string[], at: number, flag: string): string =
   if (value === undefined) throw new Error(flag + " needs a value");
   return value;
 };
-
-const isRemote = (host: string): boolean => host.length > 0 && host !== "local";
 
 /** `lightcode --vm`'s words as a command; a bad one throws with what to fix. */
 export const parseVmArgs = (argv: readonly string[]): VmArgs => {
@@ -108,7 +111,7 @@ export const parseVmArgs = (argv: readonly string[]): VmArgs => {
     if (parsed.remote.length > 0) throw new Error("list takes no command");
     return parsed;
   }
-  if (!["create", "up", "down", "status", "destroy", "ssh"].includes(parsed.command)) {
+  if (!["create", "add", "up", "down", "status", "destroy", "ssh"].includes(parsed.command)) {
     throw new Error(parsed.command.length > 0 ? "unknown command: " + parsed.command : "a command is needed");
   }
   if (parsed.name.length === 0) throw new Error(parsed.command + " needs a name");
@@ -125,22 +128,9 @@ export interface VmRunner {
   /** Run ssh with the process's own stdio; settles with its exit code. */
   ssh(args: string[]): Promise<number>;
   now(): number;
+  /** The registry `create`, `add` and `destroy` keep the VM in; a test passes a temp one. */
+  devices?: Devices;
 }
-
-const hostFor = (target: string): VmHost =>
-  isRemote(target) ? VmHost.ssh(target) : VmHost.local();
-
-/** The engine over `target`; a remote host is also the jump the client reaches its VMs through. */
-export const makeManager = (
-  target: string,
-  home: string,
-  host: (target: string) => VmHost = hostFor,
-): VmManager => {
-  const remote = isRemote(target);
-  const manager = new VmManager(host(remote ? target : ""), home);
-  manager.jump = remote ? target : "";
-  return manager;
-};
 
 const friendly = (message: string): string => {
   if (message.includes("no QEMU system binary")) {
@@ -202,19 +192,6 @@ const listVms = async (manager: VmManager, runner: VmRunner): Promise<number> =>
   return 0;
 };
 
-const sshArgs = (manager: VmManager, info: VmInfo, key: string): string[] => {
-  const args: string[] = [
-    "-o", "BatchMode=yes",
-    "-o", "StrictHostKeyChecking=accept-new",
-    "-o", "UserKnownHostsFile=" + manager.knownHostsFor(info.name),
-    "-i", key,
-    "-p", String(info.port),
-  ];
-  if (manager.jump.length > 0) args.push("-J", manager.jump);
-  args.push("agent@127.0.0.1");
-  return args;
-};
-
 const loginLine = (manager: VmManager, info: VmInfo, key: string): string => {
   let line = "ssh -i " + shellQuote(key) + " -p " + String(info.port);
   if (manager.jump.length > 0) line += " -J " + shellQuote(manager.jump);
@@ -225,6 +202,38 @@ const found = async (manager: VmManager, name: string): Promise<VmInfo> => {
   const info = await manager.status(name);
   if (info === null) throw new Error("no VM named " + name);
   return info;
+};
+
+/** The host part of an SSH target (`user@host` gives `host`), for the registry id. */
+const hostPart = (target: string): string => target.slice(target.lastIndexOf("@") + 1);
+
+/** The registry device a VM on `host` is: its name, the host as `via`, and its port. */
+const vmDevice = (name: string, host: string, port: number): DeviceInfo => {
+  const remote = isRemote(host);
+  const d = new DeviceInfo();
+  d.id = remote ? "vm-" + name + "@" + hostPart(host) : "vm-" + name;
+  d.name = name;
+  d.kind = "vm";
+  d.address = name;
+  d.via = remote ? host : "";
+  d.port = port;
+  return d;
+};
+
+const register = (runner: VmRunner, d: DeviceInfo): void => {
+  if (runner.devices !== undefined) runner.devices.add(d);
+};
+
+const unregister = (runner: VmRunner, name: string, host: string): void => {
+  if (runner.devices !== undefined) runner.devices.remove(vmDevice(name, host, 0).id);
+};
+
+const addExisting = async (parsed: VmArgs, manager: VmManager, runner: VmRunner): Promise<number> => {
+  const info = await found(manager, parsed.name);
+  const d = vmDevice(parsed.name, parsed.host, info.port);
+  register(runner, d);
+  runner.out("added " + d.id + " (port " + String(info.port) + ")");
+  return 0;
 };
 
 const create = async (parsed: VmArgs, manager: VmManager, runner: VmRunner): Promise<number> => {
@@ -252,6 +261,7 @@ const create = async (parsed: VmArgs, manager: VmManager, runner: VmRunner): Pro
 
   if (parsed.image.length > 0) runner.out("using " + parsed.image + " for the image cache");
   const info = await manager.create(spec);
+  register(runner, vmDevice(info.name, parsed.host, info.port));
   runner.out("made " + info.name + " (" + info.arch + ", port " + String(info.port) + ")");
   await manager.up(info.name);
 
@@ -276,6 +286,7 @@ const dispatch = async (parsed: VmArgs, runner: VmRunner): Promise<number> => {
   const manager = runner.manager(parsed.host);
   if (parsed.command === "list") return listVms(manager, runner);
   if (parsed.command === "create") return create(parsed, manager, runner);
+  if (parsed.command === "add") return addExisting(parsed, manager, runner);
   if (parsed.command === "up") {
     const before = await found(manager, parsed.name);
     const info = await manager.up(parsed.name);
@@ -296,6 +307,7 @@ const dispatch = async (parsed: VmArgs, runner: VmRunner): Promise<number> => {
   if (parsed.command === "destroy") {
     await found(manager, parsed.name);
     const dir = await manager.destroy(parsed.name);
+    unregister(runner, parsed.name, parsed.host);
     runner.out("removed " + parsed.name + ": " + dir);
     runner.out("the image cache is kept");
     return 0;
@@ -348,6 +360,7 @@ export const main = async (argv: readonly string[]): Promise<number> => {
     manager: (target: string): VmManager => makeManager(target, home),
     ssh: runSsh,
     now: (): number => Date.now(),
+    devices: new Devices(Store.defaultRoot()),
   };
   return runVm(argv, runner);
 };

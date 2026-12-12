@@ -25,7 +25,7 @@ lightcode.plugin({
       name: "Devices",
       category: "device",
       description:
-        "List the machines and phones lightcode can use: this machine, SSH machines and paired peers, and Android phones, with whether each is online and what it last reported. The ids it answers are what the other device tools take.",
+        "List the machines and phones lightcode can use: this machine, SSH machines and paired peers, VMs on a host, and Android phones, with whether each is online and what it last reported. The ids it answers are what the other device tools take.",
       input: { type: "object", properties: {} },
       call: async () => {
         const devices = await api.devices.list();
@@ -123,7 +123,7 @@ lightcode.plugin({
       name: "DeviceSync",
       category: "device",
       description:
-        "Copy the session's project to an SSH device with rsync, and answer the folder it is in there (`~/lightcode-devices/<project name>`): DeviceRun in that folder can build and run it. Each call asks the user unless a grant covers the device.",
+        "Copy the session's project to an SSH or vm device with rsync, and answer the folder it is in there (`~/lightcode-devices/<project name>`): DeviceRun in that folder can build and run it. Each call asks the user unless a grant covers the device.",
       input: RESULT,
       call: async (args) => {
         const device = str(args.device).trim();
