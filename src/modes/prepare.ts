@@ -187,6 +187,7 @@ export const MERGE_PLUGINS_SCRIPT = [
   "set -e",
   "target=\"$HOME/.lightcode/plugins\"",
   "src=\"$HOME/.lightcode/plugins.incoming\"",
+  "[ -d \"$src\" ] || { echo \"no plugins arrived in $src\" >&2; exit 1; }",
   "if command -v sha256sum >/dev/null 2>&1; then hashcmd=\"sha256sum\"; else hashcmd=\"shasum -a 256\"; fi",
   "hash_dir() { ( cd \"$1\" && find . -type f ! -name '.lightcode-installed' ! -name '.widecode-installed' | LC_ALL=C sort | while IFS= read -r f; do printf '%s\\0' \"$f\"; cat \"$f\"; printf '\\0'; done | $hashcmd | awk '{print $1}' ); }",
   "mkdir -p \"$target\"",
@@ -245,7 +246,14 @@ const runStep = async (step: PrepareStep, transport: WorkerTransport, runner: Pr
     return true;
   }
   if (step.kind === "plugins") {
-    const copied = await transport.scp(opts.pluginsDir, "plugins.incoming", STEP_TIMEOUT_MS);
+    // scp -r into a folder that exists would nest the copy inside it: start from none. The path is
+    // relative to the worker's home, where the merge script reads it.
+    const cleared = await transport.ssh("rm -rf \"$HOME/.lightcode/plugins.incoming\" && mkdir -p \"$HOME/.lightcode\"", STEP_TIMEOUT_MS);
+    if (cleared.code !== 0) {
+      runner.err("plugins: " + (cleared.err.length > 0 ? cleared.err : "could not make ~/.lightcode"));
+      return false;
+    }
+    const copied = await transport.scp(opts.pluginsDir, ".lightcode/plugins.incoming", STEP_TIMEOUT_MS);
     if (copied.code !== 0) {
       runner.err("plugins: " + (copied.err.length > 0 ? copied.err : "scp failed"));
       return false;
@@ -346,6 +354,7 @@ const run = async (parsed: PrepareArgs, runner: PrepareRunner): Promise<number> 
     runner.out("");
     runner.out("== " + step.title);
     const ok = await runStep(step, transport, runner, opts, check);
+    runner.out(ok ? "  done" : "  failed");
     if (!ok) allOk = false;
   }
 
