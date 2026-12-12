@@ -36,6 +36,8 @@ export class VmSpec {
   publicKey = "";
   /** The VM's user. */
   user = "agent";
+  /** A local cloud image to copy into the host's cache instead of downloading; "" to download. */
+  imageSource = "";
 }
 
 /** Every path a VM owns on its host. */

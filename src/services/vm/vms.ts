@@ -107,6 +107,22 @@ const writeScript = (path: string, text: string): string => {
   return "printf '%s' " + shellQuote(encoded) + " | base64 -d > " + shellQuote(path);
 };
 
+/** The ssh waitSsh runs, its answer; a test replaces VmManager.sshRun. */
+export type VmSshRun = (args: string[], timeoutMs: number) => Promise<VmRunResult>;
+
+const cappedSsh = async (args: string[], timeoutMs: number): Promise<VmRunResult> => {
+  const o = new SpawnOptions();
+  o.timeoutMs = timeoutMs;
+  o.maxBytes = 256 * 1024;
+  const r = await spawnCapped("ssh", args, o);
+  const result = new VmRunResult();
+  result.code = r.timedOut || r.error.length > 0 ? -1 : r.code;
+  result.out = r.text;
+  result.err = r.error.length > 0 ? r.error : r.err;
+  result.timedOut = r.timedOut;
+  return result;
+};
+
 const portBusyScript = (port: number): string => {
   return [
     "p=" + String(port),
@@ -125,6 +141,8 @@ export class VmManager {
    * -J, so a VM on a remote host is reached through that host; a link's channels run the same jump.
    */
   jump = "";
+  /** How waitSsh runs ssh; a test replaces it. */
+  sshRun: VmSshRun = cappedSsh;
 
   constructor(host: VmHost, clientHome: string) {
     this.host = host;
@@ -235,11 +253,20 @@ export class VmManager {
     r = await this.host.run("test -f " + shellQuote(paths.image), 10000);
     if (!r.ok) {
       const temp = paths.image + ".part";
-      r = await this.host.run(
-        "curl -fL -o " + shellQuote(temp) + " " + shellQuote(image.url) + " && mv " + shellQuote(temp) + " " + shellQuote(paths.image),
-        600000,
-      );
-      if (!r.ok) throw new Error("could not download " + image.url + ": " + detail(r));
+      if (spec.imageSource.length > 0) {
+        if (this.jump.length > 0) throw new Error("--image needs a local host: " + spec.imageSource + " is a file on this machine");
+        r = await this.host.run(
+          "cp " + shellQuote(spec.imageSource) + " " + shellQuote(temp) + " && mv " + shellQuote(temp) + " " + shellQuote(paths.image),
+          600000,
+        );
+        if (!r.ok) throw new Error("could not copy " + spec.imageSource + " into the image cache: " + detail(r));
+      } else {
+        r = await this.host.run(
+          "curl -fL -o " + shellQuote(temp) + " " + shellQuote(image.url) + " && mv " + shellQuote(temp) + " " + shellQuote(paths.image),
+          600000,
+        );
+        if (!r.ok) throw new Error("could not download " + image.url + ": " + detail(r));
+      }
     }
 
     r = await this.host.run(overlayCommand(facts, paths, spec), 120000);
@@ -275,6 +302,7 @@ export class VmManager {
     const info = await this.status(name);
     if (info === null) throw new Error("no VM named " + name);
     const facts = await this.probe();
+    if (facts.qemuSystem.length === 0) throw new Error("the host has no QEMU system binary for " + facts.arch);
     const paths = VmPaths.of(facts.home, info.name, imageFileFor(info.arch));
     const pid = await this.host.run(pidScript(paths.pid), 10000);
     if (pid.out.trim() === "alive") {
@@ -307,24 +335,26 @@ export class VmManager {
     return wasRunning;
   }
 
-  /** Stop the VM and remove its folder; the image cache stays. */
-  async destroy(name: string): Promise<void> {
+  /** Stop the VM and remove its folder; the image cache stays. Answers the folder removed. */
+  async destroy(name: string): Promise<string> {
     await this.down(name);
     const facts = await this.probe();
     const paths = VmPaths.of(facts.home, name, "");
     const r = await this.host.run("rm -rf " + shellQuote(paths.dir), 60000);
     if (!r.ok) throw new Error("could not remove " + name + ": " + detail(r));
+    return paths.dir;
   }
 
   /**
    * Poll the VM's SSH until it answers or `timeoutMs` passes. The ssh runs on the client; when the
    * VM's host is remote, `jump` names it and ssh -J reaches the VM through it.
    */
-  async waitSsh(name: string, key: string, timeoutMs: number): Promise<boolean> {
+  async waitSsh(name: string, key: string, timeoutMs: number, onPoll?: () => void): Promise<boolean> {
     const info = await this.status(name);
     if (info === null) throw new Error("no VM named " + name);
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
+      if (onPoll !== undefined) onPoll();
       const args: string[] = [
         "-o", "BatchMode=yes",
         "-o", "StrictHostKeyChecking=accept-new",
@@ -336,10 +366,8 @@ export class VmManager {
         args.push("-J", this.jump);
       }
       args.push("agent@127.0.0.1", "true");
-      const o = new SpawnOptions();
-      o.timeoutMs = Math.min(8000, Math.max(1000, deadline - Date.now()));
-      const r = await spawnCapped("ssh", args, o);
-      if (r.code === 0 && r.error.length === 0) return true;
+      const r = await this.sshRun(args, Math.min(8000, Math.max(1000, deadline - Date.now())));
+      if (r.code === 0) return true;
       await new Promise<void>((resolve) => setTimeout(resolve, 1000));
     }
     return false;

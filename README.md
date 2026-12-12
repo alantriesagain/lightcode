@@ -420,6 +420,30 @@ command="cd ~/Projects/foo && exec ~/.local/bin/lightcode",restrict,pty ssh-ed25
 `restrict` turns off forwarding and the rest of what the key could do, and `pty` gives it back its
 terminal. The folder's trust question is asked on the first launch there, as it is locally.
 
+## VMs
+
+lightcode can make and run Linux VMs with QEMU on a host, this machine or one reached over SSH. The
+host needs SSH, QEMU and an ISO tool (genisoimage, xorriso or mkisofs on Linux, hdiutil on macOS),
+and no lightcode. A VM is a Debian 13 cloud image with an overlay disk and a cloud-init seed: the
+`agent` user, a key made for the VM, git, ripgrep, curl and build tools.
+
+```
+lightcode --vm list [--host user@host]
+lightcode --vm create work [--memory 4096] [--cpus 4] [--disk 40] [--image /path/to/debian.qcow2] [--host user@host]
+lightcode --vm up work
+lightcode --vm down work
+lightcode --vm status work
+lightcode --vm destroy work
+lightcode --vm ssh work [-- command...] [--host user@host]
+```
+
+`create` makes the key, puts a local cloud image in the host's image cache (a local host only) or
+downloads one once, makes the disk and the seed, starts the machine, and waits up to five minutes
+for SSH before printing the `ssh` line. `destroy` removes the VM's folder and keeps the image
+cache. `ssh` runs `ssh` to the VM's `agent` user with the VM's key and known hosts, or the command
+given, and exits with its code. With `--host user@host` the VM lives on that host and the client
+reaches it with `ssh -J`, so the VM's SSH is never open on the network.
+
 ## Peers: the machines on your network
 
 lightcode shares a machine's repositories with the machines paired with it over the LAN, in place and read-only, and the other side fetches. Each machine runs one daemon (`lightcode --peers-daemon`, started by the app when the bridge is in use or asked for) that serves git's smart HTTP protocol out of the shared checkouts, announces itself over mDNS (avahi on Linux, dns-sd on macOS) and keeps a registry under `~/.lightcode/peers/`: its keypair, the peers it paired with and their tokens, what it shares. Nothing is written into a repository, and a working tree is never touched: a fetch writes refs.
