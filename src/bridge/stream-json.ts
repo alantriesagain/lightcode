@@ -6,7 +6,7 @@
 // `terminal_reason` says whether the user aborted it. The bridge owns the ACP session; Claude's own
 // id is kept here for a later resume.
 import { listOf, num, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
-import { chunkUpdate, toolCallEnd, toolCallUpdate, usageUpdate } from "../harness/acp/updates.ts";
+import { chunkUpdate, DiffBlock, toolCallEnd, toolCallUpdate, usageUpdate } from "../harness/acp/updates.ts";
 
 /** A block streaming under one parent (empty for the main conversation). */
 class StreamState {
@@ -53,6 +53,7 @@ export const kindOfTool = (name: string): string => {
   if (name === "Write" || name === "Edit" || name === "MultiEdit" || name === "NotebookEdit") return "edit";
   if (name === "Bash") return "execute";
   if (name === "Grep" || name === "Glob") return "search";
+  if (name === "WebFetch" || name === "WebSearch") return "fetch";
   return "other";
 };
 
@@ -241,7 +242,29 @@ export class ClaudeStream {
       const failed = block.is_error === true;
       const text = contentText(block.content);
       const raw = record.tool_use_result;
-      this.push(toolCallEnd(this.sessionId, id, failed, text, null, typeof raw === "string" ? JSON.stringify(raw) : ""));
+      const call = this.calls.get(id);
+      const name = call !== undefined ? call.name : "";
+      let shown = text;
+      let diff: DiffBlock | null = null;
+      if (!failed && (name === "mcp__lightcode__Edit" || name === "mcp__lightcode__Write")) {
+        // The toolset plugin puts an edit's change in a json block after its text.
+        const at = text.lastIndexOf("```json");
+        if (at >= 0) {
+          const start = at + "```json".length;
+          const end = text.indexOf("```", start);
+          if (end >= 0) {
+            const change = recordOf(parseJson(text.slice(start, end).trim()));
+            const path = change !== null ? str(change.path) : "";
+            if (change !== null && path.length > 0) {
+              const oldText = str(change.oldText);
+              const newText = str(change.newText);
+              shown = text.slice(0, at).replace(/\s+$/, "");
+              diff = new DiffBlock(path, oldText.length === 0 && newText.length > 0, oldText, newText);
+            }
+          }
+        }
+      }
+      this.push(toolCallEnd(this.sessionId, id, failed, shown, diff, typeof raw === "string" ? JSON.stringify(raw) : ""));
     }
   }
 

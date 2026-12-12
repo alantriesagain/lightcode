@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClaudeAcpBridge, ClaudeAcpOptions } from "../src/bridge/claude-acp.ts";
-import { done, eq, ok } from "@lightstart/test/assert.ts";
+import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 
 const fixtures = join(process.cwd(), "test", "fixtures");
@@ -16,6 +16,7 @@ const fake = join(process.cwd(), "test", "fake-claude.mjs");
 /** One parsed line the bridge wrote. */
 const record = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** A client over an in-memory bridge: every line it writes is kept for the assertions. */
 class Client {
@@ -66,6 +67,20 @@ class Client {
     return updates;
   }
 
+  /** The permission requests the bridge sent, with the client's id to answer each. */
+  permissionRequests(): { id: number; params: Record<string, unknown> }[] {
+    const requests: { id: number; params: Record<string, unknown> }[] = [];
+    for (const m of this.messages()) {
+      if (m["method"] !== "session/request_permission") continue;
+      requests.push({ id: Number(m["id"]), params: record(m["params"]) ?? {} });
+    }
+    return requests;
+  }
+
+  respond(id: number, result: unknown): void {
+    this.bridge.server.feed(Buffer.from('{"jsonrpc":"2.0","id":' + String(id) + ',"result":' + JSON.stringify(result) + "}\n"));
+  }
+
   close(): void {
     this.bridge.close();
   }
@@ -100,6 +115,7 @@ const main = async (): Promise<void> => {
   ok("the CLI started", await until(() => startedArgs(args).length > 0, 5000));
   const argv = startedArgs(args);
   ok("as stream-json in and out, verbose, with partial messages", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].every((flag) => argv.includes(flag)));
+  ok("permission asks come over stdio, not bypassed", !argv.includes("bypassPermissions") && argv.includes("--permission-prompt-tool") && argv[argv.indexOf("--permission-mode") + 1] === "default");
   const at = argv.indexOf("--disallowedTools");
   const off = at >= 0 ? argv[at + 1].split(",") : [];
   ok("its own file and shell tools are off, Task and web tools kept", ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "LS"].every((tool) => off.includes(tool)) && !off.includes("Task") && !off.includes("WebFetch"));
@@ -152,6 +168,120 @@ const main = async (): Promise<void> => {
   eq("cancelled", text(cancelling.answer(prompt2)?.["stopReason"]), "cancelled");
   cancelling.close();
   rmSync(folder2, { recursive: true, force: true });
+
+  // A can_use_tool becomes session/request_permission; allow-once allows with the input, reject denies.
+  const folder3 = mkdtempSync(join(tmpdir(), "lightcode-bridge-permission-"));
+  const permFixture = join(folder3, "perm.ndjson");
+  const input1 = { url: "https://example.com/one" };
+  const input2 = { url: "https://example.com/two" };
+  writeFileSync(
+    permFixture,
+    [
+      line("out", { type: "system", subtype: "init", cwd: folder3, session_id: "33333333-4444-5555-6666-777777777777" }),
+      line("in", { type: "user" }),
+      line("out", { type: "control_request", request_id: "req-1", request: { subtype: "can_use_tool", tool_name: "WebFetch", input: input1, tool_use_id: "toolu_w1" } }),
+      line("in", { type: "control_response", response: { subtype: "success", request_id: "req-1", response: { behavior: "allow", updatedInput: input1 } } }),
+      line("out", { type: "control_request", request_id: "req-2", request: { subtype: "can_use_tool", tool_name: "WebFetch", input: input2, tool_use_id: "toolu_w2" } }),
+      line("in", { type: "control_response", response: { subtype: "success", request_id: "req-2", response: { behavior: "deny", message: "The user denied WebFetch" } } }),
+      line("out", { type: "result", subtype: "success", is_error: false, session_id: "33333333-4444-5555-6666-777777777777", terminal_reason: "completed", usage: { input_tokens: 1, output_tokens: 2 } }),
+    ].join("\n") + "\n",
+  );
+  const permOptions = new ClaudeAcpOptions();
+  permOptions.executable = fake;
+  permOptions.extraArgs = ["--fixture", permFixture, "--strict"];
+  const permitting = new Client(permOptions);
+  const init3 = permitting.request("initialize", { protocolVersion: 1 });
+  ok("the permission bridge initializes", await until(() => permitting.answer(init3) !== null, 5000));
+  const made3 = permitting.request("session/new", { cwd: folder3, mcpServers: [] });
+  ok("and opens a session", await until(() => permitting.answer(made3) !== null, 5000));
+  const session3 = text(permitting.answer(made3)?.["sessionId"]);
+  const prompt3 = permitting.request("session/prompt", { sessionId: session3, prompt: [{ type: "text", text: "fetch" }] });
+  ok("the WebFetch ask reaches the client", await until(() => permitting.permissionRequests().length >= 1, 10000));
+  const first = permitting.permissionRequests()[0];
+  const asked = record(first.params["toolCall"]);
+  eq("naming the call, its kind and input", [text(asked?.["toolCallId"]), text(asked?.["title"]), text(asked?.["kind"]), text(record(asked?.["rawInput"])?.["url"])].join(" "), "toolu_w1 WebFetch fetch https://example.com/one");
+  eq("with allow once, allow always and reject", list(first.params["options"]).map((o) => text(record(o)?.["kind"])).join(" "), "allow_once allow_always reject_once");
+  permitting.respond(first.id, { outcome: { outcome: "selected", optionId: "allow_once" } });
+  ok("the next ask reaches the client", await until(() => permitting.permissionRequests().length >= 2, 10000));
+  permitting.respond(permitting.permissionRequests()[1].id, { outcome: { outcome: "selected", optionId: "reject_once" } });
+  ok("the prompt ends", await until(() => permitting.answer(prompt3) !== null, 10000));
+  eq("with end_turn", text(permitting.answer(prompt3)?.["stopReason"]), "end_turn");
+  permitting.close();
+  rmSync(folder3, { recursive: true, force: true });
+
+  // A session/cancel while a permission waits denies it (the fake expects the deny before the interrupt).
+  const folder4 = mkdtempSync(join(tmpdir(), "lightcode-bridge-perm-cancel-"));
+  const cancelPermFixture = join(folder4, "cancel-perm.ndjson");
+  writeFileSync(
+    cancelPermFixture,
+    [
+      line("out", { type: "system", subtype: "init", cwd: folder4, session_id: "44444444-5555-6666-7777-888888888888" }),
+      line("in", { type: "user" }),
+      line("out", { type: "control_request", request_id: "req-c1", request: { subtype: "can_use_tool", tool_name: "WebFetch", input: { url: "https://example.com/slow" }, tool_use_id: "toolu_c1" } }),
+      line("in", { type: "control_response", response: { subtype: "success", request_id: "req-c1", response: { behavior: "deny", message: "The user denied WebFetch" } } }),
+      line("in", { type: "control_request", request: { subtype: "interrupt" } }),
+      line("out", { type: "control_response", response: { subtype: "success", request_id: "probe", response: { still_queued: [] } } }),
+      line("out", { type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_streaming", session_id: "44444444-5555-6666-7777-888888888888", usage: { input_tokens: 1, output_tokens: 0 } }),
+    ].join("\n") + "\n",
+  );
+  const cancelPermOptions = new ClaudeAcpOptions();
+  cancelPermOptions.executable = fake;
+  cancelPermOptions.extraArgs = ["--fixture", cancelPermFixture, "--strict"];
+  const cancellingPerm = new Client(cancelPermOptions);
+  const init4 = cancellingPerm.request("initialize", { protocolVersion: 1 });
+  ok("the cancel bridge initializes", await until(() => cancellingPerm.answer(init4) !== null, 5000));
+  const made4 = cancellingPerm.request("session/new", { cwd: folder4, mcpServers: [] });
+  ok("and opens a session", await until(() => cancellingPerm.answer(made4) !== null, 5000));
+  const session4 = text(cancellingPerm.answer(made4)?.["sessionId"]);
+  const prompt4 = cancellingPerm.request("session/prompt", { sessionId: session4, prompt: [{ type: "text", text: "fetch" }] });
+  ok("the ask reaches the client", await until(() => cancellingPerm.permissionRequests().length >= 1, 10000));
+  cancellingPerm.notify("session/cancel", { sessionId: session4 });
+  ok("the cancelled prompt answers", await until(() => cancellingPerm.answer(prompt4) !== null, 10000));
+  eq("cancelled", text(cancellingPerm.answer(prompt4)?.["stopReason"]), "cancelled");
+  cancellingPerm.close();
+  rmSync(folder4, { recursive: true, force: true });
+
+  // The client's own tool asks are allowed at once, and an edit's result carries its diff.
+  const folder5 = mkdtempSync(join(tmpdir(), "lightcode-bridge-diff-"));
+  const diffFixture = join(folder5, "diff.ndjson");
+  const editFile = join(folder5, "list.txt");
+  const editInput = { file_path: editFile };
+  const change = { path: editFile, oldText: "one\ntwo", newText: "one\nTWO", patch: "@@ -1,2 +1,2 @@" };
+  const resultText = "The file " + editFile + " has been updated successfully.\n\n```json\n" + JSON.stringify(change) + "\n```";
+  writeFileSync(
+    diffFixture,
+    [
+      line("out", { type: "system", subtype: "init", cwd: folder5, session_id: "55555555-6666-7777-8888-999999999999" }),
+      line("in", { type: "user" }),
+      line("out", { type: "control_request", request_id: "req-m1", request: { subtype: "can_use_tool", tool_name: "mcp__lightcode__Edit", input: editInput, tool_use_id: "toolu_m1" } }),
+      line("in", { type: "control_response", response: { subtype: "success", request_id: "req-m1", response: { behavior: "allow", updatedInput: editInput } } }),
+      line("out", { type: "assistant", message: { id: "msg-d1", role: "assistant", content: [{ type: "tool_use", id: "toolu_m1", name: "mcp__lightcode__Edit", input: editInput }] } }),
+      line("out", { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_m1", content: resultText }] } }),
+      line("out", { type: "result", subtype: "success", is_error: false, session_id: "55555555-6666-7777-8888-999999999999", terminal_reason: "completed", usage: { input_tokens: 1, output_tokens: 2 } }),
+    ].join("\n") + "\n",
+  );
+  const diffOptions = new ClaudeAcpOptions();
+  diffOptions.executable = fake;
+  diffOptions.extraArgs = ["--fixture", diffFixture, "--strict"];
+  const diffing = new Client(diffOptions);
+  const init5 = diffing.request("initialize", { protocolVersion: 1 });
+  ok("the diff bridge initializes", await until(() => diffing.answer(init5) !== null, 5000));
+  const made5 = diffing.request("session/new", { cwd: folder5, mcpServers: [] });
+  ok("and opens a session", await until(() => diffing.answer(made5) !== null, 5000));
+  const session5 = text(diffing.answer(made5)?.["sessionId"]);
+  const prompt5 = diffing.request("session/prompt", { sessionId: session5, prompt: [{ type: "text", text: "edit" }] });
+  ok("the prompt ends", await until(() => diffing.answer(prompt5) !== null, 10000));
+  eqn("the client's own tool was allowed without a permission request", diffing.permissionRequests().length, 0);
+  const end = diffing.updates().find((u) => u["sessionUpdate"] === "tool_call_update" && u["toolCallId"] === "toolu_m1");
+  ok("the edit's result is a tool_call_update", end !== undefined);
+  const contents = list(end?.["content"]).map((c) => record(c));
+  const diffBlock = contents.find((c) => c?.["type"] === "diff");
+  eq("with the change as a diff", [text(diffBlock?.["path"]), text(diffBlock?.["oldText"]), text(diffBlock?.["newText"])].join("|"), [change.path, change.oldText, change.newText].join("|"));
+  const textBlock = contents.find((c) => c?.["type"] === "content");
+  const shown = text(record(textBlock?.["content"])?.["text"]);
+  ok("and the text with the json block removed", shown.includes("updated successfully") && !shown.includes("```json"));
+  diffing.close();
+  rmSync(folder5, { recursive: true, force: true });
 
   done();
 };

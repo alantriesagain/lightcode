@@ -3,15 +3,17 @@
 // stdio; a session starts the user's `claude` with stream-json in and out, its own file and shell
 // tools turned off, and its records go out as the `session/update`s the client draws. The topic
 // project's folder and tools stay on the client, which hands them in `session/new`'s `mcpServers`
-// (written to a file the user alone reads, never in argv). Permission prompts are answered at once
-// for now; the next task puts them to the client as `session/request_permission`.
+// (written to a file the user alone reads, never in argv). A permission prompt is put to the client
+// as `session/request_permission` and answered as the client chose; the client's own tools (names
+// starting `mcp__lightcode__`) are allowed at once, since the client's toolset plugin asks for them
+// itself.
 import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { listOf, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
 import { AcpServer, Incoming } from "../harness/acp/server.ts";
-import { ClaudeEnd, ClaudeStream } from "./stream-json.ts";
+import { ClaudeEnd, ClaudeStream, kindOfTool } from "./stream-json.ts";
 
 /** What the bridge starts, and the arguments a test puts after them. */
 export class ClaudeAcpOptions {
@@ -33,6 +35,17 @@ export const claudeExecutable = (given: string): string => {
 /** A word quoted for `sh -c`. */
 const quote = (word: string): string => "'" + word.replace(/'/g, "'\\''") + "'";
 
+/** A permission prompt waiting for the client: the tool it is about and the input sent back on an allow. */
+class PermissionAsk {
+  readonly tool: string;
+  readonly input: unknown;
+
+  constructor(tool: string, input: unknown) {
+    this.tool = tool;
+    this.input = input;
+  }
+}
+
 /** One ACP session served by one Claude Code process. */
 class BridgeSession {
   readonly id: string;
@@ -45,6 +58,8 @@ class BridgeSession {
   pending: string[] = [];
   /** The user cancelled the turn now running. */
   cancelled = false;
+  /** The permission prompts waiting for the client, by Claude's control request id. */
+  asks = new Map<string, PermissionAsk>();
   /** The folder the MCP config file was written in (removed when the bridge closes). */
   configDir = "";
   buffer = "";
@@ -169,7 +184,7 @@ export class ClaudeAcpBridge {
   /** Start this session's CLI in its folder, its language-level env removed as lightcode does for
    * every agent. A native spawn has no cwd of its own, so a shell changes folder and execs it. */
   private start(s: BridgeSession, servers: unknown[]): void {
-    const args: string[] = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", "bypassPermissions"];
+    const args: string[] = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", "default", "--permission-prompt-tool", "stdio"];
     const config = this.writeConfig(s, servers);
     if (config.length > 0) args.push("--mcp-config", config);
     // The client's tools run on the client; Claude's own file and shell tools step aside.
@@ -182,7 +197,7 @@ export class ClaudeAcpBridge {
     s.child = child;
     const stream = new ClaudeStream(s.id, (text: string) => this.server.notify("session/update", text));
     stream.onEnd = (end: ClaudeEnd) => this.endTurn(s, end);
-    stream.onControl = (record: Record<string, unknown>) => this.allow(s, record);
+    stream.onControl = (record: Record<string, unknown>) => this.permission(s, record);
     s.stream = stream;
     const decoder = new TextDecoder();
     child.stdout?.on("data", (chunk: Uint8Array) => {
@@ -247,12 +262,14 @@ export class ClaudeAcpBridge {
     s.pending.push(m.idText);
   }
 
-  /** The user cancelled: interrupt the CLI as the plugin does; its result answers `cancelled`. */
+  /** The user cancelled: deny the permission prompts still waiting, then interrupt the CLI as the
+   * plugin does; its result answers `cancelled`. */
   private cancel(m: Incoming): void {
     const params = recordOf(m.params);
     const s = params !== null ? this.sessions.get(str(params.sessionId)) : undefined;
     if (s === undefined) return;
     s.cancelled = true;
+    for (const id of [...s.asks.keys()]) this.deny(s, id);
     const id = "bridge-" + String(++this.controls);
     this.write(s, '{"type":"control_request","request_id":' + JSON.stringify(id) + ',"request":{"subtype":"interrupt"}}');
   }
@@ -266,14 +283,59 @@ export class ClaudeAcpBridge {
     s.cancelled = false;
   }
 
-  /** A `can_use_tool` from the CLI: allowed with its own input for now. The next task puts it to
-   * the client as a `session/request_permission`. */
-  private allow(s: BridgeSession, record: Record<string, unknown>): void {
+  /** A `can_use_tool` from the CLI: the client's own tools are allowed at once, anything else goes to
+   * the client as a `session/request_permission`, its choice answering Claude. */
+  private permission(s: BridgeSession, record: Record<string, unknown>): void {
     const request = recordOf(record.request);
     if (request === null || str(request.subtype) !== "can_use_tool") return;
     const id = str(record.request_id);
-    const input = request.input === undefined ? "null" : JSON.stringify(request.input);
-    this.write(s, objectText(["type", "response"], ['"control_response"', objectText(["subtype", "request_id", "response"], ['"success"', JSON.stringify(id), objectText(["behavior", "updatedInput"], ['"allow"', input])])]));
+    const tool = str(request.tool_name);
+    const input = request.input === undefined ? null : request.input;
+    if (tool.startsWith("mcp__lightcode__")) {
+      this.allow(s, id, input);
+      return;
+    }
+    const callId = str(request.tool_use_id);
+    const raw = input === null ? "null" : JSON.stringify(input);
+    const toolCall = objectText(["toolCallId", "title", "kind", "rawInput"], [JSON.stringify(callId), JSON.stringify(tool), JSON.stringify(kindOfTool(tool)), raw]);
+    const options = listText([
+      objectText(["optionId", "name", "kind"], ['"allow_once"', '"Allow once"', '"allow_once"']),
+      objectText(["optionId", "name", "kind"], ['"allow_always"', '"Allow always"', '"allow_always"']),
+      objectText(["optionId", "name", "kind"], ['"reject_once"', '"Reject"', '"reject_once"']),
+    ]);
+    const params = objectText(["sessionId", "toolCall", "options"], [JSON.stringify(s.id), toolCall, options]);
+    s.asks.set(id, new PermissionAsk(tool, input));
+    this.server.sendRequest("session/request_permission", params).then(
+      (result: unknown) => this.answer(s, id, result),
+      () => this.deny(s, id),
+    );
+  }
+
+  /** The client chose an option: an allow sends Claude the input back, anything else denies. */
+  private answer(s: BridgeSession, id: string, result: unknown): void {
+    const ask = s.asks.get(id);
+    if (ask === undefined) return;
+    const outcome = recordOf(recordOf(result)?.outcome);
+    const selected = outcome !== null && str(outcome.outcome) === "selected";
+    const option = outcome !== null ? str(outcome.optionId) : "";
+    if (selected && (option === "allow_once" || option === "allow_always")) {
+      s.asks.delete(id);
+      this.allow(s, id, ask.input);
+    } else this.deny(s, id);
+  }
+
+  /** Allow Claude's control request `id`, handing its own input back. */
+  private allow(s: BridgeSession, id: string, input: unknown): void {
+    const raw = input === undefined || input === null ? "null" : JSON.stringify(input);
+    this.write(s, objectText(["type", "response"], ['"control_response"', objectText(["subtype", "request_id", "response"], ['"success"', JSON.stringify(id), objectText(["behavior", "updatedInput"], ['"allow"', raw])])]));
+  }
+
+  /** Deny Claude's control request `id` with a message saying so. */
+  private deny(s: BridgeSession, id: string): void {
+    const ask = s.asks.get(id);
+    if (ask === undefined) return;
+    s.asks.delete(id);
+    this.write(s, objectText(["type", "response"], ['"control_response"', objectText(["subtype", "request_id", "response"], ['"success"', JSON.stringify(id), objectText(["behavior", "message"], ['"deny"', JSON.stringify("The user denied " + ask.tool)])])]));
   }
 }
 
