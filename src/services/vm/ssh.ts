@@ -1,9 +1,10 @@
 // How the client reaches a VM (REMOTE.md, "Virtual machines on a host"): ssh to the agent user at
 // 127.0.0.1 on the VM's host, through the host as a jump when it is remote. One builder for the
 // mode's own login and for the registry's devices, which run, copy and sync over it.
-import { chmodSync, mkdirSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { log } from "@lightstart/lib/log.ts";
 import { VmHost } from "./host.ts";
 import { VmInfo, VmManager } from "./vms.ts";
 
@@ -36,15 +37,49 @@ export class VmSshTarget {
 /** A Unix socket path is limited to about 104 bytes; stay under 100. */
 const SOCKET_MAX = 100;
 
-/** One connection's control socket under the store's ssh folder; a long id is hashed to keep the path short. */
+/**
+ * The short folder a socket takes when the store's own path is too long: this user's, mode 0700,
+ * a real folder and not a symlink. "" when it cannot be used, with the reason in the log.
+ */
+const shortSocketDir = (): string => {
+  const uid = process.getuid !== undefined ? process.getuid() : -1;
+  const dir = "/tmp/lightcode-ssh-" + String(uid);
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const st = lstatSync(dir);
+    if (st.isSymbolicLink()) {
+      log("ssh: refusing the socket folder " + dir + ": it is a symbolic link");
+      return "";
+    }
+    if (!st.isDirectory()) {
+      log("ssh: refusing the socket folder " + dir + ": it is not a folder");
+      return "";
+    }
+    if (uid >= 0 && st.uid !== uid) {
+      log("ssh: refusing the socket folder " + dir + ": it is not owned by this user");
+      return "";
+    }
+    chmodSync(dir, 0o700);
+    return dir;
+  } catch (err) {
+    log("ssh: refusing the socket folder " + dir + ": " + (err instanceof Error ? err.message : String(err)));
+    return "";
+  }
+};
+
+/** One connection's control socket under the store's ssh folder; a long id is hashed, and a store too long for that falls back to a short folder. */
 export const controlPathFor = (id: string, root: string): string => {
   const dir = join(root, "ssh");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
   const name = id.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 40);
-  let path = join(dir, name.length > 0 ? name : "device");
-  if (path.length > SOCKET_MAX) path = join(dir, createHash("sha256").update(id).digest("hex").slice(0, 16));
-  return path;
+  const direct = join(dir, name.length > 0 ? name : "device");
+  if (direct.length <= SOCKET_MAX) return direct;
+  const hash = createHash("sha256").update(id).digest("hex").slice(0, 16);
+  const stored = join(dir, hash);
+  if (stored.length <= SOCKET_MAX) return stored;
+  const short = shortSocketDir();
+  return short.length > 0 ? join(short, hash) : "";
 };
 
 /** The options that share one connection per device: ControlMaster auto, its socket, ControlPersist. */

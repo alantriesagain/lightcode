@@ -2,7 +2,7 @@
 // agent processes off this machine, keys out of the environment and auth.json, and Bash in the box.
 // The default agent is the first ACP entry with a device; a local one is refused. A temp store, a
 // fake claude on PATH and a keyed auth.json stand in for the user's.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Auth } from "../src/harness/auth.ts";
@@ -71,7 +71,9 @@ const main = (): void => {
   const wrap = bashWrap(store, folder);
   ok("Bash is wrapped by the jail", wrap !== null);
   eq("the jail's argv", JSON.stringify(wrap !== null ? wrap(["sh", "-c", "echo hi"]) : []), JSON.stringify(["node", boxScript, "jail", "--proxy-port", "8899", "--project", folder, "--", "sh", "-c", "echo hi"]));
-  eq("the box is there", bashBoxRefusal(store, folder), "");
+  // Bubblewrap is the box's jail on Linux; on a machine without it the profile rightly refuses Bash.
+  if (existsSync("/usr/bin/bwrap")) eq("the box is there", bashBoxRefusal(store, folder), "");
+  else ok("without bubblewrap the box refuses Bash", bashBoxRefusal(store, folder).includes("bubblewrap is not installed (/usr/bin/bwrap)"));
   writeConfig({ profile: "orchestrator", plugins: { acp: {} } });
   ok("Bash is refused when config names no box script", bashBoxRefusal(store, folder).includes("names no box script"));
 

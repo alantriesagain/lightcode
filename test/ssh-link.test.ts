@@ -1,7 +1,7 @@
 // One SSH connection per device (REMOTE.md, "What crosses a link"): the control socket its options
 // name (VM and ssh device alike), a socket path that stays short for a long id, the argv of a
 // long-lived command with no pty and its reverse forwards, control exit, and the allocated-port line.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceInfo, Devices } from "../src/services/devices.ts";
@@ -45,11 +45,19 @@ const main = async (): Promise<void> => {
   ok("ssh options master automatically", hasPair(boxArgs, "-o", "ControlMaster=auto"));
   ok("the socket is under the store's ssh folder", svc.controlPathOf(box).startsWith(join(store, "ssh")));
 
-  // A long id still yields a short socket path.
+  // A short store keeps the socket under its ssh folder, a long id hashed to stay short.
+  const shortRoot = join("/tmp", "lightcode-ssh-link-" + String(process.pid));
+  const shortSvc = new Devices(shortRoot);
   const long = device("vm-" + "long-id-".repeat(40), "vm", "work", "", 2310);
-  const longPath = svc.controlPathOf(long);
-  ok("the socket path stays under 100 bytes", longPath.length < 100);
-  ok("the long id's socket differs from a short one's", longPath !== svc.controlPathOf(local));
+  const longPath = shortSvc.controlPathOf(long);
+  ok("a short store hashes a long id under its ssh folder", longPath.length < 100 && longPath.startsWith(join(shortRoot, "ssh")));
+  ok("the long id's socket differs from a short one's", longPath !== shortSvc.controlPathOf(local));
+  // A store too long even for a hashed socket takes the short folder of its own.
+  const longRoot = join(base, "r".repeat(120));
+  const longSvc = new Devices(longRoot);
+  const fallback = longSvc.controlPathOf(long);
+  ok("a long store falls back to the short socket folder", fallback.startsWith("/tmp/lightcode-ssh-") && fallback.length < 100 && fallback !== longSvc.controlPathOf(local));
+  rmSync(shortRoot, { recursive: true, force: true });
 
   // A local VM's long-lived command: -T, the shared connection, no forwards, the remote command quoted.
   const spawn = svc.deviceSpawnArgv(local, ["lightcode", "--serve-agent", "claude"], []);

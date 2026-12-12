@@ -13,7 +13,7 @@ import { ModelClient } from "../src/harness/model/client.ts";
 import { ModelInfo } from "../src/harness/model/registry.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
-const NO_KEY = "no model provider has a key: set one with lightcode --harness-auth <provider>";
+const NO_KEY = "no model provider is usable: set a key with lightcode --harness-auth <provider> or add a provider with \"auth\": \"none\"";
 const saved: string[] = [];
 const roots: string[] = [];
 const ENV = ["ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "OPENCODE_API_KEY", "FAKE_API_KEY"];
