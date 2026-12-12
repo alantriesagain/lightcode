@@ -107,6 +107,8 @@
       },
       "fake": {
         "args": [
+          "--agent",
+          "claude",
           "--claude",
           "test/fake-claude.mjs",
           "--fake-fixture",

@@ -107,10 +107,10 @@ export class Conversation {
     if (fn !== null) fn(text);
   }
 
-  /** The agent whose limits the status shows: the chosen one, Claude Code's before a plugin's is chosen. */
+  /** The agent whose limits the status shows: the chosen one, the harness's before a plugin's is chosen. */
   private limitAgent(): string {
     const id = this.agent.id();
-    return id.length > 0 ? id : "claude";
+    return id.length > 0 ? id : "harness";
   }
 
   /** A fresh status, with the last rate limits the chosen agent saw and the session's stored cost. */

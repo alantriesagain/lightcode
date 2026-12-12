@@ -104,6 +104,7 @@ export const welcomeText = (kernel: Kernel): string => {
     label("app.focus.chat") + " " + label("app.focus.tools") + " " + label("app.focus.side") + " " + label("app.focus.code") + " go to a column, " + label("app.column.previous") + "/" + label("app.column.next") + " move between them. " +
     "Type a message and Enter sends it; Shift+Enter adds a line; @ completes a file's path, and an image's path attaches it. " + label("app.interrupt") + " interrupts a turn; " + label("app.quit") + " clears the message; with it empty, the first press asks again and the second within 2 s quits. " +
     "/help lists every key and command, /model and /effort choose, /plan toggles plan mode, /keymap changes the keys. " +
+    "Without a choice, the agent is lightcode's own harness when a model provider has a key, else Claude Code when the claude CLI is found, else the harness. " +
     "A folder is used once you trust it (/trust), and its .lightcode/ is its harness, plugins and a prompt of its own: /harness shows it, /harness init starts one. /welcome shows this again."
   );
 };
@@ -135,8 +136,8 @@ export const folderCarries = (checkPlugin: (file: string) => HarnessFile): Folde
 
 /** The agents, by name; `then` hears the id chosen. */
 export const askAgent = (agents: AgentChoice[], then: (id: string) => void): void => {
-  const options = agents.slice(0, 4).map((a) => ({ label: a.name, description: a.id === "claude" ? "Anthropic's agent, through the claude CLI" : a.id + ", over ACP; its CLI must be installed" }));
-  askOne("Agent", "Agent", "Which agent do you want to talk to? /agent changes it later.", options, (label: string) => {
+  const options = agents.slice(0, 4).map((a) => ({ label: a.name, description: a.id === "claude" ? "Anthropic's agent, through the claude CLI" : a.id === "harness" ? "lightcode's own agent; it needs a model provider's key" : a.id + ", over ACP; its CLI must be installed" }));
+  askOne("Agent", "Agent", "Which agent do you want to talk to? /agent changes it later. Without a choice, lightcode uses its own harness when a model provider has a key, else Claude Code when the claude CLI is found, else the harness.", options, (label: string) => {
     const a = agents.find((x) => x.name === label);
     then(a !== undefined ? a.id : "");
   });

@@ -23,8 +23,9 @@ SCRIPTC=/path/to/scriptc pnpm test
 ## Build and run
 
 Prerequisites: Node 24+ and pnpm (only to run the tooling and the compiler), a C compiler (`cc`),
-Claude Code installed and logged in (`claude` on PATH), and light checked out beside this
-directory at `../light` on the `main` branch (`pnpm install` there once).
+an agent to talk to (lightcode's own harness with a model provider's key, or Claude Code installed
+and logged in, `claude` on PATH), and light checked out beside this directory at `../light` on the
+`main` branch (`pnpm install` there once).
 
 ```
 pnpm install                    # links light, its packages and these; typescript and @types/node (dev only; zero runtime deps)
@@ -177,8 +178,10 @@ when it fills, they are started again in a fresh one, at most once in ten minute
 `alive` line says how much it holds. `PLUGINS.md` has the API and how to write one, and `lightcode.d.ts`
 types it.
 
-The conversation talks to an agent a plugin brings, Claude Code's by default (`plugins/claude/index.ts`,
-its CLI over stream-json); config.json's `"agent"` or `--agent <id>` picks another. The `acp` plugin brings the agents that speak ACP, the Agent
+The conversation talks to an agent a plugin brings. When neither config.json's `"agent"` nor
+`--agent <id>` names one, lightcode uses its own harness when a model provider has a key, else Claude
+Code when the `claude` CLI is found, else the harness (which says how to add a key). Claude Code's
+plugin runs its CLI over stream-json (`plugins/claude/index.ts`). The `acp` plugin brings the agents that speak ACP, the Agent
 Client Protocol, opencode among its defaults (`opencode acp`); another one is an entry in its
 section with the command that starts it (`"gemini": {"command": ["gemini", "--experimental-acp"]}`).
 Their turns, calls with their diffs, plans, permissions (answered in the request panel), modes and
@@ -308,8 +311,9 @@ the store `$LIGHTCODE_HOME` names.
 
 ## The harness: lightcode's own agent
 
-`lightcode --agent harness` (or `"agent": "harness"` in config.json) talks to lightcode's own coding
-agent, in the spirit of pi: the same binary started as `lightcode --harness`, speaking ACP on stdio
+lightcode's own coding agent, the harness, is the default when a model provider has a key (or when
+no `claude` CLI is found); `lightcode --agent harness` (or `"agent": "harness"` in config.json) names
+it directly. It is built in the spirit of pi: the same binary started as `lightcode --harness`, speaking ACP on stdio
 to the acp plugin, calling model APIs directly and running its own tools. It needs an API key, not
 a subscription: `lightcode --harness-auth deepseek` (or `anthropic`) reads one from stdin into
 `~/.lightcode/auth.json`, readable by the user alone, and `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`

@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { errorMessage, isRecord } from "@lightstart/lib/json.ts";
 import { basename, join } from "node:path";
+import { homedir } from "node:os";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { composeLightcode, Lightcode } from "../compose.ts";
 import { Shell } from "../views/shell.ts";
@@ -17,6 +18,7 @@ import { AgentChoice, HarnessFile, Onboarding, folderCarries, runOnboarding } fr
 import { FLUSH_AFTER, FLUSH_RENDER, FLUSH_VIEWS, Renderer, TInput, frames } from "@lightstart/light/native/tui";
 import { Selftest } from "../selftest.ts";
 import { Store } from "../services/store.ts";
+import { chooseAgent } from "../services/default-agent.ts";
 import { LimitsStore } from "../services/limits.ts";
 import { OverviewWidget } from "../views/overview-widget.ts";
 import { AgentsWidget } from "../views/agents-widget.ts";
@@ -251,8 +253,14 @@ export class LightcodeController extends Controller {
     host.peersLauncher = selftest.length > 0 ? "" : process.execPath;
     host.real = selftest.length === 0;
     host.onLog = (text: string) => log(text);
-    // The agent: --agent, else config.json's "agent"; one a plugin brings is taken up when it registers.
-    if (this.opened.length === 0) host.session.agentId.value = app.args.string("agent") ?? (config !== null && config.agent.length > 0 ? config.agent : "claude");
+    // The agent: --agent, else config.json's "agent", else the default (the harness when a provider
+    // has a key, else Claude Code when its CLI is found, else the harness); one a plugin brings is
+    // taken up when it registers.
+    if (this.opened.length === 0) {
+      const root = store !== null ? store.root : Store.defaultRoot();
+      const configPath = store !== null ? store.configPath : join(root, "config.json");
+      host.session.agentId.value = chooseAgent(app.args.string("agent") ?? "", config !== null ? config.agent : "", root, configPath, process.env["PATH"] ?? "", homedir());
+    }
     // The user's key bindings (keys.json), read again on /reload.
     if (store !== null) host.keys.onRead = () => store.readKeys();
     this.keysNote = host.keys.applyUser();
