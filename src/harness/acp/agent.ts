@@ -62,20 +62,22 @@ const remoteMutating = (name: string): boolean => name === "Write" || name === "
 /** The tools an agent on the worker keeps when its file and shell tools come from the client. */
 const withoutRemote = (tools: ToolSet): ToolSet => new ToolSet(tools.tools.filter((t) => !REMOTE_NAMES.includes(t.name)));
 
-/** What a remote tool answered: its text, and for an edit the diff the client put in a json block after it. */
-const remoteOutcome = (name: string, got: McpCallEnd): ToolOutcome => {
+/** What a remote tool answered: its text, and the change the client put in a json block after it. */
+const remoteOutcome = (got: McpCallEnd): ToolOutcome => {
   const o = new ToolOutcome();
   o.text = got.text;
   o.isError = got.isError;
-  if (name !== "Edit" || got.isError) return o;
-  const at = got.text.lastIndexOf("```json");
-  if (at < 0) return o;
-  const start = at + "```json".length;
-  const end = got.text.indexOf("```", start);
-  if (end < 0) return o;
-  const block = recordOf(parseJson(got.text.slice(start, end).trim()));
-  if (block === null) return o;
+  if (got.isError) return o;
+  // The block the tool's answer ends with: its last opening marker to the closing fence at the very
+  // end, so a file holding triple backticks cannot end it early. A block the client's server cut
+  // short no longer parses; its text is still removed, since the model never needed it.
+  const open = "\n\n```json\n";
+  const close = "\n```";
+  const at = got.text.lastIndexOf(open);
+  if (at < 0 || !got.text.endsWith(close)) return o;
   o.text = got.text.slice(0, at).replace(/\s+$/, "");
+  const block = recordOf(parseJson(got.text.slice(at + open.length, got.text.length - close.length)));
+  if (block === null) return o;
   o.diffPath = str(block["path"]);
   o.oldText = str(block["oldText"]);
   o.newText = str(block["newText"]);
@@ -587,7 +589,7 @@ export class AcpAgent {
             t.title = info.name;
             const extra = new ExtraTool();
             const toolName = info.name;
-            extra.runExtra = (inputJson: string, _ctx: ToolContext, abort: Abort) => link.callTool(toolName, inputJson, abort).then((got: McpCallEnd) => remoteOutcome(toolName, got));
+            extra.runExtra = (inputJson: string, _ctx: ToolContext, abort: Abort) => link.callTool(toolName, inputJson, abort).then((got: McpCallEnd) => remoteOutcome(got));
             t.extra = extra;
             tools.push(t);
             continue;

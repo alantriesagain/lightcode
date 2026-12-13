@@ -1,8 +1,9 @@
 // The harness on a worker (REMOTE.md, "An agent served by a worker"): in remote mode its own file and
 // shell tools are not offered, the `lightcode` MCP server's Read and Edit take their place under the
-// plain names, an edit's trailing json block becomes the ACP diff and never reaches the model, the
-// project's context comes from `_meta.lightcode.context` and no worker-folder file is read, and a
-// session with no `lightcode` server is refused.
+// plain names, a tool's trailing json block becomes the ACP diff and never reaches the model (a
+// Write's too, and a block the server cut short), the project's context comes from
+// `_meta.lightcode.context` and no worker-folder file is read, and a session with no `lightcode`
+// server is refused.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +16,10 @@ import { HarnessConfig } from "../src/harness/config.ts";
 import { ModelClient } from "../src/harness/model/client.ts";
 import { FakeClient } from "../src/harness/model/fake.ts";
 import { HarnessPaths } from "../src/harness/paths.ts";
-import { ToolSet, builtInTools } from "../src/harness/tools/tool.ts";
+import { toolAnswer } from "../src/harness/bench/tool-server.ts";
+import { editTool } from "../src/harness/tools/edit.ts";
+import { resolvePath } from "../src/harness/tools/read.ts";
+import { ToolContext, ToolSet, builtInTools } from "../src/harness/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "./support/until.ts";
 
@@ -88,6 +92,88 @@ const main = async (): Promise<void> => {
     for (const m of req.messages) if (m.parts.some((p) => p.kind === "tool_result")) resultText += m.parts.map((p) => p.text).join("\n");
   }
   ok("the model sees the text without the json block", resultText.includes("Edited a.txt") && !resultText.includes("```json") && !resultText.includes('"patch"'));
+
+  // Another session on a server of its own, its fake model's first reply calling one tool, and what
+  // the model and the client got: the tool result texts and the ACP update.
+  const anotherSession = async (name: string, fixture: string, tools: McpTool[], answer: (call: McpCall, server: McpServer) => void): Promise<{ client: FakeClient; out: string[] }> => {
+    const remote = new McpServer("lightcode");
+    for (const t of tools) remote.tools.push(t);
+    remote.onToolCall = (call: McpCall) => answer(call, remote);
+    const remoteUrl = await remote.start();
+    const remoteHeaders = [{ name: "Authorization", value: "Bearer " + remote.tokenFor("harness") }];
+    const acp = new AcpServer();
+    const lines: string[] = [];
+    acp.sink = (line: string) => lines.push(line);
+    const fake = FakeClient.fromText(fixture);
+    const remoteAgent = new AcpAgent(acp, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", fake), new ToolSet(builtInTools()), registry, config, "test", "linux", new HarnessPaths(join(folder, "home-" + name)), [], true);
+    let k = 0;
+    const say = (method: string, params: unknown): string => {
+      const id = String(++k);
+      remoteAgent.receive(new Incoming(method, params, id));
+      return id;
+    };
+    say("initialize", { protocolVersion: 1 });
+    say("session/new", { cwd: folder, mcpServers: [{ type: "http", name: "lightcode", url: remoteUrl, headers: remoteHeaders }], _meta: { lightcode: { trusted: true } } });
+    const got = lines.find((line) => /"id":2,/.test(line) && line.includes("sessionId")) ?? "";
+    const id = /"sessionId":"([^"]+)"/.exec(got)?.[1] ?? "";
+    const p = say("session/prompt", { sessionId: id, prompt: [{ type: "text", text: "go" }] });
+    await until(() => lines.some((line) => line.includes('"id":' + p + ",")));
+    remote.close();
+    return { client: fake, out: lines };
+  };
+  const resultTexts = (c: FakeClient): string[] => {
+    const texts: string[] = [];
+    for (const req of c.requests) for (const m of req.messages) for (const p of m.parts) if (p.kind === "tool_result") texts.push(p.text);
+    return texts;
+  };
+  const updateOf = (lines: string[]): string => lines.find((line) => line.includes('"sessionUpdate":"tool_call_update"')) ?? "";
+
+  // A remote Write's answer carries its whole new file in the block: the model must not see it,
+  // while the ACP update still gets the diff.
+  const wrote = await anotherSession(
+    "write",
+    ['{"text":"Writing.","tools":[{"name":"Write","input":{"file_path":"b.txt","content":"hello\\n"}}]}', '{"match":"result","text":"Wrote."}'].join("\n"),
+    [new McpTool("Write", "Write a file", '{"type":"object","properties":{"file_path":{"type":"string"},"content":{"type":"string"}},"required":["file_path","content"]}', "", "toolset", 0, [])],
+    (call: McpCall, remote: McpServer) => {
+      const diff = JSON.stringify({ path: "b.txt", oldText: "", newText: "hello\n", patch: "@@ -0,0 +1 @@\n+hello\n" });
+      remote.answer(call.id, "Created b.txt (1 line)\n\n```json\n" + diff + "\n```", false);
+    },
+  );
+  const wroteText = resultTexts(wrote.client).join("\n");
+  ok("a remote Write reaches the model without its json block", wroteText.includes("Created b.txt") && !wroteText.includes("```json") && !wroteText.includes('"newText"'));
+  ok("a remote Write's ACP update carries the diff", updateOf(wrote.out).includes('"type":"diff","path":"b.txt","oldText":null,"newText":"hello\\n"'));
+
+  // A large Edit: the client's server caps an answer at 40000 characters, cutting the block short.
+  // The model still sees only the text before it, as the local Edit's outcome gives it.
+  const bigPath = join(folder, "big.txt");
+  const bigText = "const a = 1;\n".repeat(2000) + "const capped = Math.min(100, Math.max(0, value));\n" + "const z = 2;\n".repeat(2000);
+  writeFileSync(bigPath, bigText);
+  const bigCtx = new ToolContext(folder, "build", new Set([resolvePath(folder, "big.txt")]));
+  const localBig = await editTool({ file_path: "big.txt", old_string: "Math.min(100, Math.max(0, value))", new_string: "Math.min(120, Math.max(0, value))" }, bigCtx);
+  const editedBig = await anotherSession(
+    "big",
+    ['{"text":"Editing.","tools":[{"name":"Edit","input":{"file_path":"big.txt","old_string":"Math.min(100, Math.max(0, value))","new_string":"Math.min(120, Math.max(0, value))"}}]}', '{"match":"result","text":"Edited."}'].join("\n"),
+    [new McpTool("Edit", "Edit a file", EDIT_SCHEMA, "", "toolset", 0, [])],
+    (call: McpCall, remote: McpServer) => remote.answer(call.id, toolAnswer(localBig), false),
+  );
+  const bigResult = resultTexts(editedBig.client)[0] ?? "";
+  ok("a large remote Edit's capped block is still removed", bigResult.length < 1000 && !bigResult.includes("```json") && !bigResult.includes('"newText"'));
+  eq("a large remote Edit reaches the model the same length as the local Edit", String(bigResult.trimEnd().length), String(localBig.text.trimEnd().length));
+
+  // A block whose oldText holds triple backticks: its closing fence is the one at the end, not one
+  // inside the file.
+  const fenced = await anotherSession(
+    "fenced",
+    ['{"text":"Editing.","tools":[{"name":"Edit","input":{"file_path":"c.txt","old_string":"```","new_string":"````"}}]}', '{"match":"result","text":"Edited."}'].join("\n"),
+    [new McpTool("Edit", "Edit a file", EDIT_SCHEMA, "", "toolset", 0, [])],
+    (call: McpCall, remote: McpServer) => {
+      const diff = JSON.stringify({ path: "c.txt", oldText: "```js\ncode\n```\n", newText: "```js\nCODE\n```\n", patch: "@@ -1,3 +1,3 @@\n-```js\n-code\n-```\n+```js\n+CODE\n+```\n" });
+      remote.answer(call.id, "Edited c.txt (1 replacement)\n\n```json\n" + diff + "\n```", false);
+    },
+  );
+  const fencedText = resultTexts(fenced.client).join("\n");
+  ok("a block whose oldText holds triple backticks is still removed", fencedText.includes("Edited c.txt") && !fencedText.includes("```json") && !fencedText.includes('"oldText"'));
+  ok("and its ACP update keeps the old and new text whole", updateOf(fenced.out).includes('"oldText":"```js\\ncode\\n```\\n"'));
 
   // No `lightcode` server: the session is refused.
   const empty = new AcpServer();
