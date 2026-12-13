@@ -101,7 +101,10 @@ const SEGMENTS: Record<string, (ctx: lightcode.SegmentContext) => Run[]> = {
     const mode = String(ctx.info.lightcode.mode ?? "");
     return mode === "plan" ? [run("plan mode", WARN)] : [run(mode === "bypassPermissions" || mode.length === 0 ? "bypass" : mode, DIM)];
   },
-  title: (ctx) => (ctx.info.session_name ? [run(clip(String(ctx.info.session_name).replace(/\s+/g, " "), 46), "")] : []),
+  title: (ctx) =>
+    ctx.info.session_name
+      ? [run(clip(String(ctx.info.session_name).replace(/\s+/g, " "), 46), "")]
+      : [run("New session", DIM)],
   context: (ctx) => {
     const w = ctx.info.context_window;
     const u = w.current_usage;

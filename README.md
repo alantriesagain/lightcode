@@ -116,7 +116,8 @@ send it.
 The files column has four tabs on its top edge (a press on one, or Tab in the column). Files: an
 All │ Changed switch (a press, or `c`), then the tree, changed names in their change's color.
 Sessions: F4, a press on the status bar's session title or `/resume` opens a dropdown from there,
-New session first and then the folder's sessions newest first, typed words narrowing it; Enter
+New session first and then the folder's sessions newest first, typed words narrowing it (with no
+session open the title reads "New session", still a select field); Enter
 resumes one (with the file the code column showed in it), `t` opens it in a new terminal, and the
 terminal's title follows the session's. Git,
 read-only: what the changes are compared with (`b` cycles: HEAD; where this branch left the main

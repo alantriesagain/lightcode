@@ -117,7 +117,9 @@ lightcode.plugin({
     /** The dropdown: New session first, then the sessions newest first; Enter opens, t opens a terminal. */
     const openSessions = (): void => {
       refresh();
-      const items: { value: string; label: string; detail: string }[] = [{ value: NEW, label: "New session", detail: "start a new one" }];
+      const items: { value: string; label: string; detail: string }[] = [
+        { value: NEW, label: "New session", detail: list.length === 0 ? "no sessions in this folder yet" : "start a new one" },
+      ];
       const chosen = api.agent.info().id;
       for (const s of list) {
         const title = (s.title.length > 0 ? s.title : "(untitled)").replace(/\s+/g, " ");

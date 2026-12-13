@@ -87,6 +87,19 @@ const main = async (): Promise<void> => {
   ok("narrow: columns dropped before the text", !clipped[0].includes("cache"));
   closeLightcode(w);
 
+  w = await make("{}");
+  w.host.conversation.info.title = "";
+  const noSession = draw(w, 164);
+  ok("no session: the title cell still draws, as a muted placeholder with its caret", noSession[0].includes("│ New session ▾"));
+  const placeholder = bandOf(w);
+  if (placeholder !== null) placeholder.pressAt(0, noSession[0].indexOf("New session") + 2);
+  ok("a press on the placeholder opens the Sessions dropdown", w.host.screen.chooser !== null);
+  const sessions = w.host.screen.chooser;
+  const rows = sessions !== null ? sessions.labels() : [];
+  ok("a folder with no sessions says so on the New session row", rows[0] !== undefined && rows[0].startsWith("New session") && rows[0].includes("no sessions in this folder yet"));
+  sessions?.cancel();
+  closeLightcode(w);
+
   w = await make('{"status": {"toolsLines": [[["activity"]], [["tools"]], [["thinking"]]]}}');
   eq("a configured tools strip under the tools column: the running tool, its calls by kind, its thinking", draw(w, 60, "tools-status").join(" | "), " ↳ Bash npm test |  R 0 W 2 X 0 A 0 |  think 267");
   const info = w.host.conversation.info;
