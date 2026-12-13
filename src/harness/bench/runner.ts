@@ -1057,9 +1057,9 @@ export const runTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult
       "-R",
       "0:127.0.0.1:" + String(address.port),
       spec.ssh[spec.ssh.length - 1],
-      "sh",
-      "-c",
-      remote,
+      // ssh joins its remote words with spaces for the remote shell: the script goes as one quoted word,
+      // or sh -c would take only "exec" as its script. The script holds no single quote.
+      "sh -c '" + remote + "'",
     );
     command = words;
     portWait = waitForAllocatedPort(client, 15000);
