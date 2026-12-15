@@ -12,7 +12,8 @@ import type { Lightcode } from "../src/compose.ts";
 import { Line, LineSource, Run } from "@lightstart/light/native/tui/lines.ts";
 import { copyRows, DEFAULT_STYLE, frames, hitTest, layout, MouseEvent, mount, selectRuns, TElement, TRoot, unmount } from "@lightstart/light/native/tui";
 import { wrap } from "@lightstart/tui/text.ts";
-import { done, eq } from "@lightstart/test/assert.ts";
+import { renderMarkdown } from "@lightstart/tui-markdown/markdown.ts";
+import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 
 class Rows extends LineSource {
@@ -32,6 +33,12 @@ eq("copied whole: the prefix left out, the rows joined back", copyRows(rows, 0, 
 eq("from the middle of a row to the middle of another", copyRows(rows, 0, 6, 1, 7, 16), "quick brown");
 rows.lines = wrap([new Run("abcdefghijklmnopqrstuvwxyz", "")], 10, [], [], "");
 eq("a word cut by the width joins without a space", copyRows(rows, 0, 0, rows.count() - 1, -1, 10), "abcdefghijklmnopqrstuvwxyz");
+const codeLine = "--wifi /run/NetworkManager/system-connections/netplan-NM-ca3b0c8a-5a1c-40f7-b814-8ff02e608022-VIVOFIBRA-FCA8.nmconnection";
+rows.lines = renderMarkdown("```sh\n" + codeLine + "\n```", 40, [], "");
+ok("a long fenced code line wraps onto more rows within the width", rows.count() > 1 && rows.lines.every((l) => l.runs.map((r) => r.text).join("").length <= 40));
+eq("copying the wrapped code block gives the original line, no inserted break", copyRows(rows, 0, 0, rows.count() - 1, -1, 40), codeLine);
+rows.lines = renderMarkdown("```sh\n" + codeLine + "\necho done\n```", 40, [], "");
+eq("copying several code lines keeps their line breaks, not the wrap's", copyRows(rows, 0, 0, rows.count() - 1, -1, 40), codeLine + "\necho done");
 const l = new Line();
 l.add("hello ", "");
 l.add("world", "#61afef");
