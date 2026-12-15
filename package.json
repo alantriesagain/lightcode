@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.11.0",
   "description": "lightcode, the Claude Code frontend for wide terminals: chat, files and code side by side, a native core on light compiled by scriptc and JS plugins.",
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "check": "light check",
     "typecheck": "light typecheck",

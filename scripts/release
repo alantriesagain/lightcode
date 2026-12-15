@@ -1,0 +1,101 @@
+#!/bin/sh
+# scripts/release: cuts one lightcode release.
+#
+#   scripts/release VERSION [--publish]
+#
+# A release is a tag vVERSION and two static builds, linux-x64-musl and linux-arm64-musl, each
+# packed as dist/release/lightcode-VERSION-<target>.tar.gz (the binary, its built-in plugins
+# beside it, LICENSE and README.md under lightcode-VERSION/), with SHA256SUMS. carlOS packages
+# these tarballs (its packaging/apk/lightcode).
+#
+# Versions follow carlOS's rule until 1.0: X.Y.Z, each release moves the last number, the middle
+# one moves when Alan decides. The script refuses a version that is not X.Y.Z or not newer than
+# the last v* tag, a tag that exists, and a tree that is not clean and on main.
+#
+# Dry run is the default: it prints what it would do. --publish sets package.json's version,
+# commits it, tags, builds and packs. Pushing the tag and the GitHub release stay by hand: the
+# script prints the commands.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+targets="linux-x64-musl linux-arm64-musl"
+
+die() {
+  printf 'release: %s\n' "$*" >&2
+  exit 1
+}
+
+valid_version() {
+  printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+}
+
+# version_gt A B: true when A is a newer X.Y.Z than B.
+version_gt() {
+  _a=$1 _b=$2
+  _amaj=${_a%%.*} _arest=${_a#*.}
+  _amin=${_arest%%.*} _apat=${_arest#*.}
+  _bmaj=${_b%%.*} _brest=${_b#*.}
+  _bmin=${_brest%%.*} _bpat=${_brest#*.}
+  if [ "$_amaj" -ne "$_bmaj" ]; then [ "$_amaj" -gt "$_bmaj" ]; return; fi
+  if [ "$_amin" -ne "$_bmin" ]; then [ "$_amin" -gt "$_bmin" ]; return; fi
+  [ "$_apat" -gt "$_bpat" ]
+}
+
+version=""
+publish=0
+for arg in "$@"; do
+  case $arg in
+    --publish) publish=1 ;;
+    -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option $arg" ;;
+    *) version=$arg ;;
+  esac
+done
+[ -n "$version" ] || die "name the version, as scripts/release 0.1.0"
+valid_version "$version" || die "$version is not X.Y.Z"
+
+cd "$root"
+last=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+if [ -n "$last" ]; then
+  version_gt "$version" "${last#v}" || die "$version is not newer than $last"
+fi
+git rev-parse -q --verify "refs/tags/v$version" >/dev/null && die "v$version exists"
+[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
+[ -z "$(git status --porcelain)" ] || die "the tree is not clean"
+light=$(git -C "$root/light" rev-parse --short HEAD)
+
+if [ "$publish" -eq 0 ]; then
+  printf 'Would release lightcode %s (last tag: %s), built with light %s:\n' "$version" "${last:-none}" "$light"
+  printf '  package.json version %s, committed as "lightcode %s", tagged v%s\n' "$version" "$version" "$version"
+  for target in $targets; do printf '  pnpm light build --target %s, packed as lightcode-%s-%s.tar.gz\n' "$target" "$version" "$target"; done
+  printf '  dist/release/SHA256SUMS\nRun again with --publish.\n'
+  exit 0
+fi
+
+if grep -q '^  "version": ' package.json; then
+  sed -i "s/^  \"version\": \".*\",$/  \"version\": \"$version\",/" package.json
+else
+  sed -i "s/^  \"name\": \"lightcode\",$/&\n  \"version\": \"$version\",/" package.json
+fi
+git commit -q -m "lightcode $version" -- package.json
+git tag -a "v$version" -m "lightcode $version (light $light)"
+
+out="$root/dist/release"
+rm -rf "$out"
+mkdir -p "$out"
+for target in $targets; do
+  pnpm -s light build --target "$target"
+  stage="$out/stage/lightcode-$version"
+  rm -rf "$out/stage"
+  mkdir -p "$stage"
+  cp "dist/$target/lightcode" "$stage/"
+  cp -R "dist/$target/plugins" "$stage/plugins"
+  cp LICENSE README.md "$stage/"
+  tar -C "$out/stage" -czf "$out/lightcode-$version-$target.tar.gz" "lightcode-$version"
+  rm -rf "$out/stage"
+done
+(cd "$out" && sha256sum lightcode-*.tar.gz > SHA256SUMS)
+
+printf 'lightcode %s is built in dist/release. To publish it:\n' "$version"
+printf '  git push origin main v%s\n' "$version"
+printf '  gh release create v%s dist/release/*.tar.gz dist/release/SHA256SUMS --title "lightcode %s" --notes "Built with light %s."\n' "$version" "$version" "$light"

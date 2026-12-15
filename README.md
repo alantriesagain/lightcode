@@ -554,3 +554,9 @@ writes `{"type":"user","message":{"role":"user","content":"…"}}` lines, and de
 envelopes (`system/init`, `stream_event` text deltas, `assistant`, `result`). Built-in tools are
 disabled (`--tools ""`) unless `--tools` is passed. Each user authenticates with their own
 Claude Code login; the binary is never bundled.
+
+## License
+
+lightcode is free software under the GNU Affero General Public License, version 3 or any later
+version (`LICENSE`). Releases are cut by `scripts/release VERSION`: a tag and static builds for
+`linux-x64-musl` and `linux-arm64-musl`, which carlOS packages.
