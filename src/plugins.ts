@@ -1,17 +1,22 @@
 // One start's JS plugins: the runtime over the start's host, the built-in, user and project plugins
 // it loads, their defaults and their start, and the project's plugin folder. Made fresh each start
 // by the plugins controller (controllers/plugins.ts) and reached through it.
-import { Host } from "./host/host.ts";
-import { ProjectBrief } from "./host/session.ts";
-import { JsRuntime } from "./runtime/runtime.ts";
+import { Host } from "./kit/host/host.ts";
+import { ChatWidget } from "./kit/views/chat-widget.ts";
+import { ToolsWidget } from "./kit/views/tools-widget.ts";
+import { CodeWidget } from "./views/code-widget.ts";
+import { PRELUDE } from "./runtime/prelude.ts";
+import { API_ANSWERS } from "./runtime/namespaces.ts";
+import { PLUGIN_GUIDE, PLUGIN_TYPES, RECORDS_GUIDE } from "./runtime/docs.ts";
+import { PluginDocs } from "./kit/runtime/guides.ts";
+import { LightcodeBuild } from "./build.ts";
+import { ProjectBrief } from "./kit/host/session.ts";
+import { JsRuntime } from "./kit/runtime/runtime.ts";
 import { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
 import { mergeColumns, mergePlugins } from "./kit/services/project-folder.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
 import { PluginDefault } from "./kit/services/store.ts";
-import { ChatWidget } from "./views/chat-widget.ts";
-import { CodeWidget } from "./views/code-widget.ts";
-import { ToolsWidget } from "./views/tools-widget.ts";
 
 export class Plugins {
   readonly host: Host;
@@ -33,7 +38,10 @@ export class Plugins {
     this.chat = new ChatWidget();
     this.code = new CodeWidget();
     this.tools = new ToolsWidget();
-    this.js = new JsRuntime(host);
+    this.js = new JsRuntime(host, PRELUDE);
+    this.js.answers = API_ANSWERS;
+    this.js.docs = new PluginDocs(PLUGIN_GUIDE, PLUGIN_TYPES, RECORDS_GUIDE);
+    this.js.build = new LightcodeBuild();
     this.js.code = this.code;
     this.js.chat = this.chat;
     this.js.tools = this.tools;

@@ -1,5 +1,5 @@
 // The coding harness: lightcode as it has always been, the chat beside the files and the code.
-import { Harness } from "./harness.ts";
+import { Harness } from "../kit/harnesses/harness.ts";
 
 /** Every built-in plugin a harness with no coding of its own loads too. */
 export const SHARED_PLUGINS = [

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLightcode } from "../src/compose.ts";
 import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
-import { JsPanel } from "../src/runtime/views.ts";
+import { JsPanel } from "../src/kit/runtime/views.ts";
 import { DaemonOptions, startDaemon } from "../src/peers/index.ts";
 import { TRoot, mount, unmount } from "@lightstart/light/native/tui";
 import { openWorkspace } from "@lightstart/workspace/workspace.ts";

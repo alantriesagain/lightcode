@@ -32,8 +32,8 @@ import { BUILD } from "../build.ts";
 import { flushBeforeExit, QuitFlusher } from "../quit.ts";
 import app from "../app.ts";
 import { Carry, Run } from "../run.ts";
-import { quit } from "../host/actions.ts";
-import { afterChange } from "../host/after-change.ts";
+import { quit } from "../kit/host/actions.ts";
+import { afterChange } from "../kit/host/after-change.ts";
 import hostController from "./host.ts";
 import plugins from "./plugins.ts";
 import logger from "./log.ts";
@@ -42,6 +42,7 @@ import session from "./session.ts";
 import settings from "./settings.ts";
 import { identity } from "../kit/identity.ts";
 import { current as start } from "../kit/current.ts";
+import { appState } from "../app-state.ts";
 
 /** How often the log says the run is alive. */
 const ALIVE_MS = 5 * 60 * 1000;
@@ -221,7 +222,7 @@ export class LightcodeController extends Controller {
     this.useHarness(w, current);
     w.host.keys.tell = (text: string) => w.host.screen.tell(text);
     this.w = w;
-    start.lightcode = w;
+    appState.lightcode = w;
     this.closed = false;
     await this.startControl(w);
     w.host.onOpen = (target: string) => this.reopen(target);
@@ -260,7 +261,7 @@ export class LightcodeController extends Controller {
     if (store !== null && store.trusted(where)) w.js.dirs.push(w.host.projectFolder.pluginsDir());
     plugins.seed();
     this.w = w;
-    start.lightcode = w;
+    appState.lightcode = w;
     this.closed = false;
     await this.startControl(w);
     host.onOpen = (next: string) => this.reopen(next);

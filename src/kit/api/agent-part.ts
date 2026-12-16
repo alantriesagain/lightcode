@@ -4,7 +4,7 @@
 // have no channel for it (then it answers false). The agent's side routes by plugin id, so only the
 // plugin's own messages reach it.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime, Life } from "../../runtime/runtime.ts";
+import type { JsRuntime, Life } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, json, answer } from "./values.ts";
 

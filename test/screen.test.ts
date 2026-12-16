@@ -15,7 +15,7 @@ import { FakeCompleter } from "./support/fake-completer.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { currentLightcode, openLightcode } from "./support/app.ts";
-import { openFolder } from "../src/host/actions.ts";
+import { openFolder } from "../src/kit/host/actions.ts";
 
 const W = 200;
 const H = 25;

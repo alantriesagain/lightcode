@@ -3,6 +3,7 @@
 // with it (focus, clipboard, resize, load, resume, a selftest).
 import { type KeyEvent, type Renderer, View } from "@lightstart/light/native/tui";
 import { current } from "../kit/current.ts";
+import { appState } from "../app-state.ts";
 
 export default class AppRoot extends View {
   constructor() {
@@ -11,12 +12,12 @@ export default class AppRoot extends View {
   }
 
   override render(): unknown {
-    const w = current.lightcode;
+    const w = appState.lightcode;
     return w === null ? null : w.shell;
   }
 
   onKey(_renderer: Renderer, e: KeyEvent): boolean {
-    const w = current.lightcode;
+    const w = appState.lightcode;
     if (w === null) return false;
     w.shell.handleKey(e);
     return true;

@@ -13,7 +13,7 @@ import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
 import { SegmentContext } from "@lightstart/harness/screen/contributions.ts";
 import type { Lightcode } from "../src/compose.ts";
-import { JsBand } from "../src/runtime/views.ts";
+import { JsBand } from "../src/kit/runtime/views.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";

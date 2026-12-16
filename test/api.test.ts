@@ -1,6 +1,6 @@
-// node-only: the test walks the repository (src/api/*.ts, src/kit/api/*.ts, src/runtime/runtime.ts, src/kit/harness.d.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
+// node-only: the test walks the repository (src/api/*.ts, src/kit/api/*.ts, src/kit/runtime/runtime.ts, src/kit/harness.d.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
 // The plugin API's three sides agree: every call the prelude makes (its built text, `call` and
-// `later`) has an answer in the runtime (a `case` in src/runtime/runtime.ts, src/api/*.ts or
+// `later`) has an answer in the runtime (a `case` in src/kit/runtime/runtime.ts, src/api/*.ts or
 // src/kit/api/*.ts), every answer has a call, and every call's member is typed (the core's in
 // src/kit/harness.d.ts, lightcode's in lightcode.d.ts, in its namespace's block of the Api or as a
 // method of what it returns, a handle's).
@@ -10,7 +10,7 @@ import { API_ANSWERS, LIGHTCODE_NAMESPACES } from "../src/runtime/namespaces.ts"
 import { CORE_NAMESPACES } from "../src/kit/api/namespaces.ts";
 import { NAMESPACE_AGENTS } from "../src/kit/api/agent.ts";
 import { NAMESPACE_UI } from "../src/kit/api/ui.ts";
-import { AGENT_SLOTS, PANEL_SLOTS } from "../src/runtime/slots.ts";
+import { AGENT_SLOTS, PANEL_SLOTS } from "../src/kit/runtime/slots.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
@@ -50,7 +50,7 @@ const casesIn = (dir: string): string => {
   if (existsSync(join(root, dir))) for (const f of readdirSync(join(root, dir)).sort()) if (f.endsWith(".ts")) text += read(dir + "/" + f);
   return text;
 };
-const answering = read("src/runtime/runtime.ts") + read("src/runtime/router.ts") + casesIn("src/api") + casesIn("src/kit/api");
+const answering = read("src/kit/runtime/runtime.ts") + read("src/kit/runtime/router.ts") + casesIn("src/api") + casesIn("src/kit/api");
 const cases = namesIn(answering, /case "([a-zA-Z]+(?:\.[a-zA-Z]+)?)":/g);
 
 ok("the prelude makes calls, the runtime answers some", calls.length > 50 && cases.length > 50);
@@ -122,7 +122,7 @@ eq("every call's namespace is typed in its file", misplaced.join(", "), "");
 eq("every call's member is typed", untyped.join(", "), "");
 
 // The hooks: the host's table of them, harness.d.ts's Hook union and PLUGINS.md's `on(hook, run)` row name the same ones.
-const hostSource = read("src/host/hooks.ts");
+const hostSource = read("src/kit/host/hooks.ts");
 const hooks = namesIn(hostSource, /new NamedHook\("([a-zA-Z]+)"/g);
 const hookUnion = /type Hook = ([^;]*);/.exec(kitDts);
 const typedHooks = hookUnion !== null ? namesIn(hookUnion[1], /"([a-zA-Z]+)"/g) : [];

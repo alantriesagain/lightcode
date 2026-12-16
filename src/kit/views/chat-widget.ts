@@ -5,9 +5,9 @@
 // question or plan, the strip while it shows, the history) and follows the conversation; what a
 // line from the composer does is the plugin's (`onLine`).
 import { HostChat } from "../host/chat-host.ts";
-import { HubClient } from "../kit/hub/client.ts";
+import { HubClient } from "../hub/client.ts";
 import { SessionViewer } from "./session-viewer.ts";
-import { current } from "../kit/current.ts";
+import { current } from "../current.ts";
 import { Column } from "@lightstart/harness/screen/contributions.ts";
 import { ChatTarget } from "@lightstart/harness/chat/roles.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";

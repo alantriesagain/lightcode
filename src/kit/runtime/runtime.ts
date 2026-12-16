@@ -20,29 +20,29 @@ import { Plugin } from "@lightstart/kernel/plugin.ts";
 import { SegmentContext } from "@lightstart/harness/screen/contributions.ts";
 import { removeLanguages } from "@lightstart/highlight/registry.ts";
 import { ChatWidget } from "../views/chat-widget.ts";
-import { CodeWidget } from "../views/code-widget.ts";
 import { ToolsWidget } from "../views/tools-widget.ts";
+import { CodeRole } from "../host/code-role.ts";
 import { Bridge, FAILED, HostAnswer, JsEngine, JsResult, OK, OVER_BUDGET } from "@lightstart/plugins/engine.ts";
 import { JsAgent } from "./agent.ts";
 import { PluginProcess } from "@lightstart/plugins/process.ts";
 import { INSTALLED } from "@lightstart/harness/light-agent/paths.ts";
 import { PluginSource, foldersOf, isFolderPlugin, moduleFilesOf, printOf, sourcesIn } from "@lightstart/plugins/sources.ts";
-import { PRELUDE } from "./prelude.ts";
-import { identity } from "../kit/identity.ts";
-import { BUILD_VERSION } from "./build-info.ts";
-import { fromOtherBuild, stampedBuild } from "./build-stamp.ts";
+import { identity } from "../identity.ts";
+import { BuildInfo, NoBuildInfo } from "./build.ts";
+import { PluginDocs } from "./guides.ts";
+import type { ApiNamespace } from "../api/namespaces.ts";
 import { PluginTable } from "./registry.ts";
 import { ProcessTable } from "./processes.ts";
 import { HostRouter } from "./router.ts";
 import { ViewTable } from "./view-registry.ts";
-import { Scope, scopeSettingOf } from "../kit/services/scope.ts";
-import { DeviceInfo, Devices } from "../kit/services/devices.ts";
-import { Forward, parseAllocatedPort } from "../kit/services/vm/ssh.ts";
-import { Store } from "../kit/services/store.ts";
+import { Scope, scopeSettingOf } from "../services/scope.ts";
+import { DeviceInfo, Devices } from "../services/devices.ts";
+import { Forward, parseAllocatedPort } from "../services/vm/ssh.ts";
+import { Store } from "../services/store.ts";
 import { McpCall, McpServer } from "@lightstart/harness/agent/mcp.ts";
 import { ProcessRun, spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { Closer, Latest } from "@lightstart/lib/timing.ts";
-import { json, answer, objectText, refuse } from "../kit/api/values.ts";
+import { json, answer, objectText, refuse } from "../api/values.ts";
 
 /** How long a folder's events gather before the plugins reload. */
 const PROCESS_OUT_MAX = 64 * 1024 * 1024;
@@ -186,7 +186,13 @@ class Watch {
 export class JsRuntime extends Bridge {
   readonly host: Host;
   /** The prelude every context starts with; a plugin check evaluates it in a context of its own. */
-  readonly prelude: string = PRELUDE;
+  readonly prelude: string;
+  /** The namespaces the app answers (the kit core ones plus its own). */
+  answers: ApiNamespace[] = [];
+  /** The guides and types the app embeds for the agent's api and records tools. */
+  docs = new PluginDocs();
+  /** This binary's build and the stamp it reads on built-in plugins. */
+  build: BuildInfo = new NoBuildInfo();
   /** The built-in plugins' sources, compiled into the binary. */
   builtins: PluginSource[] = [];
   /**
@@ -205,8 +211,8 @@ export class JsRuntime extends Bridge {
   private moduleGen = 0;
   /** A folder plugin's files as last evaluated, all of them, so a change to any reloads it. */
   private readonly prints = new Map<string, string>();
-  /** The native code widget a plugin can mount as the code column (null: none). */
-  code: CodeWidget | null = null;
+  /** The code column a plugin can mount as the code column (null: none); the app's widget extends the kit's role. */
+  code: CodeRole | null = null;
   /** The native chat widget a plugin can mount as the chat column (null: none). */
   chat: ChatWidget | null = null;
   /** The Tools tab's widget, for the plugin that mounts it. */
@@ -268,9 +274,10 @@ export class JsRuntime extends Bridge {
   private readonly watches = new Map<number, Watch>();
   private watchSeq = 0;
 
-  constructor(host: Host) {
+  constructor(host: Host, prelude = "") {
     super();
     this.host = host;
+    this.prelude = prelude;
     this.mcp.onToolCall = (call: McpCall) => this.toolCall(call);
     this.mcp.onToolCancel = (call: McpCall) => this.toolCancel(call);
     this.router = new HostRouter(this);
@@ -361,8 +368,8 @@ export class JsRuntime extends Bridge {
     const stale: string[] = [];
     let newer = "";
     for (const s of all) {
-      const build = stampedBuild(s.file);
-      const other = build.length > 0 && build !== BUILD_VERSION;
+      const build = this.build.stamped(s.file);
+      const other = build.length > 0 && build !== this.build.version();
       if (other) {
         if (newer.length === 0) newer = build;
         stale.push(idIn(s.file));
@@ -380,7 +387,7 @@ export class JsRuntime extends Bridge {
 
   /** The prelude into a fresh context; false, and a problem, when it fails. */
   private loadPrelude(engine: JsEngine): boolean {
-    const r = engine.eval(PRELUDE, "lightcode:prelude");
+    const r = engine.eval(this.prelude, "lightcode:prelude");
     if (r.status === OK) return true;
     this.fail("the plugin prelude: " + r.message());
     return false;
@@ -528,9 +535,9 @@ export class JsRuntime extends Bridge {
     const active = this.host.screen.active.peek();
     const tabs = this.host.screen.shownTabs();
     const old = this.table.defsFor(file);
-    if (source !== null && fromOtherBuild(file, BUILD_VERSION)) {
+    if (source !== null && this.build.fromOther(file)) {
       const ids = old.map((d) => d.id);
-      this.tellNewer(stampedBuild(file), ids.length > 0 ? ids : [idIn(file)]);
+      this.tellNewer(this.build.stamped(file), ids.length > 0 ? ids : [idIn(file)]);
       return;
     }
     let fresh: JsPlugin[] = [];
@@ -583,8 +590,8 @@ export class JsRuntime extends Bridge {
     const stale: string[] = [];
     let newer = "";
     for (const n of now) {
-      const build = stampedBuild(n.file);
-      if (build.length > 0 && build !== BUILD_VERSION) {
+      const build = this.build.stamped(n.file);
+      if (build.length > 0 && build !== this.build.version()) {
         if (newer.length === 0) newer = build;
         stale.push(idIn(n.file));
       } else keep.push(n);

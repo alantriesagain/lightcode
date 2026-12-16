@@ -4,7 +4,7 @@
 // peer's offer cloned beside this folder, and the peers whose remote (the daemon's doing, their
 // token in the checkout's git config and never in a URL or in the plugin's hands) is in this folder.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../kit/runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { dirname, join } from "node:path";

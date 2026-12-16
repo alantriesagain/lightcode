@@ -2,7 +2,7 @@
 // lightcode's own tools, which plugins add and agents call over lightcode's MCP server
 // (src/agent/mcp.ts), and where that server listens, for an agent's plugin to offer it.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { isRecord } from "@lightstart/lib/json.ts";
 import { McpTool } from "@lightstart/harness/agent/mcp.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";

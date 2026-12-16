@@ -17,7 +17,7 @@ import { CallSource } from "../code/call-source.ts";
 import { CodePane } from "../code/code-view.ts";
 import { CodeFile, loadCode, loadCommitFile } from "../code/diff.ts";
 import { CodeTab, CodeTabHost } from "../code/tabs.ts";
-import { afterChange } from "../host/after-change.ts";
+import { afterChange } from "../kit/host/after-change.ts";
 import { current } from "../kit/current.ts";
 import { computed } from "@lightstart/light/signals";
 import { Binder } from "@lightstart/kernel/actions.ts";

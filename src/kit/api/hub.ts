@@ -5,7 +5,7 @@
 // (`<agent>-<id>` from the journal's meta), or "assistant" when this lightcode is the assistant:
 // a plugin cannot name another.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import type { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { current } from "../current.ts";

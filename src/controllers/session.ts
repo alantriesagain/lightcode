@@ -8,7 +8,8 @@ import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
 import app from "../app.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
-import { SessionController } from "../host/session.ts";
+import { SessionController } from "../kit/host/session.ts";
+import { GitCommitSource } from "../services/git-commits.ts";
 import folder from "./folder.ts";
 import kernel from "./kernel.ts";
 import run from "./run.ts";
@@ -37,6 +38,7 @@ export class SessionHolder extends Controller {
       conversation.modelName = app.args.string("model") ?? "";
     }
     this.current = new SessionController(conversation, where, run.current.recordsRoot);
+    this.current.commits = new GitCommitSource();
     current.session = this.current;
     return null;
   }

@@ -2,15 +2,15 @@
 // plugins the plugins controller (controllers/plugins.ts) built. It holds nothing of its own and
 // does nothing: every member is a getter or a one-line delegation to where the work now is. It is
 // what src/run.ts, src/selftest.ts and the tests read; the app itself reaches the controllers.
-import { Host } from "./host/host.ts";
-import { current } from "./kit/current.ts";
-import { JsRuntime } from "./runtime/runtime.ts";
+import { Host } from "./kit/host/host.ts";
+import { appState } from "./app-state.ts";
+import { JsRuntime } from "./kit/runtime/runtime.ts";
 import { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
 import { PluginDefault } from "./kit/services/store.ts";
-import { ChatWidget } from "./views/chat-widget.ts";
+import { ChatWidget } from "./kit/views/chat-widget.ts";
 import { CodeWidget } from "./views/code-widget.ts";
-import { ToolsWidget } from "./views/tools-widget.ts";
+import { ToolsWidget } from "./kit/views/tools-widget.ts";
 import { Screen } from "@lightstart/light/native/tui";
 import { Shell } from "./views/shell.ts";
 
@@ -25,29 +25,29 @@ export class Lightcode {
 
   /** The chat column's widget, mounted by the chat plugin. */
   get chat(): ChatWidget {
-    return current.plugins.chat;
+    return appState.plugins.chat;
   }
   /** The code column's widget, mounted by the code plugin. */
   get code(): CodeWidget {
-    return current.plugins.code;
+    return appState.plugins.code;
   }
   /** The tools column's Tools tab, mounted by the tools plugin. */
   get tools(): ToolsWidget {
-    return current.plugins.tools;
+    return appState.plugins.tools;
   }
   /** The JS plugins: built-in, the user's, the project's. */
   get js(): JsRuntime {
-    return current.plugins.js;
+    return appState.plugins.js;
   }
 
   /** Each plugin's section as a new config.json gets it, the JS plugins' included. */
   defaults(): PluginDefault[] {
-    return current.plugins.defaults();
+    return appState.plugins.defaults();
   }
 
   /** Start: `plugins` is config.json's "plugins" (null for none), `state` what plugins keep, `extra` compiled plugins added after the JS ones. */
   start(plugins: unknown, state: StateFile, extra: Plugin[]): void {
-    current.plugins.start(plugins, state, extra);
+    appState.plugins.start(plugins, state, extra);
     this.shell.finish();
   }
 
@@ -63,27 +63,27 @@ export class Lightcode {
 
   /** The project's config read again over the user's: a plugin whose section or on/off changed starts again, the columns follow; answers a notice ("" for none). */
   applyProjectConfig(): string {
-    return current.plugins.applyProjectConfig();
+    return appState.plugins.applyProjectConfig();
   }
 
   /** The project's own plugins folder among the plugin folders, watched; `sync` loads its files now. */
   useProjectPlugins(sync: boolean): void {
-    current.plugins.useProjectPlugins(sync);
+    appState.plugins.useProjectPlugins(sync);
   }
 
   /** Put the folder's project folder in use without keeping the trust (`--trust`): its plugins, config and prompt. Answers what to tell ("" for nothing). */
   useProjectFolderNow(): string {
-    return current.plugins.useProjectFolderNow();
+    return appState.plugins.useProjectFolderNow();
   }
 
   /** Trust the folder from now on: the agent works here (one that starts at launch starts now), and its project folder is put in use: its plugins, its prompt, its config. Answers what to tell ("" without a store). */
   trust(): string {
-    return current.plugins.trust();
+    return appState.plugins.trust();
   }
 
   /** Follow the project folder: its plugins reload as they change, its config is applied, its prompt reaches the agent at the next start. */
   watchProjectFolder(): void {
-    current.plugins.watchProjectFolder();
+    appState.plugins.watchProjectFolder();
   }
 }
 

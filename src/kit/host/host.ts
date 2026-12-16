@@ -7,7 +7,6 @@
 // keymaps; the log; and what crosses the three: the changes with the agent's edits marked, a
 // plugin's removal.
 import { ConversationHolder } from "@lightstart/harness/conversation/model-source.ts";
-import { coding } from "../harnesses/coding.ts";
 import { Harness } from "../harnesses/harness.ts";
 import { ChatModel, Item } from "@lightstart/harness/conversation/model.ts";
 import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
@@ -21,7 +20,7 @@ import { Roles } from "./roles.ts";
 import { buildHooks, hookOf, replayHook, type NamedHook } from "./hooks.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { FileChange } from "@lightstart/workspace/changes.ts";
-import { ProjectFolder } from "../kit/services/project-folder.ts";
+import { ProjectFolder } from "../services/project-folder.ts";
 import type { Workspace } from "@lightstart/workspace/workspace.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
 import { ScreenController } from "@lightstart/harness/screen/screen.ts";
@@ -47,8 +46,8 @@ export class Host extends ConversationHolder {
   /** The session's approval mode: what asks for permission. */
   readonly approval: ApprovalController;
   readonly roles = new Roles();
-  /** The harness this start is (src/harnesses), set before the plugins start. */
-  harness: Harness = coding;
+  /** The harness this start is (src/kit/harnesses), set by the app before the plugins start; empty loads every built-in. */
+  harness: Harness = new Harness("", "", "", "", []);
   /** The keymap in use changed (/keymap, or the one kept for this run read). */
   /** The keymap in use: "default" (readline's keys alone), or one a plugin brought (its id); emacs unless config.json or /keymap says otherwise. */
   /** The keymaps plugins brought. */

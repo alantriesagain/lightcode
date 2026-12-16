@@ -29,11 +29,11 @@ import { join, resolve } from "node:path";
 import { triggerCrash } from "@lightstart/lib/crash.ts";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { Lightcode } from "./compose.ts";
-import { afterChange } from "./host/after-change.ts";
+import { afterChange } from "./kit/host/after-change.ts";
 import { AGENT, Item, NOTICE, RUN, TEXT, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { CodeFile } from "./code/diff.ts";
-import { openFolder, quit } from "./host/actions.ts";
+import { openFolder, quit } from "./kit/host/actions.ts";
 
 /** The turn's last text item, "" when none. */
 const lastText = (turn: Turn): string => {
@@ -85,7 +85,7 @@ export class Selftest {
     }
     setTimeout(() => this.fail("timed out at step " + String(this.step)), this.name.startsWith("live") ? 120000 : 30000);
     if (this.name === "shell") {
-      this.stopShown = afterChange(this.w.host.screen.shown, () => this.shown(this.w.host.roles.code.file()));
+      this.stopShown = afterChange(this.w.host.screen.shown, () => this.shown(this.w.code.file()));
       let first = "";
       for (const [path, mark] of this.w.host.folder.marks()) if (mark === "M" && (first.length === 0 || path < first)) first = path;
       if (first.length > 0) this.w.host.roles.code.open(first);
@@ -276,7 +276,7 @@ export class Selftest {
       this.step = 1;
       setTimeout(() => {
         const shown = this.w.host.roles.code.path();
-        const lines = this.w.host.roles.code.file().lines.map((l) => l.text).join("|");
+        const lines = this.w.code.file().lines.map((l) => l.text).join("|");
         const mark = this.w.host.folder.markOf("hello.txt");
         log("selftest code shows " + shown + " [" + lines + "]; tree mark " + mark);
         if (shown === "hello.txt" && lines === "bye" && mark === "U") this.pass();

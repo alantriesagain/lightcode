@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildChanges, FileChange, readNumstat, UntrackedCounter } from "@lightstart/workspace/changes.ts";
 import { parseNumstat } from "@lightstart/workspace/git-parse.ts";
-import { JsBand } from "../src/runtime/views.ts";
+import { JsBand } from "../src/kit/runtime/views.ts";
 import { openRepo, readStatus } from "@lightstart/workspace/git.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { Line } from "@lightstart/light/native/tui/lines.ts";

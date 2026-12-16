@@ -9,14 +9,15 @@
 // tab column's tabs; /help, written from
 // every command and key binding registered, and /columns. The columns are as wide as column-widths.ts
 // says; a drag on the border between two resizes them, and state.json keeps what it left.
-import type { KeymapController } from "../host/keymaps.ts";
+import type { KeymapController } from "../kit/host/keymaps.ts";
 import type { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import type { Kernel } from "@lightstart/kernel/kernel.ts";
 import { current } from "../kit/current.ts";
-import { inHome, quit } from "../host/actions.ts";
+import { appState } from "../app-state.ts";
+import { inHome, quit } from "../kit/host/actions.ts";
 import type { Conversation } from "@lightstart/harness/conversation/conversation.ts";
 import { BandPart, Column, TabColumnDecl } from "@lightstart/harness/screen/contributions.ts";
-import type { LayoutColumn } from "../harnesses/layout.ts";
+import type { LayoutColumn } from "../kit/harnesses/layout.ts";
 import { columnOrderOf } from "@lightstart/harness/screen/screen.ts";
 import { mergeColumns } from "../kit/services/project-folder.ts";
 import { Action, Binder } from "@lightstart/kernel/actions.ts";
@@ -98,7 +99,7 @@ export class Shell extends View {
     this.box.flex = 1;
     this.menuBar.brand.value = "◆ lightcode";
     this.addKeys();
-    current.plugins.configureSizes = (columns: unknown) => this.configureSizes(columns);
+    appState.plugins.configureSizes = (columns: unknown) => this.configureSizes(columns);
     this.screen.chooseAnchor = (): { x: number; y: number } => {
       const p = this.lastPress;
       if (p !== null && Date.now() - p.at < 800) return { x: p.x, y: p.y };

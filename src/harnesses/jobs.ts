@@ -2,9 +2,9 @@
 // applications/, questions.json, today.md). Its columns show what waits for the user and the
 // pipeline instead of code; an application's page opens in the code column.
 import { SHARED_PLUGINS } from "./coding.ts";
-import { Harness } from "./harness.ts";
-import { LayoutColumn } from "./layout.ts";
-import { LightAgentSpec } from "./light-agent-spec.ts";
+import { Harness } from "../kit/harnesses/harness.ts";
+import { LayoutColumn } from "../kit/harnesses/layout.ts";
+import { LightAgentSpec } from "../kit/harnesses/light-agent-spec.ts";
 
 export const jobs = new Harness(
   "jobs",

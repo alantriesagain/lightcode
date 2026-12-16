@@ -4,7 +4,7 @@
 // user first unless a grant covers it (the device trusted, a project grant in devices.json, or a
 // session grant kept in memory); a scan only lists, so it does not ask.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { Ask } from "@lightstart/harness/conversation/requests.ts";
 import { DEVICE_PULL, DEVICE_PUSH, DEVICE_RUN, DEVICE_SYNC } from "@lightstart/harness/conversation/journal-types.ts";

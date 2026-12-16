@@ -1,7 +1,7 @@
 // The plugin API's `languages` calls, answered for the runtime (runtime.ts dispatches by namespace):
 // a language colored by one of the core's tokenizers.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../kit/runtime/runtime.ts";
 import { Language, addLanguage } from "@lightstart/highlight/registry.ts";
 import type { Peek } from "@lightstart/highlight";
 import { HlState, Token } from "@lightstart/highlight";

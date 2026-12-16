@@ -1,7 +1,7 @@
 // The Tools tab's role player: the plugin-facing widget mounting the tab (src/chat's ToolsPanel)
 // on the host and playing the ToolsTarget role for the other plugins.
 import { HostChat } from "../host/chat-host.ts";
-import { current } from "../kit/current.ts";
+import { current } from "../current.ts";
 import { ToolsTarget } from "@lightstart/harness/chat/roles.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";

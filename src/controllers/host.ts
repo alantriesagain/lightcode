@@ -1,7 +1,7 @@
 // This start's Host: the facade the plugins' api and the views are given, over the start's folder,
 // session, kernel, screen and keymaps (the controllers it imports, so it starts after them).
 import { Controller } from "@lightstart/light/controller/class.ts";
-import { Host } from "../host/host.ts";
+import { Host } from "../kit/host/host.ts";
 import folder from "./folder.ts";
 import kernel from "./kernel.ts";
 import keymap from "./keymap.ts";

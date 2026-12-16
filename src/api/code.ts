@@ -1,10 +1,14 @@
 // The plugin API's `code` calls (and mounting the code column through `widgets.code`), answered
 // for the runtime (runtime.ts dispatches by namespace): the code column's pages and views.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../kit/runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, json, answer, answerText, objectText, refuse, commitOf } from "../kit/api/values.ts";
-import { JsRows, MarkdownRows } from "../runtime/views.ts";
+import { JsRows, MarkdownRows } from "../kit/runtime/views.ts";
+import { CodeWidget } from "../views/code-widget.ts";
+
+/** The code widget the runtime holds, when the app's code column is mounted (null for none). */
+const widgetOf = (rt: JsRuntime): CodeWidget | null => (rt.code instanceof CodeWidget ? rt.code : null);
 
 /** A code view's key in the runtime's table: the plugin's id and the view's. */
 const viewKey = (owner: string, id: string): string => owner + "\n" + id;
@@ -18,7 +22,7 @@ export const answerCode = (rt: JsRuntime, name: string, a: unknown[]): HostAnswe
       return answer(null);
     case "widgets.code": {
       // The code widget as plugin `owner`'s column; its wrap switch reported to `onWrap`.
-      const widget = rt.code;
+      const widget = widgetOf(rt);
       if (widget === null) return refuse("widgets.code: no code widget in rt build");
       const owner = str(a[0]);
       const onWrap = num(a[3]);
@@ -69,33 +73,47 @@ export const answerCode = (rt: JsRuntime, name: string, a: unknown[]): HostAnswe
       return answer(null);
     case "code.refresh": {
       const rows = rt.views.codeView(viewKey(str(a[0]), str(a[1])));
-      if (rows !== null && rt.code !== null && rt.code.pane.view.source === rows) {
+      const widget = widgetOf(rt);
+      if (rows !== null && widget !== null && widget.pane.view.source === rows) {
         rows.invalidate();
-        rt.code.pane.view.refresh();
+        widget.pane.view.refresh();
       }
       return answer(null);
     }
     case "code.shown": {
       const rows = rt.views.codeView(viewKey(str(a[0]), str(a[1])));
-      return answer(rows !== null && rt.code !== null && rt.code.pane.view.source === rows);
+      const widget = widgetOf(rt);
+      return answer(rows !== null && widget !== null && widget.pane.view.source === rows);
     }
-    case "code.scroll":
-      if (rt.code !== null) rt.code.pane.view.scroll(num(a[0]));
+    case "code.scroll": {
+      const widget = widgetOf(rt);
+      if (widget !== null) widget.pane.view.scroll(num(a[0]));
       return answer(null);
-    case "code.toTop":
-      if (rt.code !== null) rt.code.pane.view.toTop();
+    }
+    case "code.toTop": {
+      const widget = widgetOf(rt);
+      if (widget !== null) widget.pane.view.toTop();
       return answer(null);
-    case "code.toEnd":
-      if (rt.code !== null) rt.code.pane.view.toEnd();
+    }
+    case "code.toEnd": {
+      const widget = widgetOf(rt);
+      if (widget !== null) widget.pane.view.toEnd();
       return answer(null);
-    case "code.moveHunk":
-      if (rt.code !== null) rt.code.pane.moveHunk(num(a[0]) < 0 ? -1 : 1);
+    }
+    case "code.moveHunk": {
+      const widget = widgetOf(rt);
+      if (widget !== null) widget.pane.moveHunk(num(a[0]) < 0 ? -1 : 1);
       return answer(null);
-    case "code.wrap":
-      return answer(rt.code !== null && rt.code.pane.wrap.peek());
-    case "code.setWrap":
-      if (rt.code !== null && rt.code.pane.wrap.peek() !== (a[0] === true)) rt.code.pane.toggleWrap();
+    }
+    case "code.wrap": {
+      const widget = widgetOf(rt);
+      return answer(widget !== null && widget.pane.wrap.peek());
+    }
+    case "code.setWrap": {
+      const widget = widgetOf(rt);
+      if (widget !== null && widget.pane.wrap.peek() !== (a[0] === true)) widget.pane.toggleWrap();
       return answer(null);
+    }
     case "code.openCommit": {
       const c = commitOf(a[0]);
       if (c === null) return refuse("code.openCommit: a commit is { sha, short, subject, parents }");

@@ -4,7 +4,7 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { expandHome } from "@lightstart/lib/paths.ts";
-import { current } from "../kit/current.ts";
+import { current } from "../current.ts";
 
 /** The private sequence a session in `--home` writes to close home (src/home/screen.ts reads it). */
 const HOME_QUIT = "\x1b]7737;quit\x07";

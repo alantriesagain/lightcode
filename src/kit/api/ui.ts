@@ -2,16 +2,16 @@
 // (runtime.ts dispatches by namespace): the tabs, strips and segments plugins draw, their keys and
 // commands, the clipboard.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { BandPart, MenuEntry, SegmentContext, SegmentDef, TabColumnDecl } from "@lightstart/harness/screen/contributions.ts";
 import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
 import { Action } from "@lightstart/kernel/actions.ts";
-import { KeymapDef } from "../../host/keymaps.ts";
+import { KeymapDef } from "../host/keymaps.ts";
 import { KeyEntry, Layer, keySpec } from "@lightstart/kernel/keys.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { OK } from "@lightstart/plugins/engine.ts";
-import { JsBand, JsPanel, PANEL_FNS, runsOf } from "../../runtime/views.ts";
+import { JsBand, JsPanel, PANEL_FNS, runsOf } from "../runtime/views.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { Ask } from "@lightstart/harness/conversation/requests.ts";
 import { Chooser } from "@lightstart/harness/screen/chooser.ts";

@@ -1,7 +1,7 @@
 // The harnesses lightcode knows, by name.
 import { assistant } from "./assistant.ts";
 import { coding } from "./coding.ts";
-import { Harness } from "./harness.ts";
+import { Harness } from "../kit/harnesses/harness.ts";
 import { jobs } from "./jobs.ts";
 
 const HARNESSES: Harness[] = [coding, assistant, jobs];

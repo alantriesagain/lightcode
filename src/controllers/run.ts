@@ -32,6 +32,8 @@ export class RunController extends Controller {
     const given = this.next;
     this.next = null;
     this.current = given !== null ? given : this.real();
+    this.current.selftest = app.args.string("selftest") ?? this.current.selftest;
+    this.current.task = app.args.string("task") ?? this.current.task;
     current.run = this.current;
     return null;
   }

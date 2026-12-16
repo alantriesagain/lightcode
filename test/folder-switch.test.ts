@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
 import { currentLightcode, openLightcode } from "./support/app.ts";
-import { openFolder } from "../src/host/actions.ts";
+import { openFolder } from "../src/kit/host/actions.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const plugin = (id: string): string => `lightcode.plugin({

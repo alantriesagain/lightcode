@@ -3,7 +3,7 @@
 // its own list from these plus its namespaces.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { NAMESPACE_AGENTS, NAMESPACE_CONVERSATION, NAMESPACE_AGENT } from "./agent.ts";
 import { NAMESPACE_AGENT_PART } from "./agent-part.ts";
 import { NAMESPACE_FOLDERS, answerFolders } from "./folders.ts";

@@ -4,7 +4,7 @@
 // is asked; it asks the user nothing. A plugin that serves them to an agent on another machine
 // opens a request in the panel for each call that needs one, then calls this.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
 import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";

@@ -6,7 +6,6 @@
 // merged over. The agent chosen and the trust are signals; the hooks announce the conversation's
 // changes to plugins. One of light's controllers, as the app's state is.
 import { join } from "node:path";
-import app from "../app.ts";
 import { computed, signal } from "@lightstart/light/native/tui";
 import type { Signal } from "@lightstart/light/native/tui";
 import { Controller } from "@lightstart/light/controller/class.ts";
@@ -16,22 +15,22 @@ import { activityOf, stepOf } from "@lightstart/harness/conversation/activity.ts
 import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
 import { event } from "@lightstart/light/signals";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { ProjectFolder, mergePermissions, PermissionRules } from "../kit/services/project-folder.ts";
+import { ProjectFolder, mergePermissions, PermissionRules } from "../services/project-folder.ts";
 import { PromptHistory } from "@lightstart/harness/conversation/history.ts";
 import { Journal, TurnDigest } from "@lightstart/harness/conversation/journal.ts";
-import { GitCommitSource } from "../services/git-commits.ts";
-import { Records } from "../kit/services/records.ts";
-import { SessionRecords } from "../kit/services/sessions.ts";
-import { Store } from "../kit/services/store.ts";
-import { agentRefusal } from "../kit/services/default-agent.ts";
-import { ControlServer, HubRegistrar } from "../kit/hub/control.ts";
-import { LiveLightcode } from "../kit/hub/protocol.ts";
+import { CommitSource, NoCommitSource } from "@lightstart/harness/conversation/commits.ts";
+import { Records } from "../services/records.ts";
+import { SessionRecords } from "../services/sessions.ts";
+import { Store } from "../services/store.ts";
+import { agentRefusal } from "../services/default-agent.ts";
+import { ControlServer, HubRegistrar } from "../hub/control.ts";
+import { LiveLightcode } from "../hub/protocol.ts";
 import { Titler } from "@lightstart/harness/agent/titles.ts";
 import { SessionText, Summarizer, TurnText } from "@lightstart/harness/agent/summaries.ts";
-import { ProviderCompleter } from "../kit/services/completer.ts";
-import { current } from "../kit/current.ts";
+import { ProviderCompleter } from "../services/completer.ts";
+import { current } from "../current.ts";
 import type { McpTool } from "@lightstart/harness/agent/mcp.ts";
-import type { SessionsRow, SkillsRow } from "../../.light/models.ts";
+import type { SessionsRow, SkillsRow } from "../../../.light/models.ts";
 import type { FolderController } from "@lightstart/workspace/folder.ts";
 import { replayHook, type NamedHook } from "./hooks.ts";
 import { handOff } from "./handoff.ts";
@@ -92,6 +91,8 @@ export class SessionController extends Controller {
   hub: HubRegistrar | null = null;
   /** The messages written in this folder (src/conversation/history.ts); this run's only without a store. */
   history = new PromptHistory("");
+  /** Where the journal's commit events come from; the app sets its own source. */
+  commits: CommitSource = new NoCommitSource();
   /** config.json's "plugins", "columns" and "permissions" as the user wrote them, for the project folder to be merged over. */
   userPlugins: unknown = null;
   userColumns: unknown = null;
@@ -145,7 +146,7 @@ export class SessionController extends Controller {
     const summarizer = this.summarizer;
     summarizer.completer = this.completer;
     // A test or a selftest never starts a real model for this; a test turns it on with a fake.
-    summarizer.enabled = current.run.real && (app.args.string("selftest") ?? "").length === 0;
+    summarizer.enabled = current.run.real && current.run.selftest.length === 0;
     summarizer.allowed = this.store !== null;
     summarizer.onNote = (text: string) => this.note(text);
     summarizer.onSummary = (scope: string, text: string) => {
@@ -181,7 +182,7 @@ export class SessionController extends Controller {
     this.store = store;
     // A test or a selftest never reaches a provider: its completer is null (a test that wants titles
     // or summaries sets a fake on the titler and the summarizer itself).
-    this.completer = store !== null && current.run.real && (app.args.string("selftest") ?? "").length === 0 ? new ProviderCompleter(store.root, store.configPath) : null;
+    this.completer = store !== null && current.run.real && current.run.selftest.length === 0 ? new ProviderCompleter(store.root, store.configPath) : null;
     // The titler keeps a fake a test gave it; the app's titler takes each store's completer.
     if (this.completer !== null) this.titler.completer = this.completer;
     this.projectFolder.userPromptPath = this.userPromptPath();
@@ -201,8 +202,8 @@ export class SessionController extends Controller {
     this.conversation.store = kept;
     if (store !== null && this.recordsRoot.length > 0) historyDir = records.historyPath(record.id);
     const realFolder = realPath(folder);
-    const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realFolder], app.args.string("task") ?? "");
-    journal.commits = new GitCommitSource();
+    const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realFolder], current.run.task);
+    journal.commits = this.commits;
     this.journal = journal;
     const config = store !== null ? store.readConfig() : null;
     journal.summaries = config !== null ? config.summaries : "session";

@@ -1,8 +1,8 @@
 // The assistant harness (ASSISTANT.md): the user's assistant, whose work is their other sessions.
 import { SHARED_PLUGINS } from "./coding.ts";
-import { Harness } from "./harness.ts";
-import { LayoutColumn } from "./layout.ts";
-import { LightAgentSpec } from "./light-agent-spec.ts";
+import { Harness } from "../kit/harnesses/harness.ts";
+import { LayoutColumn } from "../kit/harnesses/layout.ts";
+import { LightAgentSpec } from "../kit/harnesses/light-agent-spec.ts";
 
 export const assistant = new Harness(
   "assistant",

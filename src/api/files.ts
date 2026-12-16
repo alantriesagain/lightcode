@@ -1,7 +1,7 @@
 // The plugin API's `files` calls, answered for the runtime (runtime.ts dispatches by namespace):
 // the tree's visible rows and a folder's direct children.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../kit/runtime/runtime.ts";
 import { changedDirs, visibleRows } from "@lightstart/workspace/tree.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, strs, json, answerText, objectText, listText } from "../kit/api/values.ts";

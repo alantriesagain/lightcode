@@ -2,7 +2,7 @@
 // namespace): the chat column's role, and the core's chat and tools widgets a plugin mounts as
 // columns and tabs.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { OK } from "@lightstart/plugins/engine.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, strs, json, answer, answerText, objectText, refuse, cells } from "./values.ts";

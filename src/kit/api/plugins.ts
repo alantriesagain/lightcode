@@ -3,8 +3,7 @@
 // reloaded, a source checked in a context of its own with nothing registered, the plugin guide and
 // the API's types the binary carries (js/docs.ts, generated), and the project folder.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../../runtime/runtime.ts";
-import { PLUGIN_GUIDE, PLUGIN_TYPES } from "../../runtime/docs.ts";
+import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer, HostHandler, JsEngine, OK } from "@lightstart/plugins/engine.ts";
 import { mergeColumns, mergePlugins } from "../services/project-folder.ts";
 import { str, strs, json, answer, answerText, objectText, refuse, listText } from "./values.ts";
@@ -96,7 +95,7 @@ export const answerPlugins = (rt: JsRuntime, name: string, a: unknown[]): HostAn
       return answerText(objectText(["ok", "plugins", "errors", "warnings"], [json(c.ok()), listText(c.plugins), json(c.errors), json(c.warnings)]));
     }
     case "plugins.api":
-      return answerText(objectText(["guide", "types"], [json(PLUGIN_GUIDE), json(PLUGIN_TYPES)]));
+      return answerText(objectText(["guide", "types"], [json(rt.docs.guide), json(rt.docs.types)]));
     case "harness.init":
       return answer(h.projectFolder.init());
     case "harness.info": {
