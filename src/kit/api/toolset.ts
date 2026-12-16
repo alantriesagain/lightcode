@@ -4,14 +4,14 @@
 // is asked; it asks the user nothing. A plugin that serves them to an agent on another machine
 // opens a request in the panel for each call that needs one, then calls this.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
 import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
 import { BashJobs } from "@lightstart/harness/light-agent/tools/proc.ts";
 import { ToolContext, ToolOutcome, ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
-import { Scope, scopeSettingOf } from "../services/scope.ts";
-import { Store, orchestratorAt } from "../services/store.ts";
+import { Scope, scopeSettingOf } from "../../services/scope.ts";
+import { Store, orchestratorAt } from "../../services/store.ts";
 import { readTextOr } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { existsSync } from "node:fs";

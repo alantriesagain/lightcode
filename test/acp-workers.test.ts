@@ -12,7 +12,7 @@ import { until } from "@lightstart/test/headless.ts";
 import { DeviceInfo, DeviceResult } from "../src/services/devices.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { Workers } from "../src/hub/workers.ts";
-import { generatedOf } from "../plugins/acp/workers.ts";
+import { generatedOf } from "../src/kit/plugins/acp/workers.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 
 /** A runner whose answers a test sets: an id with a node-info string answers, one without fails. */

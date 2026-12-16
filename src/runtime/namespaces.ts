@@ -1,131 +1,37 @@
-// The plugin API's JS side, as lightcode's parts of it: the namespaces each beside its answers
-// (src/api/<namespace>.ts), in the order the api object lists them, the namespace the runtime answers
-// itself (actions) declared here, and the members that are no namespace (on, tell, note, every,
-// after) as text where they sit. @lightstart/plugins builds the prelude around them.
+// The plugin API's JS side as lightcode gives it: the kit's core namespaces plus lightcode's own
+// (git, peers, files, languages, code, jobs), each beside its answers (src/api/<namespace>.ts).
+// @lightstart/plugins builds the prelude around them.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import { NAMESPACE_AGENTS, NAMESPACE_CONVERSATION, NAMESPACE_AGENT } from "../api/agent.ts";
-import { NAMESPACE_AGENT_PART } from "../api/agent-part.ts";
-import { NAMESPACE_FOLDERS, answerFolders } from "../api/folders.ts";
-import { NAMESPACE_FS } from "../api/fs.ts";
-import { NAMESPACE_JOBS } from "../api/jobs.ts";
-import { NAMESPACE_GIT } from "../api/git.ts";
-import { NAMESPACE_HUB } from "../api/hub.ts";
-import { NAMESPACE_DEVICES } from "../api/devices.ts";
-import { NAMESPACE_PEERS } from "../api/peers.ts";
-import { NAMESPACE_PLUGINS, NAMESPACE_HARNESS } from "../api/plugins.ts";
-import { NAMESPACE_PROCESS } from "../api/process.ts";
-import { NAMESPACE_SCOPE, answerScope } from "../api/scope.ts";
-import { NAMESPACE_RECORDS, answerRecords } from "../api/records.ts";
-import { NAMESPACE_SESSIONS, NAMESPACE_STORE, NAMESPACE_TITLES } from "../api/sessions.ts";
-import { NAMESPACE_SETTINGS, NAMESPACE_STATE } from "../api/state.ts";
-import { NAMESPACE_TOOLS } from "../api/tools.ts";
-import { NAMESPACE_TOOLSET, answerToolset } from "../api/toolset.ts";
-import { NAMESPACE_COMMANDS, NAMESPACE_KEYS, NAMESPACE_UI, NAMESPACE_CLIPBOARD, NAMESPACE_LANGUAGES, NAMESPACE_FILES } from "../api/ui.ts";
-import { NAMESPACE_CODE, NAMESPACE_COMPOSER, NAMESPACE_CHAT, NAMESPACE_WIDGETS } from "../api/widgets.ts";
-import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import type { JsRuntime } from "./runtime.ts";
-import { answerAgent } from "../api/agent.ts";
-import { answerAgentPart } from "../api/agent-part.ts";
-import { answerSessions } from "../api/sessions.ts";
-import { answerWidgets } from "../api/widgets.ts";
-import { answerUi } from "../api/ui.ts";
-import { answerState } from "../api/state.ts";
-import { answerGit } from "../api/git.ts";
-import { answerHub } from "../api/hub.ts";
-import { answerDevices } from "../api/devices.ts";
-import { answerPeers } from "../api/peers.ts";
-import { answerProcess } from "../api/process.ts";
-import { answerFs } from "../api/fs.ts";
-import { answerJobs } from "../api/jobs.ts";
-import { answerTools } from "../api/tools.ts";
-import { answerPlugins } from "../api/plugins.ts";
-
-/** The `actions` namespace of the plugin API, its JS side: the calls the runtime answers itself. */
-export const NAMESPACE_ACTIONS = new PreludePart("actions", `        focus: (column) => call("focus", String(column)),
-        showPanel: (panel) => call("showPanel", String(panel)),
-        quit: () => call("quit"),
-        openFolder: (path) => call("openFolder", String(path)),
-        loadFiles: () => later("loadFiles", id),
-        loadStatus: () => later("loadStatus", id),
-        setBase: (base, kind, name) => call("setBase", String(base), String(kind), String(name)),
-        relative: (path) => call("relative", String(path)),
-`);
+import { ApiNamespace, CORE_NAMESPACES, CORE_PARTS, NAMESPACE_ACTIONS } from "../kit/api/namespaces.ts";
+import { NAMESPACE_JOBS, answerJobs } from "../api/jobs.ts";
+import { NAMESPACE_GIT, answerGit } from "../api/git.ts";
+import { NAMESPACE_PEERS, answerPeers } from "../api/peers.ts";
+import { NAMESPACE_LANGUAGES, answerLanguages } from "../api/languages.ts";
+import { NAMESPACE_FILES, answerFiles } from "../api/files.ts";
+import { NAMESPACE_CODE, answerCode } from "../api/code.ts";
 
 /** The members of the api object a plugin gets, in order. */
-export const PARTS: PreludePart[] = [
-  NAMESPACE_COMMANDS,
-  NAMESPACE_KEYS,
-  new PreludePart("", `      on: (hook, f) => call("on", id, String(hook), fn((...args) => { f(...args); })),
-      tell: (text) => call("tell", String(text)),
-      note: (text) => call("note", String(text)),
-`),
-  NAMESPACE_SETTINGS,
-  NAMESPACE_UI,
-  NAMESPACE_PROCESS,
-  NAMESPACE_SCOPE,
-  NAMESPACE_AGENTS,
-  NAMESPACE_FS,
-  NAMESPACE_JOBS,
-  NAMESPACE_FOLDERS,
-  NAMESPACE_CONVERSATION,
-  NAMESPACE_TOOLS,
-  NAMESPACE_TOOLSET,
-  new PreludePart("", `      every: (ms, f) => call("every", id, Number(ms), fn(() => { f(); })),
-      after: (ms, f) => call("after", id, Number(ms), once(() => { f(); })),
-`),
-  NAMESPACE_STATE,
-  NAMESPACE_PLUGINS,
-  NAMESPACE_HARNESS,
-  NAMESPACE_ACTIONS,
-  NAMESPACE_CODE,
-  NAMESPACE_COMPOSER,
-  NAMESPACE_CHAT,
-  NAMESPACE_CLIPBOARD,
-  NAMESPACE_WIDGETS,
-  NAMESPACE_LANGUAGES,
-  NAMESPACE_FILES,
-  NAMESPACE_GIT,
-  NAMESPACE_PEERS,
-  NAMESPACE_HUB,
-  NAMESPACE_DEVICES,
-  NAMESPACE_RECORDS,
-  NAMESPACE_SESSIONS,
-  NAMESPACE_STORE,
-  NAMESPACE_TITLES,
-  NAMESPACE_AGENT,
-  NAMESPACE_AGENT_PART,
-];
+const parts: PreludePart[] = CORE_PARTS.slice();
+const insertAfter = (name: string, add: PreludePart[]): void => {
+  let pos = parts.findIndex((p: PreludePart) => p.name === name) + 1;
+  for (const p of add) parts.splice(pos++, 0, p);
+};
+insertAfter("fs", [NAMESPACE_JOBS]);
+insertAfter("actions", [NAMESPACE_CODE]);
+insertAfter("widgets", [NAMESPACE_LANGUAGES, NAMESPACE_FILES, NAMESPACE_GIT, NAMESPACE_PEERS]);
+export const PARTS: PreludePart[] = parts;
 
-/** One namespace group and the file that answers it; a namespace not here is answered by the runtime itself. */
-export class ApiNamespace {
-  readonly names: string[];
-  readonly answer: (rt: JsRuntime, name: string, a: unknown[]) => HostAnswer | null;
-
-  constructor(names: string[], answer: (rt: JsRuntime, name: string, a: unknown[]) => HostAnswer | null) {
-    this.names = names;
-    this.answer = answer;
-  }
-}
-
-/** Every namespace a file answers; runtime.ts walks this instead of keeping its own prefix list. */
-export const API_ANSWERS: ApiNamespace[] = [
-  new ApiNamespace(["agent", "agents", "conversation"], answerAgent),
-  new ApiNamespace(["agentPart"], answerAgentPart),
-  new ApiNamespace(["sessions", "store", "titles"], answerSessions),
-  new ApiNamespace(["code", "chat", "composer", "widgets"], answerWidgets),
-  new ApiNamespace(["ui", "keys", "commands", "languages", "files", "clipboard"], answerUi),
-  new ApiNamespace(["state", "settings"], answerState),
+/** Lightcode's own namespaces: every namespace a lightcode file answers. */
+export const LIGHTCODE_NAMESPACES: ApiNamespace[] = [
+  new ApiNamespace(["code", "widgets"], answerCode),
+  new ApiNamespace(["languages"], answerLanguages),
+  new ApiNamespace(["files"], answerFiles),
   new ApiNamespace(["git"], answerGit),
   new ApiNamespace(["peers"], answerPeers),
-  new ApiNamespace(["hub"], answerHub),
-  new ApiNamespace(["devices"], answerDevices),
-  new ApiNamespace(["records"], answerRecords),
-  new ApiNamespace(["process"], answerProcess),
-  new ApiNamespace(["scope"], answerScope),
-  new ApiNamespace(["fs"], answerFs),
   new ApiNamespace(["jobs"], answerJobs),
-  new ApiNamespace(["folders"], answerFolders),
-  new ApiNamespace(["tools"], answerTools),
-  new ApiNamespace(["toolset"], answerToolset),
-  new ApiNamespace(["plugins", "harness"], answerPlugins),
 ];
+
+/** Every namespace a file answers; runtime.ts walks this instead of keeping its own prefix list. */
+export const API_ANSWERS: ApiNamespace[] = [...CORE_NAMESPACES, ...LIGHTCODE_NAMESPACES];
+
+export { ApiNamespace, NAMESPACE_ACTIONS };

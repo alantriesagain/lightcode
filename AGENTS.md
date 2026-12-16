@@ -21,7 +21,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 | `src/peers` | the LAN git bridge's daemon (`lightcode --peers-daemon`): discovery, pairing, the repositories each peer has |
 | `src/hub` | the hub (`lightcode --hub`, ASSISTANT.md): the daemon every lightcode registers with, its protocol, and each lightcode's control endpoint; part of the app, so it may use `services/` |
 | `src/` (the rest) | the app on `@lightstart/app`: `app.ts` (its flags), `modes/` (`--version`, `--light-agent`, `--peers-daemon`), `controllers/` (the app's named controllers), `host/` (`Host`, `SessionController`, the keymaps, the roles), `compose.ts`, `views/` (`app-root.ts` the root view), `services/`, `runtime/` (the plugin runtime), `api/` (the plugin API's answers) |
-| `plugins/` | the built-in plugins, `plugins/<id>/index.ts`, typed against `lightcode.d.ts` (`PLUGINS.md`) |
+| `src/kit/plugins/`, `plugins/` | the built-in plugins, a folder each, `<id>/index.ts` typed against `lightcode.d.ts` (`PLUGINS.md`): the shared plugins every harness loads in `src/kit/plugins/`, lightcode's own coding and jobs plugins in `plugins/` |
 | `test/` | the tests (`test/*.test.ts`, the light agent's and the other folders' prefixed with theirs: `light-agent-*.test.ts`), their fixtures and fakes |
 | `box/` | the sandbox subagents run in: a bubblewrap jail or a VM (`box/README.md`) |
 | `.lightcode/` | this project's project folder, which the agent edits |
@@ -121,8 +121,8 @@ lightcode is a native core and JS plugins (`PLUGINS.md`). The core is compiled: 
 packages above, and in the app its controllers, views, the plugin runtime (`src/runtime/`: the
 `JsRuntime` over `@lightstart/plugins`' engine, the JS-drawn views, the agents plugins bring, the prelude)
 and the API's answers (`src/api/`, a file per namespace). Every feature is a plugin running in
-QuickJS: the built-in ones are `plugins/<id>/`, type-checked against `lightcode.d.ts`, and
-normal files once built: `scripts/builtin-plugins.mjs` (the app's prepare step) writes each into
+QuickJS: the built-in ones are the shared plugins in `src/kit/plugins/<id>/` and lightcode's own in `plugins/<id>/`, type-checked against `lightcode.d.ts`, and
+normal files once built: `scripts/builtin-plugins.mjs` (the app's prepare step) writes each of both folders into
 `dist/plugins/<id>/` with its types stripped, a development build and the tests read them there,
 and `light install` writes them into the user's plugin folder (`scripts/install-plugins.mjs`,
 leaving a folder the user edited); the binary carries none. A plugin folder runs as ES modules
@@ -133,7 +133,7 @@ part").
 
 - A feature goes in a plugin. What a key does is an action (`api.keys.action`), what a key is
   bound to a keymap (`api.keys.layer`, the user's `keys.json`); a keymap such as emacs or vi is a
-  plugin of layers (`plugins/vi/index.ts`). What a plugin needs from the core is one call per need: the
+  plugin of layers (`src/kit/plugins/vi/index.ts`). What a plugin needs from the core is one call per need: the
   prelude (`src/runtime/prelude.ts`, the namespaces `@lightstart/plugins` builds the prelude around), its
   answer in its namespace's `src/api/<file>.ts` (`src/runtime/runtime.ts` dispatches to them), its
   type in `lightcode.d.ts`; `test/api.test.ts` checks the three agree. Heavy work (git, the tree,
@@ -160,7 +160,7 @@ part").
   may change about lightcode goes in this folder, never in the compiled core. Tool permissions are
   Claude Code's rules (`permissions` in either config.json), handed to the CLI with `--settings` and
   enforced by it; a `can_use_tool` that is not a question or a plan is a permission the request
-  panel puts to the user. The harness plugin (`plugins/harness/index.ts`) is how the agent probes: the
+  panel puts to the user. The harness plugin (`src/kit/plugins/harness/index.ts`) is how the agent probes: the
   tools `screen`, `state`, `log`, `api`, `check`, `reload` and `config` over `api.plugins`,
   `api.harness` and `api.state`; `scripts/builtin-plugins.mjs` embeds PLUGINS.md and
   `lightcode.d.ts` into `src/runtime/docs.ts` (generated, ignored) for `api`, and writes the build's version and time into `src/runtime/build-info.ts` (generated, ignored), which `--version`, the log's first line and the status bar's first message say.
@@ -225,9 +225,9 @@ The rules the code follows today:
   `stream-json`, an ACP agent (`opencode acp`) over stdio. Never bundle an agent's binary or embed
   an SDK that wraps it (the Agent SDK is a wrapper around Claude Code's binary).
 - The conversation is agent-neutral (`src/conversation`) and every agent is a plugin of the app:
-  Claude Code's is lightcode's `plugins/claude/index.ts`, ACP agents' `plugins/acp/index.ts`, over `api.agents`,
+  Claude Code's is lightcode's `src/kit/plugins/claude/index.ts`, ACP agents' `src/kit/plugins/acp/index.ts`, over `api.agents`,
   `api.process.spawn`, `api.fs` and `api.conversation.apply`.
-- lightcode's own tools for an agent (`plugins/ask/index.ts`: a question, a plan to approve, both in the
+- lightcode's own tools for an agent (`src/kit/plugins/ask/index.ts`: a question, a plan to approve, both in the
   request panel) are plugins over `api.tools`, served by `src/agent`'s MCP server (127.0.0.1, a
   token per agent plugin, no library), named by the app. A tool names the agent plugins whose
   agents do not see it (`except`): the ask plugin's except Claude Code, which keeps AskUserQuestion

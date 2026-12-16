@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approve, pathsOf } from "../plugins/acp/approval.ts";
+import { approve, pathsOf } from "../src/kit/plugins/acp/approval.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import type { Lightcode } from "../src/compose.ts";
 import { Store } from "../src/services/store.ts";

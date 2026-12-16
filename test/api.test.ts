@@ -1,13 +1,14 @@
-// node-only: the test walks the repository (src/api/*.ts, src/runtime/runtime.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
+// node-only: the test walks the repository (src/api/*.ts, src/kit/api/*.ts, src/runtime/runtime.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
 // The plugin API's three sides agree: every call the prelude makes (its built text, `call` and
-// `later`) has an answer in the runtime (a `case` in src/runtime/runtime.ts or src/api/*.ts), every
-// answer has a call, and every call's member is typed in lightcode.d.ts (in its namespace's block of
-// the Api, or as a method of what it returns, a handle's).
+// `later`) has an answer in the runtime (a `case` in src/runtime/runtime.ts, src/api/*.ts or
+// src/kit/api/*.ts), every answer has a call, and every call's member is typed in lightcode.d.ts (in
+// its namespace's block of the Api, or as a method of what it returns, a handle's).
 import { EXT_PRELUDE } from "@lightstart/harness/light-agent/ext/prelude.ts";
 import { PRELUDE } from "../src/runtime/prelude.ts";
-import { API_ANSWERS } from "../src/runtime/namespaces.ts";
-import { NAMESPACE_AGENTS } from "../src/api/agent.ts";
-import { NAMESPACE_UI } from "../src/api/ui.ts";
+import { API_ANSWERS, LIGHTCODE_NAMESPACES } from "../src/runtime/namespaces.ts";
+import { CORE_NAMESPACES } from "../src/kit/api/namespaces.ts";
+import { NAMESPACE_AGENTS } from "../src/kit/api/agent.ts";
+import { NAMESPACE_UI } from "../src/kit/api/ui.ts";
 import { AGENT_SLOTS, PANEL_SLOTS } from "../src/runtime/slots.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,8 +44,12 @@ const inOrder = (text: string, re: RegExp, allowed: string[]): string[] => {
   return out;
 };
 const calls = namesIn(prelude, /\b(?:call|later)\("([a-zA-Z]+(?:\.[a-zA-Z]+)?)"/g);
-let answering = read("src/runtime/runtime.ts") + read("src/runtime/router.ts");
-if (existsSync(join(root, "src/api"))) for (const f of readdirSync(join(root, "src/api")).sort()) if (f.endsWith(".ts")) answering += read("src/api/" + f);
+const casesIn = (dir: string): string => {
+  let text = "";
+  if (existsSync(join(root, dir))) for (const f of readdirSync(join(root, dir)).sort()) if (f.endsWith(".ts")) text += read(dir + "/" + f);
+  return text;
+};
+const answering = read("src/runtime/runtime.ts") + read("src/runtime/router.ts") + casesIn("src/api") + casesIn("src/kit/api");
 const cases = namesIn(answering, /case "([a-zA-Z]+(?:\.[a-zA-Z]+)?)":/g);
 
 ok("the prelude makes calls, the runtime answers some", calls.length > 50 && cases.length > 50);
@@ -59,6 +64,18 @@ for (const name of cases) {
   if (dot > 0 && !prefixes.includes(name.slice(0, dot))) prefixes.push(name.slice(0, dot));
 }
 eq("every namespace with an answer is routed", prefixes.filter((p: string) => !routed.includes(p)).join(", "), "");
+
+// Each namespace is answered under its side's folder: the core's under src/kit/api, lightcode's under src/api.
+const answeredIn = (text: string): string[] => namesIn(text, /case "([a-zA-Z]+)\.[a-zA-Z]+":/g);
+const kitAnswered = answeredIn(casesIn("src/kit/api"));
+const appAnswered = answeredIn(casesIn("src/api"));
+const namesOf = (groups: { names: string[] }[]): string[] => {
+  const out: string[] = [];
+  for (const group of groups) for (const name of group.names) if (!out.includes(name)) out.push(name);
+  return out.sort();
+};
+eq("every core namespace is answered under src/kit/api", namesOf(CORE_NAMESPACES).filter((n: string) => !kitAnswered.includes(n)).join(", "), "");
+eq("every lightcode namespace is answered under src/api", namesOf(LIGHTCODE_NAMESPACES).filter((n: string) => !appAnswered.includes(n)).join(", "), "");
 
 // The Api's namespaces in lightcode.d.ts, and its members typed anywhere (a handle's methods).
 const dts = read("lightcode.d.ts");
@@ -90,10 +107,12 @@ eq("lightcode.d.ts types them", typedHooks.join(","), hooks.join(","));
 eq("PLUGINS.md documents them", documented.join(","), hooks.join(","));
 // Each hook a built-in plugin listens to is one of them.
 const listened: string[] = [];
-for (const id of readdirSync(join(root, "plugins")).sort()) {
-  const file = join("plugins", id, "index.ts");
-  if (!existsSync(join(root, file))) continue;
-  for (const name of namesIn(read(file), /\bapi\.on\("([a-zA-Z]+)"/g)) if (!hooks.includes(name)) listened.push(id + ": " + name);
+for (const dir of ["src/kit/plugins", "plugins"]) {
+  for (const id of readdirSync(join(root, dir)).sort()) {
+    const file = join(dir, id, "index.ts");
+    if (!existsSync(join(root, file))) continue;
+    for (const name of namesIn(read(file), /\bapi\.on\("([a-zA-Z]+)"/g)) if (!hooks.includes(name)) listened.push(id + ": " + name);
+  }
 }
 eq("the built-in plugins listen to those hooks alone", listened.join(", "), "");
 

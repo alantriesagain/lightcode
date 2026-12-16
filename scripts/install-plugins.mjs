@@ -1,5 +1,5 @@
 // The built-in plugins installed with the binary (`light install`, as the native block's install
-// step): dist/plugins/<id>/ (the prepare step's) into the user's plugin folder, $LIGHTCODE_HOME/plugins
+// step): dist/plugins/<id>/ (the prepare step's, for the shared src/kit/plugins/ and lightcode's plugins/) into the user's plugin folder, $LIGHTCODE_HOME/plugins
 // or ~/.lightcode/plugins, each folder with .lightcode-installed, the hash of what was written. A
 // folder installed before and unchanged since is replaced; one the user edited since, or one of the
 // user's own with a built-in's id, is left as it is and named; an installed one no longer built in

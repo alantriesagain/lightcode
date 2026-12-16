@@ -42,7 +42,7 @@ import { Store } from "../services/store.ts";
 import { McpCall, McpServer } from "@lightstart/harness/agent/mcp.ts";
 import { ProcessRun, spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { Closer, Latest } from "@lightstart/lib/timing.ts";
-import { json, answer, objectText, refuse } from "../api/values.ts";
+import { json, answer, objectText, refuse } from "../kit/api/values.ts";
 
 /** How long a folder's events gather before the plugins reload. */
 const PROCESS_OUT_MAX = 64 * 1024 * 1024;

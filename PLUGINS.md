@@ -10,7 +10,8 @@ and the agents: Claude Code, and the ones that speak ACP (opencode, the DeepSeek
 
 ```
 
-  plugins/        the built-in plugins, a folder each: <id>/index.ts (TypeScript checked against lightcode.d.ts)
+  src/kit/plugins/  the shared built-in plugins every harness loads, a folder each: <id>/index.ts
+  plugins/        lightcode's own built-in plugins, the same layout: <id>/index.ts (both TypeScript checked against lightcode.d.ts)
   lightcode.d.ts   the plugin API, for type checking and editors
   scripts/        builtin-plugins.mjs: the plugins as files in dist/plugins and the docs into the binary (a prepare step);
                   install-plugins.mjs: the plugins into ~/.lightcode/plugins (light install's step)
@@ -37,7 +38,7 @@ packages/         what the core builds on: @lightstart/kernel, @lightstart/plugi
 
 ## Where plugins come from
 
-1. The built-in plugins, `plugins/<id>/` in lightcode's repository, normal files once built: the
+1. The built-in plugins, the shared ones every harness loads in `src/kit/plugins/<id>/` and lightcode's own in `plugins/<id>/` in lightcode's repository, normal files once built: the
    prepare step strips their types (`scripts/builtin-plugins.mjs`, node's `stripTypeScriptTypes`)
    into `dist/plugins/<id>/`, and `light install` writes them into `~/.lightcode/plugins/`, each
    folder with `.lightcode-installed` (what was written): an install replaces a folder it wrote
@@ -115,7 +116,7 @@ budget is switched off for the daemon's life.
 
 The API follows pi's extension API (badlogic/pi-mono): pi's event names, what a handler may answer
 and the tool shape, under lightcode's names. pi's own extensions do not load here, since they import
-Node and npm modules; pi itself runs as an agent through `plugins/pi/index.ts` (Agents, above).
+Node and npm modules; pi itself runs as an agent through `src/kit/plugins/pi/index.ts` (Agents, above).
 
 ### The agent object
 
@@ -365,7 +366,7 @@ activate and on the `keymapChanged` hook: `"keymap": "vi"` in config.json choose
 `/keymap <name>` switches and keeps the choice in state.json, which comes first on the next start;
 emacs is in use when neither says.
 
-The vi keymap (`plugins/vi/index.ts`) shows how a mode is made: a layer with `{ input: { "*":
+The vi keymap (`src/kit/plugins/vi/index.ts`) shows how a mode is made: a layer with `{ input: { "*":
 "vi.normal" } }` turned on in normal mode, whose action keeps the count, the operator and the
 register in the plugin and edits the composer through `api.composer`; a layer on while the keymap
 is in use, with Esc in the chat scope chained after the suggestion strip's and the request panel's
@@ -378,7 +379,7 @@ code columns), a segment, or data the core holds.
 
 ## Agents
 
-The conversation talks to one agent, which a plugin brings: Claude Code's (`plugins/claude/index.ts`,
+The conversation talks to one agent, which a plugin brings: Claude Code's (`src/kit/plugins/claude/index.ts`,
 the default) or another. `"agent"` in config.json or `--agent <id>` picks it by id; a plugin's agent
 is taken up when the plugin registers it, and an id no plugin registered is reported with the ids
 there are.
@@ -413,7 +414,7 @@ touches (`paths`), a command whole, a todo list, the tool it is of when its name
 A batch happens when it is applied, unless an `at` event says when. Events from an agent the
 conversation no longer talks to are dropped.
 
-`plugins/acp/index.ts` is the one built in: an agent per entry of its section, each spoken to over ACP,
+`src/kit/plugins/acp/index.ts` is the one built in: an agent per entry of its section, each spoken to over ACP,
 the Agent Client Protocol (JSON-RPC on the agent's stdin and stdout). Another ACP agent is one more
 entry, with the command that starts it in ACP mode:
 
@@ -506,7 +507,7 @@ title and `set_editor_text` (`text`) the composer's text. The segments and strip
 the session ends or the agent stops. A Task run on an ACP target answers its dialogs cancelled and
 ignores the rest.
 
-`plugins/pi/index.ts` brings pi (`@earendil-works/pi-coding-agent`), the coding agent the light agent follows,
+`src/kit/plugins/pi/index.ts` brings pi (`@earendil-works/pi-coding-agent`), the coding agent the light agent follows,
 over its own RPC mode: `pi --mode rpc` in the session's folder, one process per session, JSONL on
 its stdin and stdout. It registers the agent `pi` only when the program is on PATH, and never
 bundles it. Its section names the command when it is another:
@@ -528,7 +529,7 @@ in the request panel (a cancelled answer or an aborted turn answers `cancelled: 
 withdraws it); `notify` a status message or a notice; `setStatus` a segment keyed by `statusKey`
 (no text clears it); `setWidget` a band strip keyed by `widgetKey`; `setTitle` the session's title;
 and `set_editor_text` the composer's text. An `extension_error` is logged and shown as a notice.
-pi takes MCP servers only through an extension, so lightcode's own tools (`plugins/ask/index.ts`) do not
+pi takes MCP servers only through an extension, so lightcode's own tools (`src/kit/plugins/ask/index.ts`) do not
 reach it.
 
 The section's `tasks` makes Claude Code's subagents run on an ACP agent and model. It adds a
@@ -643,15 +644,15 @@ request panel shows it as it shows an agent's, and the promise settles with the 
 Which agent sees a tool is decided where the tool is, by one rule: an agent keeps its own tool for a
 need, and gets lightcode's where it has none. The ask plugin's two carry `except: ["claude"]`, since
 Claude Code has AskUserQuestion and ExitPlanMode; every other tool reaches every agent.
-`plugins/claude/index.ts` passes the server's config file with `--mcp-config` when its agent sees a tool,
+`src/kit/plugins/claude/index.ts` passes the server's config file with `--mcp-config` when its agent sees a tool,
 and a tool added or dropped while the CLI runs (a plugin saved, a reload) is picked up at the end of
 the turn, when the CLI stops and the next message starts it again on the same session (Claude Code
-reads the tool list once, at start). `plugins/acp/index.ts` offers the server to an ACP agent that takes
+reads the tool list once, at start). `src/kit/plugins/acp/index.ts` offers the server to an ACP agent that takes
 MCP servers over HTTP (`mcpCapabilities.http`), in `session/new` and `session/load`, and draws a
 call of a question or plan tool as its request rather than as a call (in the Tools tab, Ask with
 its first question, Plan with its plan's first line).
 
-`plugins/ask/index.ts` brings two: `AskUser` (questions with 2 to 4 choices each, as AskUserQuestion
+`src/kit/plugins/ask/index.ts` brings two: `AskUser` (questions with 2 to 4 choices each, as AskUserQuestion
 takes them; the user picks or answers in their own words) and `PresentPlan` (a plan in markdown;
 approved while the agent is in plan mode, the agent is switched to its first other mode and a
 message asks it to carry the plan out once its turn ends, since an ACP agent's mode holds from its
@@ -663,7 +664,7 @@ answers first, as for an ACP agent: `full` allows, `plan` denies with "plan mode
 the request panel with its usual options (once, for the session, a folder, all, deny). Each answer the
 mode gives is logged with `api.note`.
 
-`plugins/box/index.ts` brings `HostAction`: an agent asks the host to run one of the commands a project
+`src/kit/plugins/box/index.ts` brings `HostAction`: an agent asks the host to run one of the commands a project
 configures, the request panel shows the command and the agent's reason under the call, and the user
 approves each run unless the action is read-only and marked so. Only the user's or a trusted
 project's `config.json` defines them, so an agent cannot add one, and the agent's reason is shown,
@@ -694,7 +695,7 @@ with the code, trusted as one with `/trust` (`src/services/project-folder.ts`). 
   paragraph: that the agent runs inside lightcode, what `.lightcode/` holds, the tools the server
   `lightcode` offers it (by their names for that agent, `mcp__lightcode__<name>` for Claude Code) and,
   while the folder is not trusted, that its parts wait for `/trust`. An agent plugin gets the text
-  as `AgentStart.systemPrompt`; `plugins/claude/index.ts` passes it with `--append-system-prompt` and
+  as `AgentStart.systemPrompt`; `src/kit/plugins/claude/index.ts` passes it with `--append-system-prompt` and
   `--system-prompt-snapshot off` (Claude Code records the prompt once per session and a resumed
   session would keep the first; off, the prompt the CLI starts with is the one in use).
 - `config.json`: the same shape as the user's `~/.lightcode/config.json` (`plugins`, `columns`,
@@ -726,7 +727,7 @@ turn's end, if no message was written during the turn, and the next message star
 same session with the new prompt. So an agent asked to change the project folder writes the files with its
 own tools and sees each take effect while its turn runs, the prompt from its next turn.
 
-The harness plugin (`plugins/harness/index.ts`) gives the agent seven tools over lightcode's MCP server,
+The harness plugin (`src/kit/plugins/harness/index.ts`) gives the agent seven tools over lightcode's MCP server,
 `mcp__lightcode__<name>` for Claude Code, `lightcode_<name>` for opencode: `screen` (the screen as
 drawn, every column but the chat unless named, since the chat holds the agent's own text), `state`
 (the columns, the tabs, every plugin with its state, the last plugin errors, the project folder),
@@ -898,7 +899,7 @@ line of the status section.
 
 ## Writing a built-in plugin
 
-A built-in plugin is `plugins/<id>/index.ts`, ending with `export {};`, typed against
+A built-in plugin is `<dir>/<id>/index.ts`, with `<dir>` `src/kit/plugins` for the shared ones and `plugins` for lightcode's own, ending with `export {};`, typed against
 `lightcode.d.ts` (`light check`). What it needs from the core is a call in the prelude
 (`src/runtime/prelude.ts`), its answer in its namespace's `src/api/<file>.ts` and its type in
 `lightcode.d.ts` (`test/api.test.ts` checks the three agree). Its tests

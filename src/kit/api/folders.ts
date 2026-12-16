@@ -6,7 +6,7 @@
 import { statSync } from "node:fs";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { answer, str } from "./values.ts";
 

@@ -1,9 +1,11 @@
-// The built-in JS plugins as normal files: each plugins/<id>/ (type-checked against lightcode.d.ts
-// with the rest of the repository) goes into dist/plugins/<id>/, every .ts of it as .js with its
-// types stripped by node and its relative imports of .ts files naming the .js, so the runtime loads
-// it as ES modules, the way it loads the user's plugin folders. A development build takes its
-// built-ins from there, beside it; `light install` writes them into the user's plugin folder. A test
-// run writes them into dist/plugins-test/ instead, and the tests read them there, so a test's prepare
+// The built-in JS plugins as normal files: each shared plugin folder (src/kit/plugins/<id>/) and
+// each lightcode-only one (plugins/<id>/), type-checked against lightcode.d.ts with the rest of
+// the repository, goes into dist/plugins/<id>/, every .ts of it as .js with its types stripped by
+// node and its relative imports of .ts files naming the .js, so the runtime loads it as ES
+// modules, the way it loads the user's plugin folders. A plugin id in both folders is an error.
+// A development build takes its built-ins from there, beside it; `light install` writes them into
+// the user's plugin folder. A test run writes them into dist/plugins-test/ instead, and the tests
+// read them there, so a test's prepare
 // never restamps the tree a build installs. The plugin guide (PLUGINS.md) and the API's types (lightcode.d.ts) go into
 // src/runtime/docs.ts, for the harness plugin's api tool: the installed binary has no repository.
 // The build's version (git describe of the workspace, else the package's version) and time go into
@@ -24,11 +26,23 @@ const forTest = process.env.LIGHT_NATIVE_COMMAND === "test";
 const keep = (path, text) => {
   if (!existsSync(path) || readFileSync(path, "utf8") !== text) writeFileSync(path, text);
 };
-const dir = "plugins";
-/** The built-in plugins by id: a folder's index.ts (plugins/<id>/index.ts), or a file of its own (plugins/<id>.ts). */
-const files = (existsSync(dir) ? readdirSync(dir).sort() : [])
-  .map((f) => (f.endsWith(".ts") ? { id: f.slice(0, -3), path: join(dir, f) } : existsSync(join(dir, f, "index.ts")) ? { id: f, path: join(dir, f, "index.ts") } : null))
-  .filter((f) => f !== null);
+/** The folders the built-in plugins live in: the shared ones the kit carries, and lightcode's own. */
+const dirs = ["src/kit/plugins", "plugins"];
+/** The built-in plugins by id: a folder's index.ts (<dir>/<id>/index.ts), or a file of its own (<dir>/<id>.ts), from both folders. An id in both is an error. */
+const byId = new Map();
+for (const dir of dirs) {
+  for (const f of existsSync(dir) ? readdirSync(dir).sort() : []) {
+    const found = f.endsWith(".ts") ? { id: f.slice(0, -3), path: join(dir, f), dir } : existsSync(join(dir, f, "index.ts")) ? { id: f, path: join(dir, f, "index.ts"), dir } : null;
+    if (found === null) continue;
+    const prior = byId.get(found.id);
+    if (prior !== undefined) {
+      console.error("builtin-plugins: plugin id " + found.id + " is in both " + prior.path + " and " + found.path);
+      process.exit(1);
+    }
+    byId.set(found.id, found);
+  }
+}
+const files = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 /** The languages plugin's list, from the package's one table. */
 const languagesOf = (code) => {
   const table = readFileSync("node_modules/@lightstart/highlight/grammar.ts", "utf8");
@@ -69,7 +83,7 @@ const buildVersion = forTest ? (existingVersion.length > 0 ? existingVersion : "
 const tree = forTest ? "dist/plugins-test" : "dist/plugins";
 for (const f of files) {
   const folder = f.path.endsWith("/index.ts") ? dirname(f.path) : null;
-  const names = folder !== null ? filesIn(folder) : [f.path.slice(dir.length + 1)];
+  const names = folder !== null ? filesIn(folder) : [f.path.slice(f.dir.length + 1)];
   for (const name of names) {
     let source = readFileSync(folder !== null ? join(folder, name) : f.path, "utf8");
     if (f.id === "languages" && name === "index.ts") source = languagesOf(source);

@@ -6,16 +6,16 @@
 // one every list is empty. Answers are JSON text with at most a few hundred rows or events, so a
 // query over a large store stays a few hundred KB.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { num, recordOf } from "@lightstart/lib/json.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { TASK_STATES, sessionKeyOf } from "@lightstart/harness/conversation/journal-types.ts";
 import { SubagentRunReport } from "@lightstart/harness/conversation/journal.ts";
 import type { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import type { Records } from "../services/records.ts";
-import { CostRow, ProjectInfo, SessionFilter, TaskFilter, TaskCount, costBy, listProjects, listSessions, listTasks, outcomes } from "../services/records-query.ts";
-import { RECORDS_GUIDE } from "../runtime/docs.ts";
+import type { Records } from "../../services/records.ts";
+import { CostRow, ProjectInfo, SessionFilter, TaskFilter, TaskCount, costBy, listProjects, listSessions, listTasks, outcomes } from "../../services/records-query.ts";
+import { RECORDS_GUIDE } from "../../runtime/docs.ts";
 import { str, answer, answerText, json, listText, objectText } from "./values.ts";
 
 /** The tags a note may take: the five the agent writes and the one the user's /note writes. */

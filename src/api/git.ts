@@ -4,7 +4,7 @@ import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { AheadBehind, Branch, Commit, CommitFile, LOG_MAX, RemoteBranch, readAheadBehind, readBranches, readCommitAt, readCommitFiles, readDefaultBranch, readHeadCommit, readLog, readMergeBase, readRemoteBranches, readRootCommit } from "@lightstart/workspace/git-log.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { str, num, json, refuse, commitOf, commitText, branchText, fileText, listText, objectText } from "./values.ts";
+import { str, num, json, refuse, commitOf, commitText, branchText, fileText, listText, objectText } from "../kit/api/values.ts";
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerGit = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {

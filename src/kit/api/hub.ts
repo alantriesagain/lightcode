@@ -5,14 +5,14 @@
 // (`<agent>-<id>` from the journal's meta), or "assistant" when this lightcode is the assistant:
 // a plugin cannot name another.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import type { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import run from "../controllers/run.ts";
-import { HubClient } from "../hub/client.ts";
-import type { HubStatus } from "../hub/client.ts";
+import run from "../../controllers/run.ts";
+import { HubClient } from "../../hub/client.ts";
+import type { HubStatus } from "../../hub/client.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange, WorkerAgent, WorkerInfo } from "../hub/protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange, WorkerAgent, WorkerInfo } from "../../hub/protocol.ts";
 import { str, json, listText, objectText } from "./values.ts";
 
 const clients = new Map<string, HubClient>();

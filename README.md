@@ -185,7 +185,7 @@ types it.
 The conversation talks to an agent a plugin brings. When neither config.json's `"agent"` nor
 `--agent <id>` names one, lightcode uses its own light agent when a model provider has a key, else Claude
 Code when the `claude` CLI is found, else the light agent (which says how to add a key). Claude Code's
-plugin runs its CLI over stream-json (`plugins/claude/index.ts`). The `acp` plugin brings the agents that speak ACP, the Agent
+plugin runs its CLI over stream-json (`src/kit/plugins/claude/index.ts`). The `acp` plugin brings the agents that speak ACP, the Agent
 Client Protocol, opencode among its defaults (`opencode acp`); another one is an entry in its
 section with the command that starts it (`"gemini": {"command": ["gemini", "--experimental-acp"]}`).
 Their turns, calls with their diffs, plans, permissions (answered in the request panel), modes and
@@ -193,7 +193,7 @@ sessions show as Claude Code's do; titles Claude writes are for Claude Code's se
 agent's session starts with lightcode, so its models and efforts can be chosen before the first
 message; a session made and never written to is deleted (the entry's `forget` command) when it is
 left. An ACP
-agent that takes MCP servers over HTTP gets lightcode's own tools (`plugins/ask/index.ts`): `AskUser`
+agent that takes MCP servers over HTTP gets lightcode's own tools (`src/kit/plugins/ask/index.ts`): `AskUser`
 puts its questions in the request panel and `PresentPlan` its plan, which approved in plan mode
 switches the agent out of it and asks it to carry the plan out. Claude Code keeps its own tools for
 these.
@@ -533,7 +533,7 @@ The Peers tab (beside Git) lists this machine with its shares (◆ marks this fo
 |---|---|
 | `light/packages/native/*`, `light/packages/tui/*` | light's packages: `@lightstart/native` (`light`, the tooling: `prepare`, `build`, `run`, `selftest`, `test`, `coverage`, `typecheck`, `check`, `probes`, `install`, `desktop`), and `lib`, `highlight`, `plugins`, `workspace`, `test`, `kernel`, `ui`, `markdown`: what the core's modules share; the tokenizers; the embedded JavaScript; a folder's files and git; the tests' helpers; the plugin kernel; the palette and the windowed list; Markdown as lines (light's `packages/README.md`) |
 | `src/` | the app on `@lightstart/app` (`app.ts` its flags, `modes/`, `controllers/`, `host/`, `compose.ts`, `views/`, `services/`, `runtime/` the plugin runtime, `api/` the plugin API's answers) and its parts, each with its README: `agent` (the MCP server and the session titles), `conversation` (the conversation with an agent), `light-agent` (lightcode's own agent, `lightcode --light-agent`), `peers` (the LAN git bridge), `screen` (the screen plugins contribute to), `code` (the code column), `chat` (the chat views) |
-| `plugins/`, `lightcode.d.ts`, `test/`, `box/` | the built-in plugins and their API (`PLUGINS.md`): `plugins/<id>/index.ts` (the built-in plugins: chat, code, tools, agents, files, sessions, git, changes, status, models, languages, and the agents' claude, acp and pi), `lightcode.d.ts` (the plugin API's types), `test/` (the tests, fixtures, fakes and goldens; the light agent's are `light-agent-*.test.ts`), `box/` (the sandbox subagents run in) |
+| `src/kit/plugins/`, `plugins/`, `lightcode.d.ts`, `test/`, `box/` | the built-in plugins and their API (`PLUGINS.md`): the shared plugins every harness loads in `src/kit/plugins/<id>/index.ts` and lightcode's own in `plugins/<id>/index.ts` (the built-in plugins: chat, code, tools, agents, files, sessions, git, changes, status, models, languages, and the agents' claude, acp and pi), `lightcode.d.ts` (the plugin API's types), `test/` (the tests, fixtures, fakes and goldens; the light agent's are `light-agent-*.test.ts`), `box/` (the sandbox subagents run in) |
 
 A component:
 

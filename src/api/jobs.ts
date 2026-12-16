@@ -12,8 +12,8 @@ import { errorMessage, recordOf } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { checkPath } from "./fs.ts";
-import { answer, answerText, json, listText, objectText, str } from "./values.ts";
+import { checkPath } from "../kit/api/fs.ts";
+import { answer, answerText, json, listText, objectText, str } from "../kit/api/values.ts";
 
 class StatusCount {
   status = "";

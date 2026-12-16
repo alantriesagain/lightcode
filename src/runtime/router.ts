@@ -1,11 +1,11 @@
 // The core side of a plugin's `__host` calls: the direct calls a plugin makes (hooks, timers,
-// tells, folder actions, tools) and the namespace dispatch into `src/api`.
+// tells, folder actions, tools) and the namespace dispatch into `src/kit/api` and `src/api`.
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
 import type { JsRuntime } from "./runtime.ts";
 import { API_ANSWERS } from "./namespaces.ts";
-import { answer, json, num, refuse, str, strs } from "../api/values.ts";
+import { answer, json, num, refuse, str, strs } from "../kit/api/values.ts";
 import { openFolder, quit } from "../host/actions.ts";
 
 /** Calls whose first argument names the plugin that owns what they add. */
@@ -177,7 +177,7 @@ export class HostRouter {
         this.rt.mcp.answer(num(a[0]), str(a[1]), a[2] === true);
         return answer(null);
     }
-    // A call of a namespace, answered by its file (src/api/<namespace>.ts).
+    // A call of a namespace, answered by its file (src/kit/api/<namespace>.ts or src/api/<namespace>.ts).
     const ns = name.slice(0, Math.max(0, name.indexOf(".")));
     for (const group of API_ANSWERS) {
       if (!group.names.includes(ns)) continue;

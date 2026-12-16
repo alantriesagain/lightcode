@@ -3,7 +3,7 @@
 // model, effort, mode and session), the agents plugins bring, the events they apply, and the
 // requests lightcode's own tools put to the user.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../../runtime/runtime.ts";
 import { Option } from "@lightstart/harness/conversation/agent.ts";
 import { programCounts } from "@lightstart/harness/conversation/command.ts";
 import { agentDescription, agentStatus, agentType, agentsOf } from "@lightstart/harness/conversation/agents.ts";
@@ -11,12 +11,12 @@ import { skillRuns } from "@lightstart/harness/conversation/skills.ts";
 import { applyEvents, applySubagentEvents } from "@lightstart/harness/conversation/events.ts";
 import { Ask } from "@lightstart/harness/conversation/requests.ts";
 import { attachImages } from "@lightstart/harness/conversation/attach.ts";
-import { FNS, JsAgent } from "../runtime/agent.ts";
+import { FNS, JsAgent } from "../../runtime/agent.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, list, json, answer, answerText, objectText, listText } from "./values.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { deliverAgentPart } from "./agent-part.ts";
-import { noteDeviceAgent } from "../services/default-agent.ts";
+import { noteDeviceAgent } from "../../services/default-agent.ts";
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {

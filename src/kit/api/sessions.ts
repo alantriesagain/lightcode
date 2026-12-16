@@ -2,11 +2,11 @@
 // dispatches by namespace): the folder's sessions with the agent, lightcode's records of them, and
 // the titles Claude writes for Claude Code's.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../runtime/runtime.ts";
+import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import type { ListedSession } from "./values.ts";
-import { SkillsRow } from "../../.light/models.ts";
+import { SkillsRow } from "../../../.light/models.ts";
 import { str, num, list, json, answer, answerText, objectText } from "./values.ts";
 
 /** A session record's fields as a plugin passes them, every one `unknown`. */

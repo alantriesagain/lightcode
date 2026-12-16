@@ -42,7 +42,11 @@ try {
   ok("an unknown name is none", harnessNamed("nope") === null && harnessNamed("assistant") === assistant);
 
   // Every built-in plugin folder loads in some harness, so none is left out by accident.
-  const builtins = readdirSync("plugins").filter((name) => statSync(join("plugins", name)).isDirectory());
+  const builtins = ["src/kit/plugins", "plugins"].flatMap((dir) =>
+    readdirSync(dir)
+      .filter((name) => statSync(join(dir, name)).isDirectory())
+      .map((name) => name),
+  );
   const loose = builtins.filter((id) => !coding.loads(id) && !assistant.loads(id) && !jobs.loads(id));
   eq("every built-in plugin is some harness's", loose.join(","), "");
   ok("coding loads every built-in but the jobs harness's own", builtins.every((id) => coding.loads(id) || id === "jobs"));

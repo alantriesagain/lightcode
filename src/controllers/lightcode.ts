@@ -15,7 +15,7 @@ import { coding } from "../harnesses/coding.ts";
 import { harnessNamed } from "../harnesses/index.ts";
 import { Shell } from "../views/shell.ts";
 import { NoStateFile } from "@lightstart/kernel/settings.ts";
-import { checkSource } from "../api/plugins.ts";
+import { checkSource } from "../kit/api/plugins.ts";
 import { AgentChoice, ProjectFile, Onboarding, folderCarries, runOnboarding } from "../views/onboarding.ts";
 import { FLUSH_AFTER, FLUSH_RENDER, FLUSH_VIEWS, Renderer, TInput, frames } from "@lightstart/light/native/tui";
 import { Selftest } from "../selftest.ts";

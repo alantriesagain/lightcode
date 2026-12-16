@@ -11,7 +11,7 @@ import { Line, LinePress, LineSource, LineView, Run } from "@lightstart/tui/line
 import { Tree, TreeNode, TreeSource } from "@lightstart/tui/tree.ts";
 import { type CustomEvent, type KeyEvent, View, html } from "@lightstart/light/native/tui";
 import { Bridge, OK } from "@lightstart/plugins/engine.ts";
-import { cells } from "../api/values.ts";
+import { cells } from "../kit/api/values.ts";
 import { PANEL_SLOTS, slotOf } from "./slots.ts";
 import { renderMarkdown } from "@lightstart/tui-markdown/markdown.ts";
 import { palette } from "@lightstart/tui/palette.ts";

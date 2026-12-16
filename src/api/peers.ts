@@ -10,7 +10,7 @@ import { SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { dirname, join } from "node:path";
 import { DaemonClient, Registry, remoteNameOf } from "../peers/index.ts";
 import { Store } from "../services/store.ts";
-import { str, num, json, objectText, listText } from "./values.ts";
+import { str, num, json, objectText, listText } from "../kit/api/values.ts";
 
 const clients = new Map<string, DaemonClient>();
 
