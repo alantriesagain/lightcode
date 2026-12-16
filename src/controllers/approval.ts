@@ -1,21 +1,5 @@
-// This start's approval mode (src/host/approval.ts: what asks for permission), a new one each start
-// over the start's kernel.
-import { Controller } from "@lightstart/light/controller/class.ts";
-import { ApprovalController } from "../kit/host/approval.ts";
-import kernel from "./kernel.ts";
-
-export class ApprovalHolder extends Controller {
-  /** This start's. */
-  current = new ApprovalController(kernel.current);
-
-  constructor() {
-    super("approval");
-  }
-
-  override connected(): Promise<void> | null {
-    this.current = new ApprovalController(kernel.current);
-    return null;
-  }
-}
+// This start's approval mode, in the kit (kit/controllers/approval.ts), over the start's kernel.
+import "./kernel.ts";
+import { ApprovalHolder } from "../kit/controllers/approval.ts";
 
 export default new ApprovalHolder();

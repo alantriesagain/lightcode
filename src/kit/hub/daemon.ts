@@ -11,7 +11,7 @@ import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart
 import { trail } from "@lightstart/lib/log.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { bearerOf, json, listenOn, newToken, plain, processAlive, RequestUrl, writeStateFile } from "../http/http.ts";
-import { BUILD_ID } from "../../build.ts";
+import { runningBuild } from "../runtime/build.ts";
 import { AccessAnswer, DispatchAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
 import { WorkerInfo, workerLabel, workerRuns } from "./protocol.ts";
 import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
@@ -30,7 +30,7 @@ export class HubOptions {
   /** The command a dispatched lightcode is started as (the binary itself, or a test's script). */
   childCommand: string[] = [process.execPath];
   /** The build this hub reports (the running build unless a test gives another). */
-  build = BUILD_ID;
+  build = runningBuild.current.id();
   /** The store whose device registry the workers come from ("" for the store the hub runs over). */
   storeRoot = "";
   /** How often the workers are polled (0 for 30 s). */

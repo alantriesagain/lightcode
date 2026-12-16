@@ -30,7 +30,7 @@ import { SessionText, Summarizer, TurnText } from "@lightstart/harness/agent/sum
 import { ProviderCompleter } from "../services/completer.ts";
 import { current } from "../current.ts";
 import type { McpTool } from "@lightstart/harness/agent/mcp.ts";
-import type { SessionsRow, SkillsRow } from "../../../.light/models.ts";
+import type { SessionsRow, SkillsRow } from "../services/rows.ts";
 import type { FolderController } from "@lightstart/workspace/folder.ts";
 import { replayHook, type NamedHook } from "./hooks.ts";
 import { handOff } from "./handoff.ts";

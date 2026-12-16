@@ -7,7 +7,7 @@
 import { realPath } from "@lightstart/lib/fs.ts";
 import { Limits, SessionMeta, SessionStore } from "@lightstart/harness/conversation/session-store.ts";
 import { IDLE, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
-import { SessionsRow, SkillsRow } from "../../../.light/models.ts";
+import { SessionsRow, SkillsRow } from "./rows.ts";
 import { Records, SkillRunRecord } from "./records.ts";
 import { Store } from "./store.ts";
 

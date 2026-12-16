@@ -6,22 +6,15 @@ import type { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { Lightcode } from "./compose.ts";
 import { RunState } from "./kit/current.ts";
 
-/** How long folder events gather before the screen refreshes. */
-export const CHANGES_MS = 150;
+export { CHANGES_MS } from "./kit/current.ts";
 
 /**
  * How one start of the app goes: the real app's (`real`, the rest read from the flags), or a test's,
  * which opens its folder without the log, the store or the config, and starts the plugins as it says.
  */
 export class Run extends RunState {
-  /** The folder the app opens. */
-  folder = "";
-  /** How long the folder's events gather, in ms. */
-  batchMs = CHANGES_MS;
   /** The real app: the log, the signals, the store and the config. A test's run has none of them. */
   override real = true;
-  /** Where the records store lives ("" for this run's memory only). The real app's is ~/.lightcode/records. */
-  recordsRoot = "";
   /** Where the hub's state file is read ("" for no hub: a test, a selftest or --ephemeral). The real app's is ~/.lightcode. */
   override hubRoot = "";
   /** This lightcode is the assistant (`lightcode --assistant`, ASSISTANT.md): its messages to other sessions are the assistant's. */
@@ -37,8 +30,6 @@ export class Run extends RunState {
   /** A test's: whether the plugins start, and whether the folder is read before the start settles. */
   start = true;
   load = false;
-  /** Where the built-in plugins are read from ("" for the ones the binary carries). */
-  builtinDir = "";
 
   /** The same run over another folder, read once it starts (an `/open`). */
   over(folder: string): Run {

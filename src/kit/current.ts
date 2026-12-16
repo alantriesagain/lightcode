@@ -9,19 +9,31 @@ import type { Renderer } from "@lightstart/light/native/tui";
 import type { Host } from "./host/host.ts";
 import type { SessionController } from "./host/session.ts";
 import type { KeymapController } from "./host/keymaps.ts";
+import type { ApprovalController } from "./host/approval.ts";
+
+/** How long folder events gather before the screen refreshes. */
+export const CHANGES_MS = 150;
 
 /** The start's flags and state the kit reads; an app's run subclasses it. */
 export class RunState {
+  /** The folder the app opens. */
+  folder = "";
+  /** How long the folder's events gather, in ms. */
+  batchMs = CHANGES_MS;
   /** The real app: the log, the signals, the store and the config. A test's run has none of them. */
   real = false;
   /** This lightcode is the assistant: its messages to other sessions are the assistant's. */
   assistant = false;
+  /** Where the records store lives ("" for this run's memory only). */
+  recordsRoot = "";
   /** Where the hub's state file is read ("" for no hub). */
   hubRoot = "";
   /** The --selftest scenario's name ("" for none). */
   selftest = "";
   /** The --task id this session works on ("" for none). */
   task = "";
+  /** Where the built-in plugins are read from ("" for the ones the binary carries). */
+  builtinDir = "";
 }
 
 export class Current {
@@ -39,6 +51,8 @@ export class Current {
   run!: RunState;
   /** This start's keymaps (src/controllers/keymap.ts). */
   keymap!: KeymapController;
+  /** This start's approval mode (src/controllers/approval.ts). */
+  approval!: ApprovalController;
   /** What runs after the first frame (the lightcode controller's `mounted`); set by it. */
   onMounted: ((renderer: Renderer) => void) | null = null;
 }
