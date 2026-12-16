@@ -11,6 +11,7 @@ import { computed, signal } from "@lightstart/light/native/tui";
 import type { Signal } from "@lightstart/light/native/tui";
 import { Controller } from "@lightstart/light/controller/class.ts";
 import { Agent } from "../conversation/agent.ts";
+import { agentId } from "../conversation/agent-id.ts";
 import { activityOf, stepOf } from "../conversation/activity.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { event } from "@lightstart/light/signals";
@@ -228,7 +229,7 @@ export class SessionController extends Controller {
   resumeSession(id: string, title: string): string {
     const records = this.records;
     const meta = records !== null ? records.session(id, this.conversation.folder) : null;
-    const owner = meta !== null ? meta.agent : "";
+    const owner = meta !== null ? agentId(meta.agent) : "";
     if (owner.length > 0 && owner !== this.conversation.agent.id()) {
       const why = this.useAgent(owner);
       if (why.length > 0) return why;
@@ -248,9 +249,9 @@ export class SessionController extends Controller {
   /** Talk to agent `id` from now on ("claude" for "", the default); "" or why not. Under the orchestrator profile only an ACP entry with a device may be chosen. */
   useAgent(id: string): string {
     const c = this.conversation;
-    const want = id.length > 0 ? id : "claude";
+    const want = id.length > 0 ? agentId(id) : "claude";
     if (this.store !== null) {
-      const refusal = agentRefusal(this.store.configPath, id);
+      const refusal = agentRefusal(this.store.configPath, want);
       if (refusal.length > 0) return refusal;
     }
     for (const a of this.agents)
@@ -278,9 +279,9 @@ export class SessionController extends Controller {
    */
   handoff(id: string): string {
     const c = this.conversation;
-    const want = id.length > 0 ? id : "claude";
+    const want = id.length > 0 ? agentId(id) : "claude";
     if (this.store !== null) {
-      const refusal = agentRefusal(this.store.configPath, id);
+      const refusal = agentRefusal(this.store.configPath, want);
       if (refusal.length > 0) return refusal;
     }
     const from = this.agentId.peek();

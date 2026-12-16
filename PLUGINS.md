@@ -16,7 +16,7 @@ and the agents: Claude Code, and the ones that speak ACP (opencode, the DeepSeek
                   install-plugins.mjs: the plugins into ~/.lightcode/plugins (light install's step)
   src/
     app.ts        the app on @lightstart/app: its flags; `light app` writes the entry, .light/main.ts
-    modes/        the runs that are not the interface: --version, --harness, --peers-daemon
+    modes/        the runs that are not the interface: --version, --light-agent, --peers-daemon
     controllers/  lightcode.ts, the controller that starts the app and finishes it once it is mounted
     compose.ts    the app composed: the host, the widgets, the runtime, the built-in plugins
     host/         Host (the facade plugins and views are given: the kernel, the screen, the folder,
@@ -50,7 +50,7 @@ packages/         what the core builds on: @lightstart/kernel, @lightstart/plugi
 
 A plugin is a file, `plugins/<name>.js` (a script), or a folder, `plugins/<name>/` with its
 `index.js` (an ES module, which may `import` the folder's other `.js` files by relative path, and
-nothing else) and what else the plugin keeps beside it (a README, its `skills/`, its `prompts/`): the harness offers
+nothing else) and what else the plugin keeps beside it (a README, its `skills/`, its `prompts/`): lightcode offers
 the folder's skills as skills and its prompts as prompt templates. They load in that order, each in
 name order. A plugin with the id of an earlier one replaces
 it, so a file named for a built-in plugin's id (`status`, `git`) overrides it. Saving a file in a
@@ -94,11 +94,11 @@ stops.
 
 A plugin has an app part, `activate(api)`, an agent part, `agent(agent)`, or both. `activate` runs
 in the app and registers what the user sees and does (The life of a plugin). `agent` runs in the
-harness's loop, in the daemon `lightcode --harness`: the harness loads the same files (the built-ins,
+light agent's loop, in the daemon `lightcode --light-agent`: the light agent loads the same files (the built-ins,
 the store's `plugins/` and a trusted folder's `.lightcode/plugins/`) and runs `agent` in its own
 QuickJS engine, once per live session, so a plugin's module state is that session's. A plugin's agent
-part runs only when the harness is the agent; the app ignores it, and the two parts share no memory.
-They reach each other only by messages: `agent.app.send` and `agent.app.on` in the harness,
+part runs only when the light agent is the agent; the app ignores it, and the two parts share no memory.
+They reach each other only by messages: `agent.app.send` and `agent.app.on` in the light agent,
 `api.agentPart.send` and `api.agentPart.on` in the app. config.json's `plugins.<id>: false` switches
 both off. `agent.settings()` reads the plugin's section of config.json, the user's with a trusted
 project's over it.
@@ -253,18 +253,18 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `state` | `folder()` (branch, marks, counts), `changes()` (newest first), `paths()`, `base()`, `active()`, `panels()`, `columns()`, `commands()`, `batch()` (the watcher's latest), `info()` (Claude Code's status line input), `note()`, `message()` (the message alone), `screen(columns)` (the screen as drawn, the named columns cropped to their cells), `log(n)` (the last lines of the log) |
 | `actions` | `focus`, `showPanel`, `quit`, `openFolder` (the app starts again over that folder, with the same agent, model and effort: every plugin is activated anew there), `setBase`, `relative`; `loadFiles`, `loadStatus` (promises) |
 | `agent` | the conversation with the agent: `info` (which agent), `send`, `interrupt`, `reset`, `resume`, the model, effort, mode and approval mode, its id and title, its first exchange, the agent's edits, its subagents (`agents()`), the tools it has (`tools()`), the skills it has and the session's skill runs (`skills()`) |
-| `agentPart` | the messages between this plugin's app part and its agent part in the harness: `send(type, data)` (false when the agent has no such channel), `on(type, listener)` (answers a stop function) |
+| `agentPart` | the messages between this plugin's app part and its agent part in the light agent: `send(type, data)` (false when the agent has no such channel), `on(type, listener)` (answers a stop function) |
 | `state.keymap`, `keys.keymap` | the keymap in use (`"default"`, or a plugin's id); a keymap a plugin brings, for /keymap and config.json's `"keymap"` (hook `keymapChanged`) |
 | `agents`, `conversation` | `register({ id, name, start, send, … })` an agent the conversation can talk to; `apply(events)` its messages, as the conversation's changes (see Agents below); `ask(request)` a question or plan for the user from one of lightcode's tools, a promise of the reply |
 | `tools` | `add({ name, description, input, call(args) })` one of lightcode's own tools, which agents call over MCP; `server()` where lightcode's MCP server listens, for an agent's plugin to offer it, and `serverFor(names)` the same limited to the tools named (see lightcode's own tools below) |
-| `toolset` | the harness's file and shell tools run in the session's folder for a plugin: `list()` (Read, Write, Edit, Bash, BashOutput, BashStop, Grep, Glob and LS, each with its name, description and input schema) and `run(name, input)` (a promise of `{ text, isError }`, and when it edited a file `path`, `oldText`, `newText`, `patch`); the tools follow the harness's own rules (Edit reads first, Bash keeps its background jobs) and put no request to the user, which the plugin serving them to an agent does |
+| `toolset` | the light agent's file and shell tools run in the session's folder for a plugin: `list()` (Read, Write, Edit, Bash, BashOutput, BashStop, Grep, Glob and LS, each with its name, description and input schema) and `run(name, input)` (a promise of `{ text, isError }`, and when it edited a file `path`, `oldText`, `newText`, `patch`); the tools follow the light agent's own rules (Edit reads first, Bash keeps its background jobs) and put no request to the user, which the plugin serving them to an agent does |
 | `records` | the session's journal and the records store: `note(tag, text, by)` keeps a note (`tag` one of `decision`, `finding`, `outcome`, `blocker`, `remember` or `user`, `by` `agent` or `user`; trimmed and cut to 2000 characters, an empty text or unknown tag refused, false when the session is not journaled); `sessions(filter)` newest first by project, folder, state, agent or updated since; `session(key, since, limit)` one session's meta and its latest events (`limit` 100, at most 200); `cost(by, since)` by project, day or session; `outcomes(since, project)`; `projects()`; `tasks(filter)` at their latest revision; `projectOf(folder)`; `guide()` (`RECORDS.md`'s text). Lists answer at most 200 rows; with no records (no store, or `--ephemeral`) they are empty |
 | `plugins` | the plugins as the runtime holds them, for the harness plugin: `list()` (every registration with its file and state, running, failed, off, replaced or stopped, and the last errors), `reload(file)` (a plugin folder's file evaluated again once the call returns; "" for every plugin), `check(code, file)` (a source evaluated in a context of its own, nothing registered: its plugins, errors and warnings), `api()` (PLUGINS.md and lightcode.d.ts as the binary carries them) |
 | `harness` | `info()`: the project's `.lightcode/` as it stands (present, trusted, its plugin files, its prompt, its config beside the user's and the result of one over the other, the tools the agent sees) |
 | `sessions`, `store`, `titles` | the folder's sessions with the agent (their titles, first and last prompts, folder, model, time and size) and `rev()`, which moves when the agent's list changed; lightcode's record of a session; the skill runs the folder keeps (`saveSkillRun`, `skillUsage`: each skill's runs across sessions, typed, failed, the last); short titles Claude writes for Claude Code's sessions |
 | `git` | reads, as promises: `branches`, `log`, `commitFiles`, `defaultBranch`, `mergeBase`, `head`, `commitAt`, `aheadBehind(a, b)`, `rootCommit`, `remoteBranches(remote)` |
 | `peers` | the LAN git bridge: `ensure(start)` (this machine's daemon, started by the real app when the bridge is in use or `start` asks), `request(method, path, body)` on its control API, `share()` this folder's repository, `clone(peerId, key, name, path?)` a peer's offer cloned beside this folder and shared, `remotes()` (the peers with a remote here; the daemon writes one, named after the peer, into every shared checkout it fetches) |
-| `hub` | the hub (`lightcode --hub`): `ensure(start)` (a hub answering, started by the real app when `start` asks), `live()` (the lightcodes running now: pid, folder, project, agent, session, key, state and title), `workers()` (the hub's workers and what each answered to `lightcode --node-info`: online, stale, last seen, OS, architecture, CPUs, memory, load, agents with their version and login, harness providers, box and hub sessions), `send(target, text)` (a message into a session by key or pid, from this session or from the assistant), `addTask(task)` and `updateTask(task)` (one revision, by this session or the assistant); with no hub root (a test, a selftest, `--ephemeral`) they answer false, an empty list or null |
+| `hub` | the hub (`lightcode --hub`): `ensure(start)` (a hub answering, started by the real app when `start` asks), `live()` (the lightcodes running now: pid, folder, project, agent, session, key, state and title), `workers()` (the hub's workers and what each answered to `lightcode --node-info`: online, stale, last seen, OS, architecture, CPUs, memory, load, agents with their version and login, light agent providers, box and hub sessions), `send(target, text)` (a message into a session by key or pid, from this session or from the assistant), `addTask(task)` and `updateTask(task)` (one revision, by this session or the assistant); with no hub root (a test, a selftest, `--ephemeral`) they answer false, an empty list or null |
 | `files` | `tree(expanded, changedOnly)`: the visible rows of the folder's tree; `children(parent, changedOnly)`: a folder's direct children (`parent` "" for the roots), for a tree panel's `nodes` |
 | `languages` | `add({ id, extensions, fences, tokenizer })` with one of the core's tokenizers |
 | `process` | `run(command, input, timeoutMs)`: a promise of `{ code, out, err, timedOut }`; `spawn(command, { cwd, scoped, device, forwards }, { lines, exit, error, forward })`: a process that keeps running, its output in batches of lines, `write(line)`, `stop(graceMs)`, `kill()`; with `scoped` it runs locked to the session's folders and the writable paths of config.json's `scope`; with `device` it runs on that registry device over its shared SSH connection (`cwd` ignored, `scoped` off), `forwards` are `{ remotePort, localPort }` reverse forwards, and `forward(remotePort, localPort)` hears the port ssh allocated for a `remotePort: 0` one |
@@ -431,8 +431,8 @@ entry, with the command that starts it in ACP mode:
 ```
 
 Three agents ship by default: `opencode`, `dsh` (`dsh --profile acp`, the DeepSeek Harness,
-installed with `npm install -g @deepseek-ai/dsh`) and `harness`, lightcode's own agent, served by
-the running binary (`{lightcode}` in an entry's commands is its path): `lightcode --harness` speaks
+installed with `npm install -g @deepseek-ai/dsh`) and `light-agent`, lightcode's own agent, served by
+the running binary (`{lightcode}` in an entry's commands is its path): `lightcode --light-agent` speaks
 ACP on stdio, and its side commands answer the entry's `tools`, `skills`, `sessions` and `forget`.
 An entry with `own: true` gets the project's prompt text and trust in `_meta.lightcode` with each
 session and prompt. An entry with the id of a default replaces it.
@@ -441,21 +441,21 @@ An entry may name a registry device (`device`, DEVICES.md): its command then run
 device's shared SSH connection instead of here, and lightcode's MCP server is forwarded back to the
 worker so the agent still gets the tools. With no `command`, the worker's lightcode serves the agent:
 `$HOME/.local/bin/lightcode --serve-agent <agent> --session <name>`, where the agent is `serves`
-(`harness` or `opencode`) and the session name is a short hash of the folder. `session/new` names the
+(`light-agent` or `opencode`) and the session name is a short hash of the folder. `session/new` names the
 worker's folder for the session (`<home>/lightcode-work/<name>`), and the entry's `sessions` and
 `forget` commands run on the worker. `session/new` carries the folder's `AGENTS.md`, `CLAUDE.md`,
-`.claude/CLAUDE.md` and `.claude/rules/*.md` as `_meta.lightcode.context`, which the harness puts where
+`.claude/CLAUDE.md` and `.claude/rules/*.md` as `_meta.lightcode.context`, which the light agent puts where
 its context files go. A device entry is not checked for liveness on this machine and takes no new
 folders from here. For example:
 
 ```json
-{ "id": "harness@lc-mac", "name": "Harness on lc-mac", "device": "vm-lc-mac@Alans-MacBook-Pro.local", "serves": "harness" }
+{ "id": "light-agent@lc-mac", "name": "light agent on lc-mac", "device": "vm-lc-mac@Alans-MacBook-Pro.local", "serves": "light-agent" }
 ```
 
 The plugin also reads the hub's workers at start and every 30 seconds: each online worker offers
-an entry per agent it can run, `<agent>@<worker name or id>` (`claude@lc-mac`, `harness@lc-mac`),
+an entry per agent it can run, `<agent>@<worker name or id>` (`claude@lc-mac`, `light-agent@lc-mac`),
 with `device` the worker's id and `serves` the agent. A worker that runs `claude` or `opencode` and
-is logged in offers that agent; one with a harness provider offers `harness`. No config.json entry
+is logged in offers that agent; one with a light agent provider offers `light-agent`. No config.json entry
 is needed, an entry config.json names with the same id wins over it, and a duplicate worker name
 gives way to the device id so the entry id stays unique. An entry whose worker goes away is removed,
 unless the session runs on it: then it stays, named "(offline)", until the session ends. Under the
@@ -491,7 +491,7 @@ default is `["opencode", "session", "delete", "{session}"]`). An agent that spea
 is a plugin of its own over the same `api.agents.register`.
 
 An agent's extensions reach the screen through `_lightcode/ui`, an ACP extension method in the
-shape of pi's RPC extension UI; the harness sends it for its extensions' `ctx.ui`. The plugin says
+shape of pi's RPC extension UI; the light agent sends it for its extensions' `ctx.ui`. The plugin says
 it takes them in `initialize` (`clientCapabilities._meta.lightcode.ui: true`). A dialog is a request
 with `{ sessionId, method, title }` and `options` (select), `message` (confirm), `placeholder`
 (input) or `prefill` (editor), and an optional `timeout` in milliseconds: it opens a question in
@@ -504,7 +504,7 @@ title and `set_editor_text` (`text`) the composer's text. The segments and strip
 the session ends or the agent stops. A Task run on an ACP target answers its dialogs cancelled and
 ignores the rest.
 
-`plugins/pi/index.ts` brings pi (`@earendil-works/pi-coding-agent`), the coding agent the harness follows,
+`plugins/pi/index.ts` brings pi (`@earendil-works/pi-coding-agent`), the coding agent the light agent follows,
 over its own RPC mode: `pi --mode rpc` in the session's folder, one process per session, JSONL on
 its stdin and stdout. It registers the agent `pi` only when the program is on PATH, and never
 bundles it. Its section names the command when it is another:
@@ -826,14 +826,14 @@ phase, the agent's events) and the screen as it was.
 | `sessions` | the Sessions picker, a dropdown from the status bar's title (with no session open, "New session", still a select), F4 or `/resume`: New session first, then the folder's recorded sessions for every agent, newest first, then the chosen agent's own sessions the records do not have, typed words narrowing it, Enter opening one here (a row of another agent says which and switches to it) and `t` in a new terminal; a folder with no sessions says so on the New session row; `/resume <session> /rename /title`; the title policy | `titles`, `titleModel`, `terminal` | |
 | `git` | the Git tab; `b` and the compare base; a session's starting commit | | |
 | `peers` | the Peers tab and segment: this machine's shared repositories, each paired machine with every repository it offers and how this machine's copy stands against it (↓ commits to fetch, ↑, level, not here), the machines nearby (mDNS through avahi or dns-sd), pairing, fetch, clone, hosted bare repositories peers push into, a page in the code column with a repository's commits to fetch, `/peers` | `autoFetch`, `refreshMs` | the daemon it starts |
-| `permission-gate` | runs in the harness's loop: a confirm before a Bash command matching a dangerous pattern, and a block with the pattern named when the answer is no or there is no UI | `patterns` (the command fragments that ask: `rm -rf`, `sudo `, `git push --force` and the other defaults) | |
-| `protected-paths` | runs in the harness's loop: blocks a Write or Edit into `.env`, `.env.*`, `.git/` or `node_modules/`, and a Bash redirect into or `rm` of one, the reason naming the rule | `paths` (gitignore-style simple globs, `*` and `**`, a trailing `/` for a folder) | |
-| `inline-bash` | runs in the harness's loop: a prompt's `!{command}` replaced by the command's output before the model reads it (stdout without its last newline; a failure as `[exit <code>: <stderr>]`) | | |
-| `claude-rules` | runs in the harness's loop: the Markdown files of the folder's `.claude/rules/` appended to each turn's system prompt, a heading per file | | |
-| `dirty-repo-guard` | runs in the harness's loop: a fork of a session whose repository has uncommitted changes asks first, and is refused on no or without a UI | | |
-| `git-checkpoint` | runs in the harness's loop: a checkpoint of the working tree at each turn's start in a repository (`git stash create`, a commit no ref points at, which git prunes with its unreachable objects); `/checkpoints` lists them, `/checkpoint restore <n>` brings back a confirmed one's tracked files, `/checkpoint clear` forgets the list | | the checkpoints, in the session |
-| `todo` | runs in the harness's loop: a `todo` tool for the agent: list, add, toggle and clear items, the list kept in the tool results' details so a loaded session rebuilds it; `/todos` shows the list | | |
-| `tools-switch` | runs in the harness's loop: which tools the model is offered: `/tools` lists them with their state, `/tools off <name>` and `/tools on <name>` switch one, `/tools reset` turns every one on; the choice is kept in the session | | |
+| `permission-gate` | runs in the light agent's loop: a confirm before a Bash command matching a dangerous pattern, and a block with the pattern named when the answer is no or there is no UI | `patterns` (the command fragments that ask: `rm -rf`, `sudo `, `git push --force` and the other defaults) | |
+| `protected-paths` | runs in the light agent's loop: blocks a Write or Edit into `.env`, `.env.*`, `.git/` or `node_modules/`, and a Bash redirect into or `rm` of one, the reason naming the rule | `paths` (gitignore-style simple globs, `*` and `**`, a trailing `/` for a folder) | |
+| `inline-bash` | runs in the light agent's loop: a prompt's `!{command}` replaced by the command's output before the model reads it (stdout without its last newline; a failure as `[exit <code>: <stderr>]`) | | |
+| `claude-rules` | runs in the light agent's loop: the Markdown files of the folder's `.claude/rules/` appended to each turn's system prompt, a heading per file | | |
+| `dirty-repo-guard` | runs in the light agent's loop: a fork of a session whose repository has uncommitted changes asks first, and is refused on no or without a UI | | |
+| `git-checkpoint` | runs in the light agent's loop: a checkpoint of the working tree at each turn's start in a repository (`git stash create`, a commit no ref points at, which git prunes with its unreachable objects); `/checkpoints` lists them, `/checkpoint restore <n>` brings back a confirmed one's tracked files, `/checkpoint clear` forgets the list | | the checkpoints, in the session |
+| `todo` | runs in the light agent's loop: a `todo` tool for the agent: list, add, toggle and clear items, the list kept in the tool results' details so a loaded session rebuilds it; `/todos` shows the list | | |
+| `tools-switch` | runs in the light agent's loop: which tools the model is offered: `/tools` lists them with their state, `/tools off <name>` and `/tools on <name>` switch one, `/tools reset` turns every one on; the choice is kept in the session | | |
 | `agents` | the Agents tab of the tools column: the session's subagents, one's steps shown in the code column | | |
 | `skills` | the Skills tab of the files column: the agent's skills by where each comes from, with what each is for and its runs this session; the session's skill runs above them, live; Enter or a press shows a skill's SKILL.md in the code column, rendered as markdown, and puts what calls it in the composer, `v` goes to the file; each skill called by a slash is a command, completed above the composer; `/skills` | | |
 | `changes` | the changes strip of the band, under the code column; `[ ]`, Alt+↑↓ | | |
@@ -902,4 +902,4 @@ A built-in plugin is `plugins/<id>/index.ts`, ending with `export {};`, typed ag
 `lightcode.d.ts` (`test/api.test.ts` checks the three agree). Its tests
 drive it through the app (`createLightcode`) and carry `// ffi: @lightstart/plugins/native/ffi.json` on
 their first line, so they run natively with QuickJS and under node with the stand-in. A plugin's
-agent part is tested through the harness (`src/harness/test/extensions.test.ts`).
+agent part is tested through the light agent (`test/light-agent-extensions.test.ts`).

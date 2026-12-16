@@ -4,7 +4,7 @@
 
 import { obj, str, list, parse } from "./json.ts";
 import type { Ev, Msg } from "./json.ts";
-import { resolved } from "./agents.ts";
+import { agentId, resolved } from "./agents.ts";
 import type { Entry } from "./agents.ts";
 import { accessOf, listedOf, skillsOf } from "./rules.ts";
 import type { Rule } from "./rules.ts";
@@ -16,11 +16,12 @@ import type { Setting, Option } from "./settings.ts";
 import { TaskCalls } from "./tasks.ts";
 import { approve, pathsOf } from "./approval.ts";
 
-/** A project instruction file's cap, and all of a device session's together: the harness's own (src/harness/prompt/context-files.ts). */
+/** A project instruction file's cap, and all of a device session's together: the light agent's own (src/light-agent/prompt/context-files.ts). */
 const FILE_MAX = 32 * 1024;
 const ALL_MAX = 128 * 1024;
 
-export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls: TaskCalls): lightcode.AgentAdapter => {
+export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCalls: TaskCalls): lightcode.AgentAdapter => {
+  const id = agentId(rawId);
   const entries: Record<string, Entry> = {};
   entries[id] = entry;
   let proc: lightcode.ProcessHandle | null = null;
@@ -36,7 +37,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   /** Counts the readings of the agent's tools: a reading answers only while it is the last. */
   let toolReads = 0;
   let skillReads = 0;
-  /** What the harness is told in `_meta.lightcode` with each session and prompt: the project's prompt text and whether the folder is trusted (an entry with `own`). */
+  /** What the light agent is told in `_meta.lightcode` with each session and prompt: the project's prompt text and whether the folder is trusted (an entry with `own`). */
   let harnessPrompt = "";
   /** A device entry's project instructions, gathered here and sent in `_meta.lightcode.context` ("" for a local entry). */
   let projectContext = "";
@@ -175,7 +176,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     return (h >>> 0).toString(16);
   };
 
-  /** A device entry's project instructions, gathered here as the harness reads them (order and caps), as the harness's context section: `<file path>` blocks joined by blank lines. */
+  /** A device entry's project instructions, gathered here as the light agent reads them (order and caps), as its context section: `<file path>` blocks joined by blank lines. */
   const contextFor = (folder: string): string => {
     const blocks: string[] = [];
     const seen: string[] = [];
@@ -222,7 +223,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
   /** A device entry's default command: the worker's lightcode serves the agent, in its folder for the session. */
   const serveCommand = (name: string): string[] => {
     const words = entry.command.join(" ");
-    const agent = entry.serves.length > 0 ? entry.serves : words.includes("opencode") ? "opencode" : "harness";
+    const agent = agentId(entry.serves.length > 0 ? entry.serves : words.includes("opencode") ? "opencode" : "light-agent");
     return ["sh", "-c", "exec \"$HOME/.local/bin/lightcode\" --serve-agent " + quote(agent) + " --session " + quote(name)];
   };
 
@@ -357,7 +358,7 @@ export const acpAgent = (api: lightcode.Api, id: string, entry: Entry, taskCalls
     const subagent = input !== null && typeof input.subagent_type === "string";
     // One of lightcode's tools, as the agent names it after the server (opencode's lightcode_AskUser).
     const tool = own.find((t) => title === t.name || title.endsWith("lightcode_" + t.name.replace(/[^A-Za-z0-9_-]/g, "_"))) ?? null;
-    // The agent's skill tool (opencode's `skill`, the harness's `Skill`), the skill's name in its input.
+    // The agent's skill tool (opencode's `skill`, the light agent's `Skill`), the skill's name in its input.
     const announcedAs = announced && known === undefined ? title : (known?.tool ?? "");
     const skill = announcedAs.toLowerCase() === "skill" && input !== null ? str(input.name) : "";
     const named = todos.length > 0 || subagent || tool !== null || skill.length > 0 || (known?.named ?? false);

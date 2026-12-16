@@ -1,6 +1,6 @@
 // lightcode --serve-agent <agent> [--folder <path>] [--session <name>] [args]: a worker's agent
 // served over ACP on stdio (REMOTE.md, "An agent served by a worker"). Whatever the agent, the
-// client's ACP plugin drives it the same way: the harness answers ACP itself, opencode is
+// client's ACP plugin drives it the same way: the light agent answers ACP itself, opencode is
 // `opencode acp` passed straight through, and Claude Code is the bridge (src/bridge). stdout is
 // the protocol, so the mode's own log is a file; the folder is made and is the child's.
 import { spawn, type ChildProcess } from "node:child_process";
@@ -10,9 +10,10 @@ import { join } from "node:path";
 import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
 import { BUILD } from "../build.ts";
 import { ClaudeAcpOptions, findClaude, serveClaude } from "../bridge/claude-acp.ts";
-import { HarnessPaths } from "../harness/paths.ts";
+import { HarnessPaths } from "../light-agent/paths.ts";
 import { Store } from "../services/store.ts";
-import * as harnessMode from "./harness.ts";
+import { agentId } from "../conversation/agent-id.ts";
+import * as lightAgentMode from "./light-agent.ts";
 
 export const matches = (argv: readonly string[]): boolean => argv.includes("--serve-agent");
 
@@ -30,7 +31,7 @@ export const parseServeAgent = (argv: readonly string[]): ServeAgentArgs => {
   const a = new ServeAgentArgs();
   const flagged = argv.includes("--serve-agent");
   if (!flagged && argv.length > 0 && !argv[0].startsWith("--")) {
-    a.agent = argv[0];
+    a.agent = agentId(argv[0]);
     for (let i = 1; i < argv.length; i++) {
       const word = argv[i];
       if (word === "--folder") {
@@ -57,7 +58,7 @@ export const parseServeAgent = (argv: readonly string[]): ServeAgentArgs => {
     if (word === "--serve-agent") {
       const value = argv[i + 1];
       if (value === undefined || value.startsWith("--")) throw new Error("--serve-agent needs an agent");
-      a.agent = value;
+      a.agent = agentId(value);
       i++;
       continue;
     }
@@ -144,8 +145,8 @@ export const main = async (argv: readonly string[]): Promise<number> => {
     process.stderr.write("lightcode serve-agent: " + (err instanceof Error ? err.message : String(err)) + "\n");
     return 2;
   }
-  if (a.agent !== "harness" && a.agent !== "opencode" && a.agent !== "claude") {
-    process.stderr.write("unknown agent " + a.agent + "; one of harness, opencode, claude\n");
+  if (a.agent !== "light-agent" && a.agent !== "opencode" && a.agent !== "claude") {
+    process.stderr.write("unknown agent " + a.agent + "; one of light-agent, opencode, claude\n");
     return 2;
   }
   const folder = folderFor(a);
@@ -179,13 +180,13 @@ export const main = async (argv: readonly string[]): Promise<number> => {
       process.on("SIGINT", () => finish(0));
     });
   }
-  if (a.agent === "harness") {
-    // The harness reads the folder it runs in; a native process has no chdir through spawn, so
-    // move this one and call the same entry `--harness` does.
+  if (a.agent === "light-agent") {
+    // The light agent reads the folder it runs in; a native process has no chdir through spawn, so
+    // move this one and call the same entry `--light-agent` does.
     process.chdir(folder);
-    // The worker's folder holds nothing of the project: the harness reads and writes it through the
+    // The worker's folder holds nothing of the project: the light agent reads and writes it through the
     // client's MCP tools and takes the project's context from session/new.
-    return harnessMode.main(["--harness", "--harness-remote-tools", ...a.rest]);
+    return lightAgentMode.main(["--light-agent", "--light-agent-remote-tools", ...a.rest]);
   }
   nameLog("lightcode-serve-agent");
   openLogIn(new HarnessPaths(Store.defaultRoot()).logsDir(), 10);

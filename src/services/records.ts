@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { errorMessage, listOf, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { readTextOr, realPath, writeAtomic } from "@lightstart/lib/fs.ts";
+import { agentId } from "../conversation/agent-id.ts";
 import { AgentHeld, IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL, TaskRecord } from "../conversation/journal-types.ts";
 import type { Limits } from "../conversation/session-store.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
@@ -29,7 +30,7 @@ const heldOf = (value: unknown): AgentHeld[] => {
     const r = recordOf(item);
     if (r === null) continue;
     const h = new AgentHeld();
-    h.agent = str(r["agent"]);
+    h.agent = agentId(str(r["agent"]));
     h.session = str(r["session"]);
     h.machine = str(r["machine"]);
     h.fromTurn = num(r["fromTurn"], 0);
@@ -51,7 +52,7 @@ const metaOf = (value: unknown, folder: string): SessionRecordMeta | null => {
   if (r === null) return null;
   const m = new SessionRecordMeta();
   m.id = str(r["id"]);
-  m.agent = str(r["agent"]);
+  m.agent = agentId(str(r["agent"]));
   const named = r["agentSession"] !== undefined;
   m.agentSession = str(r["agentSession"]);
   if (!named && m.id.length > 0) {
@@ -253,7 +254,7 @@ export class Records extends JournalSink {
   }
 
   private keyOf(agent: string, id: string): string {
-    return agent + "\u0000" + id;
+    return agentId(agent) + "\u0000" + id;
   }
 
   /** A meta is cached by the id its folder is named for; the agent is a field, not part of the path. */
@@ -263,7 +264,7 @@ export class Records extends JournalSink {
 
   /** The key a record's agent session id indexes it under. */
   private agentKey(agent: string, agentSession: string): string {
-    return agent + "\u0000" + agentSession;
+    return agentId(agent) + "\u0000" + agentSession;
   }
 
   /** The index of records by agent session id, built by reading the store once. */
@@ -737,7 +738,7 @@ export class Records extends JournalSink {
       if (r === null) continue;
       const id = str(r["id"]);
       if (id.length === 0) continue;
-      const agent = str(r["agent"]).length > 0 ? str(r["agent"]) : "claude";
+      const agent = agentId(str(r["agent"]).length > 0 ? str(r["agent"]) : "claude");
       if (this.readMeta(agent, id) !== null) continue;
       const m = new SessionRecordMeta();
       m.id = id;
@@ -787,7 +788,7 @@ export class Records extends JournalSink {
       run.startedMs = num(r["startedMs"], 0);
       run.endedMs = num(r["endedMs"], 0);
       run.calls = num(r["calls"], 0);
-      this.saveSkillRun(str(r["agent"]).length > 0 ? str(r["agent"]) : "claude", session, run);
+      this.saveSkillRun(agentId(str(r["agent"]).length > 0 ? str(r["agent"]) : "claude"), session, run);
     }
   }
 

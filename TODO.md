@@ -18,7 +18,7 @@ Open issues found along the way, each with what is known.
 - Alerts ring whether or not the terminal has focus: light's terminal host does not report focus
   (`CSI ?1004h`, then `ESC [ I` and `ESC [ O`). With it, the alerts plugin can alert only when the
   window is in the background.
-- Reloading every plugin from the harness's `reload` tool fails the call that asked for it:
+- Reloading every plugin from the light agent's `reload` tool fails the call that asked for it:
   `JsRuntime`'s full reload runs `mcp.failAll("lightcode's plugins reloaded; call the tool again")`
   (`src/runtime/runtime.ts`), and the reload is one of the calls in flight. The
   agent sees its own reload interrupted. The calling `reload` should be answered once the plugins
@@ -26,13 +26,13 @@ Open issues found along the way, each with what is known.
 - A malformed key in the box's credentials file refuses the whole box (`box.mjs`), so a bad Claude
   token also stops opencode subagents. A bad key could be left out with a warning naming it, the
   box starting with the keys that are valid.
-- The orchestration benchmark's next round (`src/harness/bench/NOTES.md`): Claude Code's cost on
-  the subscription is now computed from its tokens with the harness's price table, and a run
+- The orchestration benchmark's next round (`src/light-agent/bench/NOTES.md`): Claude Code's cost on
+  the subscription is now computed from its tokens with the light agent's price table, and a run
   waiting on a question is sidestepped by forcing full-approval mode rather than made to end at
-  once. The round itself, every task with repeats, Claude Code against the harness on Opus, has
+  once. The round itself, every task with repeats, Claude Code against the light agent on Opus, has
   not run: `orchestrate/results/second.jsonl` holds only `medium-three` and `mixed-four` on
   `opencode/deepseek-v4-pro`, repeat 1.
-- The harness as an orchestrator still lacks: a notice when a file it read changes on disk (a
+- The light agent as an orchestrator still lacks: a notice when a file it read changes on disk (a
   subagent's edit, then a Write from memory, loses the subagent's work), stdio MCP servers (HTTP
   only today), a model or a read-only kind for its own Task, timed wake-ups, and PDF reading.
 - The app-layer redesign's last open item (REDESIGN.md, since removed as done otherwise): one

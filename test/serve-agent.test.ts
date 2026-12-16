@@ -5,7 +5,7 @@
 // an unknown agent refused with exit 2, as a worker with no `claude` is. Each run is a child of
 // this same program (the compiled test natively, node under node), so the mode's own spawn and
 // pipes run where they are built.
-import { matches as harnessMatches } from "../src/modes/harness.ts";
+import { matches as harnessMatches } from "../src/modes/light-agent.ts";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,10 +115,10 @@ const runInteractive = (words: string[], env: Record<string, string>) => {
 };
 
 const mainTest = async (): Promise<void> => {
-  const flagged = parseServeAgent(["--serve-agent", "harness", "--harness-fake", "f.jsonl"]);
-  ok("the harness mode leaves a serve-agent run with harness options to serve-agent", !harnessMatches(["--serve-agent", "harness", "--harness-fake", "f.jsonl"]) && harnessMatches(["--harness", "--harness-fake", "f.jsonl"]));
-  eq("the flagged agent", flagged.agent, "harness");
-  eq("and its rest", flagged.rest.join(" "), "--harness-fake f.jsonl");
+  const flagged = parseServeAgent(["--serve-agent", "harness", "--light-agent-fake", "f.jsonl"]);
+  ok("the light agent mode leaves a serve-agent run with its options to serve-agent", !harnessMatches(["--serve-agent", "harness", "--light-agent-fake", "f.jsonl"]) && harnessMatches(["--light-agent", "--light-agent-fake", "f.jsonl"]));
+  eq("the flagged old agent is the light agent", flagged.agent, "light-agent");
+  eq("and its rest", flagged.rest.join(" "), "--light-agent-fake f.jsonl");
   const bare = parseServeAgent(["opencode", "--folder", "/tmp/w", "--session", "s1"]);
   eq("the host's form: the agent first", bare.agent, "opencode");
   eq("its folder", bare.folder, "/tmp/w");
@@ -153,8 +153,8 @@ const mainTest = async (): Promise<void> => {
 
   const fixture = join(base, "fake.jsonl");
   writeFileSync(fixture, '{"match":"hello","text":"Hello."}\n');
-  const served = await run(["harness", "--folder", folder, "--harness-fake", fixture], env, initialize);
-  ok("the harness: initialize answered on its fake model", served.out.includes('"id":1') && served.out.includes("agentCapabilities"));
+  const served = await run(["harness", "--folder", folder, "--light-agent-fake", fixture], env, initialize);
+  ok("the light agent: initialize answered on its fake model", served.out.includes('"id":1') && served.out.includes("agentCapabilities"));
   eqn("and its stdin's end ended it", served.code, 0);
 
   // A worker with no claude on its PATH refuses the mode, saying how to install one.
@@ -200,7 +200,7 @@ const mainTest = async (): Promise<void> => {
 
   const unknown = await run(["--serve-agent", "nobody"], env, null);
   eqn("an unknown agent: exit 2", unknown.code, 2);
-  ok("naming the three", unknown.err.includes("harness, opencode, claude"));
+  ok("naming the three", unknown.err.includes("light-agent, opencode, claude"));
 };
 
 mainTest().then(done, (err: unknown) => {

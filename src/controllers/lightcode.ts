@@ -253,8 +253,8 @@ export class LightcodeController extends Controller {
     host.peersLauncher = selftest.length > 0 ? "" : process.execPath;
     host.real = selftest.length === 0;
     host.onLog = (text: string) => log(text);
-    // The agent: --agent, else config.json's "agent", else the default (the harness when a provider
-    // has a key, else Claude Code when its CLI is found, else the harness); one a plugin brings is
+    // The agent: --agent, else config.json's "agent", else the default (the light agent when a provider
+    // has a key, else Claude Code when its CLI is found, else the light agent); one a plugin brings is
     // taken up when it registers.
     if (this.opened.length === 0) {
       const root = store !== null ? store.root : Store.defaultRoot();

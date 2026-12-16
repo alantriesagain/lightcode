@@ -1,7 +1,7 @@
-// The harness after /handoff: the session's transcript becomes its history when it starts.
+// The light agent after /handoff: the session's transcript becomes its history when it starts.
 import type { SessionController } from "./session.ts";
 
-/** Seed the harness's next session/new with session `s`'s transcript (handed over from agent `from`). */
+/** Seed the light agent's next session/new with session `s`'s transcript (handed over from agent `from`). */
 export const seedNextStart = (s: SessionController, from: string): void => {
   const records = s.records;
   const journal = s.journal;

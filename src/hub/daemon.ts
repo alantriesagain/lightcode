@@ -11,6 +11,7 @@ import { writeAtomic } from "@lightstart/lib/fs.ts";
 import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { newToken } from "../peers/identity.ts";
+import { agentId } from "../conversation/agent-id.ts";
 import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
 import { processAlive } from "../peers/daemon.ts";
 import { BUILD_ID } from "../build.ts";
@@ -182,7 +183,7 @@ export class Hub {
    */
   private resolveWorker(req: DispatchRequest): string {
     if (req.worker.length === 0 || req.assistant) return "";
-    const agent = req.agent.length > 0 ? req.agent : "harness";
+    const agent = agentId(req.agent.length > 0 ? req.agent : "light-agent");
     const workers = this.workers.list();
     if (req.worker === "any") {
       const live = this.live();

@@ -56,7 +56,7 @@ class FakeRunner {
 const nodeInfo = (host: string): unknown => {
   const agents: unknown[] = [
     { id: "claude", path: "/usr/bin/claude", version: "2.0.0", login: true },
-    { id: "harness", providers: ["anthropic", "openai"] },
+    { id: "light-agent", providers: ["anthropic", "openai"] },
   ];
   const v: unknown = {
     v: 1,
@@ -109,8 +109,8 @@ const main = async (): Promise<void> => {
     [alpha.name, alpha.kind, alpha.lightcode, alpha.os, alpha.arch, alpha.host, String(alpha.cpus), String(alpha.memoryMb), alpha.load.join("/"), String(alpha.box), String(alpha.hubSessions)].join(" "),
     "Alpha ssh 1.2.3 linux x86_64 alpha-host 8 16384 0.5/0.4/0.3 true 3",
   );
-  eq("its agents carry id, version and login", alpha.agents.map((a) => a.id + ":" + a.version + ":" + String(a.login)).join(","), "claude:2.0.0:true,harness::false");
-  eq("its harness providers are kept", alpha.providers.join(","), "anthropic,openai");
+  eq("its agents carry id, version and login", alpha.agents.map((a) => a.id + ":" + a.version + ":" + String(a.login)).join(","), "claude:2.0.0:true,light-agent::false");
+  eq("its light agent providers are kept", alpha.providers.join(","), "anthropic,openai");
   ok("it is online and not stale", alpha.online && !alpha.stale);
   ok("it has a last-seen time", alpha.lastSeenMs > 0);
 
@@ -170,7 +170,7 @@ const main = async (): Promise<void> => {
   const alphaApp = throughApp.find((x) => x.id === "alpha");
   eq("the app's worker is the hub's", alphaApp !== undefined && alphaApp.online === true ? "alpha online" : "", "alpha online");
   const agentIds = Array.isArray(alphaApp?.agents) ? (alphaApp.agents as { id?: unknown }[]).map((a) => String(a.id)) : [];
-  eq("with its agents, versions and logins", agentIds.join(","), "claude,harness");
+  eq("with its agents, versions and logins", agentIds.join(","), "claude,light-agent");
   closeLightcode(w);
 
   const statePath = join(hubStore, "hub", "hub.json");

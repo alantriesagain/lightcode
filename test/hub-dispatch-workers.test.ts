@@ -1,7 +1,7 @@
 // ffi: @lightstart/pty/native/ffi.json
 // Dispatching a session by the worker it runs on (REMOTE.md, "Coordination"): two polled workers,
 // Alpha with a claude login and Beta without, Beta the lighter. "any" picks Alpha for claude (the
-// only one that can run it) and Beta for the harness (the lighter); a live session already dispatched
+// only one that can run it) and Beta for the light agent (the lighter); a live session already dispatched
 // to Beta tips a close choice back to Alpha. A named worker that cannot run the agent is refused with
 // the reason, a named one starts with `--agent <agent>@<label>`, and a request without a worker is
 // as before. The child command is a script that records its argv, so no real lightcode starts.
@@ -25,7 +25,7 @@ const nodeInfo = (id: string): unknown => {
   const alpha = id === "alpha";
   const agents: unknown[] = [
     { id: "claude", path: "/usr/bin/claude", version: "2.0.0", login: alpha },
-    { id: "harness", providers: ["anthropic"] },
+    { id: "light-agent", providers: ["anthropic"] },
   ];
   const v: unknown = {
     v: 1,
@@ -116,8 +116,8 @@ const main = async (): Promise<void> => {
   ok("any claude picks the only worker that can run it", claudeAny.args.includes("--agent claude@Alpha"));
 
   const harnessAny = await start("harness", "any");
-  ok("any harness starts", harnessAny.answer.ok && harnessAny.answer.pid > 0);
-  ok("any harness picks the lighter worker", harnessAny.args.includes("--agent harness@Beta"));
+  ok("an old harness request starts the light agent", harnessAny.answer.ok && harnessAny.answer.pid > 0);
+  ok("any light agent picks the lighter worker", harnessAny.args.includes("--agent light-agent@Beta"));
 
   // A live session already dispatched to Beta makes it the heavier choice.
   const busy = new LiveLightcode();
@@ -125,7 +125,7 @@ const main = async (): Promise<void> => {
   busy.port = 43210;
   busy.token = "busy-token";
   busy.folder = folder;
-  busy.agent = "harness@Beta";
+  busy.agent = "light-agent@Beta";
   busy.session = "busy";
   busy.device = "beta";
   busy.state = "working";
@@ -137,7 +137,7 @@ const main = async (): Promise<void> => {
   eq("LiveLightcode keeps its device", parsed !== null ? parsed.device : "none", "beta");
 
   const tipped = await start("harness", "any");
-  ok("a session already at Beta tips the choice back to Alpha", tipped.args.includes("--agent harness@Alpha"));
+  ok("a session already at Beta tips the choice back to Alpha", tipped.args.includes("--agent light-agent@Alpha"));
   ok("the busy session is taken out", await client.unregister(process.pid));
 
   const cannot = await start("claude", "beta");
@@ -148,7 +148,7 @@ const main = async (): Promise<void> => {
   ok("an unknown worker is refused", !unknown.answer.ok && unknown.answer.why.includes("no worker ghost"));
 
   const named = await start("harness", "Alpha");
-  ok("a named worker starts with its generated entry", named.args.includes("--agent harness@Alpha"));
+  ok("a named worker starts with its generated entry", named.args.includes("--agent light-agent@Alpha"));
 
   const before = await start("claude", "");
   ok("without a worker the agent is passed as before", before.args.includes("--agent claude") && !before.args.includes("claude@"));

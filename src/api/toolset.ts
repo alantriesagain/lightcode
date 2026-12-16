@@ -1,15 +1,15 @@
 // The plugin API's `toolset` calls, answered for the runtime (runtime.ts dispatches by namespace):
-// lightcode's own file and shell tools, the harness's Read, Write, Edit, Bash, BashOutput,
+// lightcode's own file and shell tools, the light agent's Read, Write, Edit, Bash, BashOutput,
 // BashStop, Grep, Glob and LS, run in the session's folder for a plugin. The namespace runs what it
 // is asked; it asks the user nothing. A plugin that serves them to an agent on another machine
 // opens a request in the panel for each call that needs one, then calls this.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { Abort } from "../harness/loop/abort.ts";
-import { HarnessPaths } from "../harness/paths.ts";
-import { BashJobs } from "../harness/tools/proc.ts";
-import { ToolContext, ToolOutcome, ToolSet, builtInTools } from "../harness/tools/tool.ts";
+import { Abort } from "../light-agent/loop/abort.ts";
+import { HarnessPaths } from "../light-agent/paths.ts";
+import { BashJobs } from "../light-agent/tools/proc.ts";
+import { ToolContext, ToolOutcome, ToolSet, builtInTools } from "../light-agent/tools/tool.ts";
 import { Scope, scopeSettingOf } from "../services/scope.ts";
 import { Store, orchestratorAt } from "../services/store.ts";
 import { readTextOr } from "@lightstart/lib/fs.ts";
@@ -18,7 +18,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { answer, answerText, json, listText, num, objectText, str as valueStr } from "./values.ts";
 
-/** The tools this namespace runs: the harness's file and shell tools, never Skill, Web or Task. */
+/** The tools this namespace runs: the light agent's file and shell tools, never Skill, Web or Task. */
 const NAMES = ["Read", "Write", "Edit", "Bash", "BashOutput", "BashStop", "Grep", "Glob", "LS"];
 
 const toolset = (): ToolSet => new ToolSet(builtInTools()).only(NAMES);

@@ -3,6 +3,7 @@
 // `records.events`, parses each line only long enough to read it into a class, and answers classes
 // (never interfaces in arrays). Times are epoch ms; a `since` of 0 means everything.
 import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { agentId } from "../conversation/agent-id.ts";
 import { TASK_STATES, TURN_END, sessionKeyOf } from "../conversation/journal-types.ts";
 import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
 import type { Records } from "./records.ts";
@@ -166,10 +167,11 @@ const keyOf = (m: SessionRecordMeta, by: string, t: TurnEnd): string => {
 /** The sessions matching `filter`, newest updatedMs first (records.sessions' order). */
 export const listSessions = (records: Records, filter: SessionFilter): SessionRecordMeta[] => {
   const out: SessionRecordMeta[] = [];
+  const wantAgent = filter.agent.length > 0 ? agentId(filter.agent) : "";
   for (const m of records.sessions()) {
     if (filter.project !== "" && m.project !== filter.project) continue;
     if (filter.state !== "" && m.state !== filter.state) continue;
-    if (filter.agent !== "" && m.agent !== filter.agent) continue;
+    if (wantAgent !== "" && m.agent !== wantAgent) continue;
     if (filter.folder !== "" && !hasFolder(m, filter.folder)) continue;
     if (filter.sinceMs > 0 && m.updatedMs < filter.sinceMs) continue;
     out.push(m);

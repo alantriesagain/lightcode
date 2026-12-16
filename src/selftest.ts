@@ -5,7 +5,7 @@
 //                   see the answer on screen
 //   fake-acp        the fake ACP agent asks permission for a call; allow it with a key, the call runs;
 //                   then it asks a question over lightcode's MCP server (AskUser), answered with a key
-//   harness         lightcode's own agent, the binary's `--harness` on its fake model: a turn runs a
+//   light-agent     lightcode's own agent, the binary's `--light-agent` on its fake model: a turn runs a
 //                   command and replies; then AskUser over lightcode's MCP server, answered with a key
 //   live-acp        opencode over ACP runs a command and replies; the call and the reply on screen
 //   live-acp-ask    opencode asks a question with lightcode's AskUser; answer it with a key; it repeats it
@@ -99,7 +99,7 @@ export class Selftest {
     this.w.host.hook("conversationChanged")?.on(() => this.conversation(), "selftest");
     if (this.name === "fake") this.w.host.roles.chat.submit("Reply with exactly the word PONG and nothing else.");
     else if (this.name === "fake-acp") this.w.host.roles.chat.submit("ask");
-    else if (this.name === "harness") this.w.host.roles.chat.submit("run it");
+    else if (this.name === "light-agent") this.w.host.roles.chat.submit("run it");
     else if (this.name === "live-acp") this.w.host.roles.chat.submit("Use the bash tool to run exactly: ls. Then reply with exactly the word PONG.");
     else if (this.name === "live-turn") this.w.host.roles.chat.submit("Reply with exactly: PONG");
     else if (this.name === "live-interrupt") this.w.host.roles.chat.submit("Use the Bash tool to run exactly: python3 -c \"import time; time.sleep(30)\" and then say finished.");
@@ -183,7 +183,7 @@ export class Selftest {
       this.w.host.hook("conversationChanged")?.off("selftest");
       return;
     }
-    if (this.name === "harness") {
+    if (this.name === "light-agent") {
       const panel = this.w.chat.pane.panel;
       const idle = last.result !== null && !panel.active && !m.running && m.pending.length === 0;
       if (this.step === 0 && idle) {
@@ -192,7 +192,7 @@ export class Selftest {
         setTimeout(() => {
           const screen = this.screen;
           const text = screen !== null ? screen() : "";
-          log("selftest harness ran a command: " + String(ran) + "; screen shows PONG: " + String(text.includes("PONG")));
+          log("selftest light agent ran a command: " + String(ran) + "; screen shows PONG: " + String(text.includes("PONG")));
           if (!ran || !text.includes("PONG")) this.fail(ran ? "PONG not on screen" : "no command ran");
           else this.w.host.roles.chat.submit("ask");
         }, 100);
@@ -203,9 +203,9 @@ export class Selftest {
       } else if (this.step === 2 && idle) {
         this.step = 3;
         const got = lastText(last).includes('"Which color?": Blue');
-        log("selftest answered over MCP; the harness got Blue: " + String(got));
+        log("selftest answered over MCP; the light agent got Blue: " + String(got));
         if (got) this.pass();
-        else this.fail("the answer did not reach the harness");
+        else this.fail("the answer did not reach the light agent");
       }
       return;
     }

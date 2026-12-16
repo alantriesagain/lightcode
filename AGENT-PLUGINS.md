@@ -1,7 +1,7 @@
 # Agents and plugins: a short guide
 
-lightcode can drive three agents: Claude Code, its own harness, and pi. Plugins change what
-lightcode shows, and with the harness they can also change what the agent does: stop a command,
+lightcode can drive three agents: Claude Code, its own light agent, and pi. Plugins change what
+lightcode shows, and with the light agent they can also change what the agent does: stop a command,
 add a tool, rewrite a prompt. This guide covers how to use that and how to write your own.
 
 ## Pick an agent
@@ -9,7 +9,7 @@ add a tool, rewrite a prompt. This guide covers how to use that and how to write
 | Agent | How to choose it | Needs |
 |---|---|---|
 | Claude Code | the default | `claude` installed |
-| The harness | `lightcode --agent harness`, or `"agent": "harness"` in config.json | an API key: `lightcode --harness-auth deepseek` (or `anthropic`, `opencode`) |
+| The light agent | `lightcode --agent light-agent`, or `"agent": "light-agent"` in config.json | an API key: `lightcode --light-agent-auth deepseek` (or `anthropic`, `opencode`) |
 | pi | `lightcode --agent pi`, or `"agent": "pi"` | `pi` on your PATH (`npm i -g @earendil-works/pi-coding-agent`) |
 
 config.json is `~/.lightcode/config.json`, and a trusted project's `.lightcode/config.json` goes
@@ -20,7 +20,7 @@ status lines and widgets show at the bottom of the screen.
 
 ## What the built-in plugins do
 
-These work when the harness is the agent. They are on by default.
+These work when the light agent is the agent. They are on by default.
 
 | Plugin | What it does | Commands |
 |---|---|---|
@@ -54,7 +54,7 @@ your stash, and git deletes old ones on its own after about two weeks.
 
 ## Skills and prompt templates
 
-The harness reads the same skills and prompt templates as Claude Code and pi.
+The light agent reads the same skills and prompt templates as Claude Code and pi.
 
 - A skill is a folder with a `SKILL.md`. Put it in the project's `.agents/skills/`,
   `.claude/skills/` or `.pi/skills/`, or in your `~/.agents/skills/`, `~/.claude/skills/` or
@@ -83,7 +83,7 @@ A plugin is a `.js` file in `~/.lightcode/plugins/` (yours, everywhere) or in a 
 A plugin has two parts, and either can be left out:
 
 - `activate(api)` runs in lightcode: keys, tabs, status bar.
-- `agent(agent)` runs inside the harness and works on the agent's turn.
+- `agent(agent)` runs inside the light agent and works on the agent's turn.
 
 This one asks before any force push:
 
@@ -120,9 +120,9 @@ lightcode.plugin({
 ```
 
 A plugin can also be a folder, `plugins/<name>/index.js`, with its own `skills/` and `prompts/`
-beside it. The harness offers those too.
+beside it. The light agent offers those too.
 
-In `tool_call` and `tool_result`, the harness's tools have the names the model sees: `Bash` (its
+In `tool_call` and `tool_result`, the light agent's tools have the names the model sees: `Bash` (its
 input has `command`), `Read`, `Write` and `Edit` (with `file_path`), `Grep`, `Glob` and `LS`.
 
 The full list of events and calls is in [PLUGINS.md](PLUGINS.md), "The agent part". The built-in
@@ -130,10 +130,10 @@ plugins in `plugins/<id>/index.ts` are short examples to copy from.
 
 ## Limits
 
-- The `agent` part runs only when the harness is the agent. With Claude Code or pi it is skipped.
+- The `agent` part runs only when the light agent is the agent. With Claude Code or pi it is skipped.
 - The two parts of a plugin run in different processes. They talk with `agent.app.send` and
   `api.agentPart.on` (and back), not through shared variables.
-- pi's own extensions do not load in the harness, because they need Node. To use them, run pi as
+- pi's own extensions do not load in the light agent, because they need Node. To use them, run pi as
   the agent.
 - A plugin call has 250 ms of CPU time. A plugin that runs longer is turned off until you save it
   again.

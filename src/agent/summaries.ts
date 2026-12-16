@@ -1,5 +1,5 @@
 // Summaries of turns and of a session come from a model lightcode asks through a Completer (the
-// harness's model providers), not from Claude Code: a separate, small call from what the journal
+// light agent's model providers), not from Claude Code: a separate, small call from what the journal
 // kept about the turns. Requests queue and run two at a time, in a budget of their own beside the
 // titler's. A failed call leaves the summary out and says why through the note.
 import { Completer } from "./completer.ts";

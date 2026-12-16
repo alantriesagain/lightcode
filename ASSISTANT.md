@@ -99,7 +99,7 @@ subagents stay under its session, as events. `lightcode --records tasks` lists t
 
 A session has folders: the one it started in, and any it adds (`/add-folder` in `plugins/folders`,
 a dispatch naming several, a granted request). They are kept in its meta and restored on resume.
-Claude Code gets each with `--add-dir` after the first; ACP agents and the harness get a restart on
+Claude Code gets each with `--add-dir` after the first; ACP agents and the light agent get a restart on
 the same session at the turn's end.
 
 `src/services/scope.ts` keeps an agent's writes inside them. On Linux the agent runs under a
@@ -142,7 +142,7 @@ one writer of each project's tasks. `POST /api/dispatch` starts `lightcode --dir
 `--agent`, `--resume` and `--prompt` when given) in a pseudo-terminal the hub owns; a folder that
 does not exist is refused, and the terminal is xterm-256color with truecolor, 160 x 48 until a client
 attaches. With `worker`, the agent runs on that worker: the hub resolves it to the generated ACP
-entry `<agent>@<worker>` (the agent from the request, harness when empty), refusing a worker that is
+entry `<agent>@<worker>` (the agent from the request, light-agent when empty), refusing a worker that is
 unknown, offline or cannot run the agent; `worker` "any" picks, among the online workers that can
 run the agent, the lowest `load[0] / cpus` plus 0.5 per session already dispatched there. One timer
 reads every child every 15 ms. `GET /api/attach` streams the child's output and sizes its terminal
@@ -152,7 +152,7 @@ lists them. On stop the hub stops its children; their sessions resume later.
 The hub also knows its workers (`src/hub/workers.ts`): every 30 seconds it runs
 `lightcode --node-info` on each registered `ssh` or `vm` device over the device's shared connection,
 one device at a time, and `GET /api/workers` answers what each reported: the lightcode version, the
-OS, architecture, host, CPUs, memory and load, the agents with their versions and logins, the harness
+OS, architecture, host, CPUs, memory and load, the agents with their versions and logins, the light agent
 providers, whether it has a box, and the sessions its own hub serves. A stopped VM is not started to
 ask. A device that stops answering keeps its last answer with `stale` set; one that never answered is
 not listed. The answer is its own route rather than part of `/api/state`, because the node

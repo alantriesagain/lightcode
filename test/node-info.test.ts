@@ -1,5 +1,5 @@
 // `lightcode --node-info` (REMOTE.md, "Nodes"): gathering the node's description with fake agents on
-// a fake PATH, a temp store holding a harness key and no hub running. The JSON names the fields and
+// a fake PATH, a temp store holding a light agent key and no hub running. The JSON names the fields and
 // their values, the agents not installed are left out, and it always parses.
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +88,7 @@ const installed = (): Promise<void> => {
     eqn("three agents are listed", agents.length, 3);
     const ids: string[] = [];
     for (const a of agents) ids.push(str(recordOf(a)?.["id"]));
-    eq("agents in order", ids.join(","), "claude,opencode,harness");
+    eq("agents in order", ids.join(","), "claude,opencode,light-agent");
 
     const claude = agentById(agents, "claude");
     eq("claude path", str(claude?.["path"]), join(f.bin, "claude"));
@@ -100,11 +100,11 @@ const installed = (): Promise<void> => {
     eq("opencode version", str(opencode?.["version"]), "0.9.1");
     ok("opencode is logged in", opencode?.["login"] === true);
 
-    const harness = agentById(agents, "harness");
-    const providers = listOf(harness?.["providers"]);
+    const lightAgent = agentById(agents, "light-agent");
+    const providers = listOf(lightAgent?.["providers"]);
     let hasAnthropic = false;
     for (const p of providers) if (str(p) === "anthropic") hasAnthropic = true;
-    ok("the harness lists the provider with a key", hasAnthropic);
+    ok("the light agent lists the provider with a key", hasAnthropic);
 
     script(join(f.bin, "claude"), claudeScript(1));
     return gatherNodeInfo(f.options);
@@ -118,8 +118,8 @@ const bare = (): Promise<void> => {
   const f = fixture();
   return gatherNodeInfo(f.options).then((info) => {
     const agents = agentsOf(info.toJson());
-    eqn("only the harness is listed", agents.length, 1);
-    eq("the harness is always there", str(recordOf(agents[0])?.["id"]), "harness");
+    eqn("only the light agent is listed", agents.length, 1);
+    eq("the light agent is always there", str(recordOf(agents[0])?.["id"]), "light-agent");
   });
 };
 

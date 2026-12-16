@@ -20,12 +20,12 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 | `src/screen` | the screen plugins contribute to: columns, tabs, band strips, segments, `ScreenController`, the column element |
 | `src/code` | the code column: a file with its changes in place, the view, a subagent's steps, a call's page, the `CodeTarget` role |
 | `src/chat` | the chat views: the transcript with the composer, the request panel, the completion strip, the Tools tab, the `ChatTarget` and `ToolsTarget` roles, on a `ChatHost` the app provides |
-| `src/harness` | lightcode's own coding agent, the harness: a daemon of the binary (`lightcode --harness`) speaking ACP over stdio to the ACP plugin, talking to model APIs directly, running its own tools, keeping its own sessions |
+| `src/light-agent` | lightcode's own coding agent, the light agent: a daemon of the binary (`lightcode --light-agent`) speaking ACP over stdio to the ACP plugin, talking to model APIs directly, running its own tools, keeping its own sessions |
 | `src/peers` | the LAN git bridge's daemon (`lightcode --peers-daemon`): discovery, pairing, the repositories each peer has |
 | `src/hub` | the hub (`lightcode --hub`, ASSISTANT.md): the daemon every lightcode registers with, its protocol, and each lightcode's control endpoint; part of the app, so it may use `services/` |
-| `src/` (the rest) | the app on `@lightstart/app`: `app.ts` (its flags), `modes/` (`--version`, `--harness`, `--peers-daemon`), `controllers/` (the app's named controllers), `host/` (`Host`, `SessionController`, the keymaps, the roles), `compose.ts`, `views/` (`app-root.ts` the root view), `services/`, `runtime/` (the plugin runtime), `api/` (the plugin API's answers) |
+| `src/` (the rest) | the app on `@lightstart/app`: `app.ts` (its flags), `modes/` (`--version`, `--light-agent`, `--peers-daemon`), `controllers/` (the app's named controllers), `host/` (`Host`, `SessionController`, the keymaps, the roles), `compose.ts`, `views/` (`app-root.ts` the root view), `services/`, `runtime/` (the plugin runtime), `api/` (the plugin API's answers) |
 | `plugins/` | the built-in plugins, `plugins/<id>/index.ts`, typed against `lightcode.d.ts` (`PLUGINS.md`) |
-| `test/` | the tests (`test/*.test.ts`, the harness's and the other folders' prefixed with theirs: `harness-*.test.ts`), their fixtures and fakes |
+| `test/` | the tests (`test/*.test.ts`, the light agent's and the other folders' prefixed with theirs: `light-agent-*.test.ts`), their fixtures and fakes |
 | `box/` | the sandbox subagents run in: a bubblewrap jail or a VM (`box/README.md`) |
 | `.lightcode/` | this project's harness, which the agent edits |
 
@@ -34,7 +34,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 - **NEVER add `Co-Authored-By:` or `Claude-Session:` trailers to a commit message.**
 - **This repo is not synced with a remote. Never push, pull, fetch, or mention the remote's state; local commits and merges are the whole workflow.**
 - A commit message is `<area>: <what changed>` (the area is the part of the app: `lightcode`,
-  `harness`, `peers`, `docs`, `repo`), then a body of plain paragraphs saying what
+  `light-agent`, `peers`, `docs`, `repo`), then a body of plain paragraphs saying what
   changed and why. The prose rules below apply.
 - Checks come in three sizes, so a change is tried in seconds and the whole native run happens once
   a series ends:
@@ -46,7 +46,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
     under node and natively, outputs equal) and `light coverage --apps` (the app's entry
     compiling statically). A change also runs the selftests that drive what it changed:
     `light selftest shell` for the core, `fake` for Claude Code's plugin,
-    `fake-acp` for the acp plugin, `harness` for the harness.
+    `fake-acp` for the acp plugin, `light-agent` for the light agent.
   - A series of commits ends with `pnpm verify` (every test natively too), run in the
     background while the next work goes on. With scriptc's cache warm it takes about six minutes
     after a change to plugins, docs or tests (a test run reads the plugins' code when it starts,
@@ -74,7 +74,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
   light's packages); `@lightstart/test` and `@types/node` are devDependencies. Light's packages are
   imported by name (`@lightstart/light/native/tui`, `@lightstart/lib/json.ts`), the app's own files by
   relative path.
-- The layers inside `src/`, each importing only those before it: agent; conversation; harness;
+- The layers inside `src/`, each importing only those before it: agent; conversation; light-agent;
   screen; code; chat; peers; then the app (`app.ts`, `modes/`, `host/`, `controllers/`, `views/`,
   `services/`, `runtime/`, `api/`, `hub/`). Light's packages never import any of it.
 - The `native` block names the entry, the binary, the FFI manifests (`@lightstart/plugins/native/ffi.json`
@@ -89,7 +89,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 - lightcode is an app on `@lightstart/app` (REDESIGN.md is the plan it follows). `src/app.ts`
   declares its flags, which the terminal host parses before anything starts (`app.args.string`,
   `app.args.flag`); `src/modes/` are the runs that are not the interface (`--version`,
-  `--harness`, `--peers-daemon`); `light app` writes the entry, `.light/main.ts`, which is the
+  `--light-agent`, `--peers-daemon`); `light app` writes the entry, `.light/main.ts`, which is the
   `native.entry`. `src/controllers/lightcode.ts` starts the app (the log, the signals, the
   workspace, the store, the plugins) and finishes it once the root view, `src/views/app-root.ts`,
   is mounted (focus, the trail of frames, quit, load, resume, onboarding, a selftest).
@@ -129,7 +129,7 @@ and `light install` writes them into the user's plugin folder (`scripts/install-
 leaving a folder the user edited); the binary carries none. A plugin folder runs as ES modules
 (`index.js` imports its other files); the user's and a trusted project's are `.js` files or plugin folders (`plugins/<name>/index.js`
 beside its `skills/` and `prompts/`) that reload on save, each alone, the agent and the other plugins
-untouched. A plugin's `agent(agent)` part runs in the harness daemon's loop (PLUGINS.md, "The agent
+untouched. A plugin's `agent(agent)` part runs in the light agent daemon's loop (PLUGINS.md, "The agent
 part").
 
 - A feature goes in a plugin. What a key does is an action (`api.keys.action`), what a key is

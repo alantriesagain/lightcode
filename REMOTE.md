@@ -3,7 +3,7 @@
 A design, not yet built. Two changes that support each other:
 
 1. lightcode keeps every session itself, whole and agent-neutral, so nothing it shows, lists,
-   searches, titles or resumes reads an agent's own files. Its own agent, the harness, becomes the
+   searches, titles or resumes reads an agent's own files. Its own agent, the light agent, becomes the
    default; Claude Code and opencode stay agents it can run.
 2. Every machine that runs an agent runs lightcode, and lightcodes link to each other: one drives a
    session in a folder on its machine while the agent runs on another, holding its own logins and
@@ -18,7 +18,7 @@ The first is useful on one machine and comes first. The second builds on it.
 
 Today `~/.lightcode/records/sessions/<agent>-<id>/` holds `meta.json` and `events.jsonl`, a
 summary: a prompt's first 500 characters, a turn's totals, requests, commits. The conversation
-itself is in the agent's files (`~/.claude/projects`, opencode's storage, the harness's
+itself is in the agent's files (`~/.claude/projects`, opencode's storage, the light agent's
 `~/.lightcode/harness/sessions`), and `meta.transcript` points there.
 
 A third file, `transcript.jsonl`, holds the whole conversation as the agent-neutral events
@@ -47,13 +47,13 @@ each ran on.
 - The Sessions tab lists the folder's sessions from the records (`records.sessionsOfFolder`), for
   every agent. The agents' own listings (`plugins/claude/index.ts:994`,
   `plugins/acp/acp-agent.ts:1097`) stay only to import sessions lightcode did not record.
-- Titles and summaries (`src/agent/titles.ts`, `src/agent/summaries.ts`) run on the harness's
-  providers instead of `claude -p`, with the cheap model map of `src/harness/session/title.ts`. The
-  provider client lives in `src/harness/model`, above `src/agent` in the layer order, so either the
+- Titles and summaries (`src/agent/titles.ts`, `src/agent/summaries.ts`) run on the light agent's
+  providers instead of `claude -p`, with the cheap model map of `src/light-agent/session/title.ts`. The
+  provider client lives in `src/light-agent/model`, above `src/agent` in the layer order, so either the
   registry, auth and client move to a layer below both (or a package), or the app answers a
   `models.complete(system, input, model)` call and `src/agent` asks the app. The second keeps the
   layers as they are.
-- The harness is the default agent (`src/conversation/conversation.ts:43`, `:112`,
+- The light agent is the default agent (`src/conversation/conversation.ts:43`, `:112`,
   `src/controllers/lightcode.ts:256`).
 
 ### Resume and handoff
@@ -61,13 +61,13 @@ each ran on.
 Resume draws the session from `transcript.jsonl`, whatever the agent. The agent then continues in
 its own way:
 
-- the harness reopens its session, or, when its file is gone, starts one seeded from the
+- the light agent reopens its session, or, when its file is gone, starts one seeded from the
   transcript (the messages converted to its `Message`/`Part` entries);
 - Claude Code resumes with `--resume <agentSession>` when its file is still there;
 - an ACP agent reopens with `session/resume`, its `session/load` replay ignored since the screen
   already shows the session.
 
-Handoff starts another agent on a session, on this machine or a linked one: the harness is seeded
+Handoff starts another agent on a session, on this machine or a linked one: the light agent is seeded
 with the transcript; Claude Code or opencode gets a first prompt holding the session's summary and
 its recent turns. The new agent's session is added to `meta.json` and the transcript goes on in the
 same file.
@@ -85,8 +85,8 @@ the plugin's existing reader (`plugins/claude/reader.ts`), as `src/services/reco
 Each machine's hub (`lightcode --hub`, ASSISTANT.md) is its node: one per machine, already the
 registry of the lightcodes running there. A node describes what it offers:
 
-- the agents installed there (Claude Code, opencode, the harness) and their versions;
-- the harness providers it holds keys for;
+- the agents installed there (Claude Code, opencode, the light agent) and their versions;
+- the light agent providers it holds keys for;
 - whether it has a box;
 - the OS, the load, the sessions it serves.
 
@@ -119,7 +119,7 @@ What a ready worker has:
 | git, ripgrep | `command -v` | the system's package manager, when the user can use it without a password; otherwise listed for the user to run |
 | Claude Code, opencode (the ones the user wants there) | `claude --version`, `opencode --version` | their own installers (`https://claude.ai/install.sh`, `https://opencode.ai/install`) |
 | Their logins | `claude auth status`, opencode's config | the user, in a terminal lightcode opens on the worker over SSH (`claude auth login`, `opencode auth login`) |
-| Keys for the relay | `lightcode --harness-models` | the user, in the same kind of terminal (`lightcode --harness-auth <provider>`) |
+| Keys for the relay | `lightcode --light-agent-models` | the user, in the same kind of terminal (`lightcode --light-agent-auth <provider>`) |
 
 A login or key is typed on the worker through that terminal and stored there; the client keeps
 none of it. Under the orchestrator profile the client shows the terminal and stores nothing.
@@ -208,7 +208,7 @@ multiplexing protocol of lightcode's own is needed:
 `lightcode --serve-agent <agent>` runs on the worker and speaks ACP on its stdio, whatever the agent
 is, so the client's ACP plugin drives every remote agent the same way:
 
-- the harness speaks ACP already (`lightcode --harness`);
+- the light agent speaks ACP already (`lightcode --light-agent`);
 - opencode is `opencode acp`, passed through;
 - Claude Code is run by the worker's own lightcode through its Claude plugin, with its events served
   as ACP `session/update`s and its permission asks as `session/request_permission`. This is a new
@@ -226,13 +226,13 @@ The client keeps the transcript: the ACP updates it receives are applied and wri
 The folder stays on the client. A remote agent works on it through lightcode's tool set: `Read`,
 `Write`, `Edit`, `Bash`, `Grep`, `Glob` and `LS`, served on the client's MCP server, run on the
 client in the session's folder under the session's permissions, each call that needs one opening a
-request in the panel. They are the harness's tools (`src/harness/tools`), so every agent behaves the
+request in the panel. They are the light agent's tools (`src/light-agent/tools`), so every agent behaves the
 same. The chat column draws them as the built-ins (diffs for edits, a command's output for Bash).
 
 On the worker, `--serve-agent` turns the agent's own disk and shell tools off and hands it the
 MCP tools: Claude Code through `--tools` (keeping `TodoWrite`, `Task`, `WebFetch`, `WebSearch` and
 their kin) and `--mcp-config`; opencode through the config it starts with (which settings: to
-check); the harness through a tool mode that calls the MCP tools in place of its own. The project's
+check); the light agent through a tool mode that calls the MCP tools in place of its own. The project's
 context, which the worker lacks, comes in the ACP `session/new`: `AGENTS.md`, `CLAUDE.md` and
 `.claude/rules` as the system prompt's addition, the project's skills as files written into the
 worker's session folder.
@@ -247,12 +247,12 @@ An agent on the same machine as the folder keeps its own tools, as today.
 ### Keys on another machine
 
 `lightcode --relay` on a worker listens on its loopback and forwards model requests to the
-provider's API, adding the key it holds. The client's harness reaches it through the link and names
+provider's API, adding the key it holds. The client's light agent reaches it through the link and names
 the forwarded port as a provider's `baseUrl`, with no key. A provider with `"auth": "none"` reads no
 key and sends no auth header. A compromised client can use the relay while linked, and cannot read
 the key.
 
-This is how the client's own harness, and its titles and summaries, run with no key on the client.
+This is how the client's own light agent, and its titles and summaries, run with no key on the client.
 A Claude Code subscription is used through Claude Code alone, so it is reached as an agent served by
 a worker, never through the relay.
 
@@ -296,7 +296,7 @@ Without it lightcode behaves as it does now.
 A Mac that only hosts VMs needs SSH and QEMU, and no lightcode. A Mac that is a worker itself needs
 lightcode built there, since lightcode builds for the machine scriptc runs on; the code has macOS
 branches (`sandbox-exec`, `dns-sd`, `open`), and the gaps are the `/proc` reads
-(`plugins/claude/index.ts:239`, `plugins/acp/sessions.ts:63`) and the selftest harness. The VM comes
+(`plugins/claude/index.ts:239`, `plugins/acp/sessions.ts:63`) and the selftest light-agent. The VM comes
 first for that reason.
 
 ## Order of work
@@ -307,8 +307,8 @@ Independence, on one machine:
 2. lightcode's own session ids, the agent's id in `meta.json` (medium).
 3. Resume and the session list from the records for every agent; the agents' own reads become the
    import (large).
-4. Titles and summaries on the harness's providers (medium).
-5. The harness as the default agent (small).
+4. Titles and summaries on the light agent's providers (medium).
+5. The light agent as the default agent (small).
 6. Handoff between agents (large).
 7. The import of older Claude Code sessions (large, may wait).
 
@@ -326,7 +326,7 @@ Linked lightcodes, against a VM on the Mac:
 12. `--node-info`, the shared SSH connection, and a spawn over it in the ACP plugin, with the
     reverse forward (medium).
 13. lightcode's tool set over MCP, drawn as the built-ins (medium to large).
-14. `--serve-agent harness` with the harness using the MCP tools (medium).
+14. `--serve-agent light-agent` with the light agent using the MCP tools (medium).
 15. `--serve-agent opencode` (small to medium).
 16. `--serve-agent claude`: the Claude plugin's events served as ACP (large).
 17. Providers with no key, and `--relay` (small, then medium).

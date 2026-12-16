@@ -4,15 +4,26 @@
 
 import type { Entry } from "./agents.ts";
 
-/** The agents a worker said it can run: claude and opencode when installed and logged in, the harness when it has a provider. */
+/** The id lightcode's own agent had before it became the light agent, as old workers still report it. */
+const agentId = (id: string): string => {
+  if (id === "harness") return "light-agent";
+  if (id.startsWith("harness@")) return "light-agent@" + id.slice("harness@".length);
+  if (id.startsWith("harness:")) return "light-agent:" + id.slice("harness:".length);
+  return id;
+};
+
+/** The agents a worker said it can run: claude and opencode when installed and logged in, the light agent when it has a provider. */
 export const runnableOf = (w: lightcode.Worker): string[] => {
   const out: string[] = [];
-  for (const a of w.agents) if ((a.id === "claude" || a.id === "opencode") && a.login && !out.includes(a.id)) out.push(a.id);
-  if (w.providers.length > 0) out.push("harness");
+  for (const a of w.agents) {
+    const id = agentId(a.id);
+    if ((id === "claude" || id === "opencode") && a.login && !out.includes(id)) out.push(id);
+  }
+  if (w.providers.length > 0) out.push("light-agent");
   return out;
 };
 
-const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", opencode: "opencode", harness: "Harness" };
+const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", opencode: "opencode", "light-agent": "light agent" };
 
 /**
  * The entries the hub's online workers offer, by their id: `<agent>@<worker name or id>` for each
@@ -43,7 +54,7 @@ export const generatedOf = (workers: lightcode.Worker[], configIds: string[]): R
         skills: [],
         forget: [],
         midTurn: agent !== "claude",
-        own: agent === "harness",
+        own: agent === "light-agent",
         device: w.id,
         serves: agent,
       };

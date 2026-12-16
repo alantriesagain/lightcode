@@ -1,6 +1,6 @@
 // What this machine offers as a worker (REMOTE.md, "Nodes"), gathered in-process for
 // `lightcode --node-info`: the OS and architecture, the load, the agents installed and their logins,
-// the harness's providers with keys, whether a box is available, and the hub with the sessions it
+// the light agent's providers with keys, whether a box is available, and the hub with the sessions it
 // serves. Each probe is bounded and a failure leaves that field out or false, so the command always
 // prints valid JSON.
 import { spawnSync } from "node:child_process";
@@ -9,10 +9,10 @@ import { arch, cpus, homedir, hostname, loadavg, platform, totalmem } from "node
 import { join } from "node:path";
 import { listOf, parseJson, recordOf } from "@lightstart/lib/json.ts";
 import { BUILD } from "../../build.ts";
-import { Auth } from "../../harness/auth.ts";
-import { HarnessConfig } from "../../harness/config.ts";
-import { ModelRegistry } from "../../harness/model/registry.ts";
-import { HarnessPaths } from "../../harness/paths.ts";
+import { Auth } from "../../light-agent/auth.ts";
+import { HarnessConfig } from "../../light-agent/config.ts";
+import { ModelRegistry } from "../../light-agent/model/registry.ts";
+import { HarnessPaths } from "../../light-agent/paths.ts";
 import { readHubState } from "../../hub/control.ts";
 import { Store } from "../store.ts";
 
@@ -71,15 +71,15 @@ export class NodeInfo {
   hubRunning = false;
   hubSessions = 0;
 
-  /** The agents installed, in the order claude, opencode, harness. */
+  /** The agents installed, in the order claude, opencode, light-agent. */
   agentsJson(): unknown[] {
     const out: unknown[] = [];
     if (this.claude !== null) out.push(this.claude.toJson());
     if (this.opencode !== null) out.push(this.opencode.toJson());
     const providers: unknown[] = [];
     for (const p of this.providers) providers.push(p);
-    const harness: unknown = { id: "harness", providers: providers };
-    out.push(harness);
+    const lightAgent: unknown = { id: "light-agent", providers: providers };
+    out.push(lightAgent);
     return out;
   }
 
@@ -152,7 +152,7 @@ const findOpencode = (options: NodeInfoOptions): string => {
   return existsSync(local) ? local : "";
 };
 
-/** The provider ids the harness can reach: a key in the store or the environment, or an API with no key. */
+/** The provider ids the light agent can reach: a key in the store or the environment, or an API with no key. */
 const providersOf = (storeRoot: string): string[] => {
   const paths = new HarnessPaths(storeRoot);
   const registry = ModelRegistry.builtIn();

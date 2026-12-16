@@ -1,7 +1,15 @@
 // The agents section: each entry the conversation can talk to, the defaults the plugin ships
-// (opencode, the DeepSeek Harness, lightcode's harness), and the reading of an entry from config.json.
+// (opencode, the DeepSeek Harness, lightcode's light agent), and the reading of an entry from config.json.
 
 import { obj, str, list } from "./json.ts";
+
+/** The id lightcode's own agent had before it became the light agent, as old configs still name it. */
+export const agentId = (id: string): string => {
+  if (id === "harness") return "light-agent";
+  if (id.startsWith("harness@")) return "light-agent@" + id.slice("harness@".length);
+  if (id.startsWith("harness:")) return "light-agent:" + id.slice("harness:".length);
+  return id;
+};
 
 export interface Entry {
   name: string;
@@ -16,11 +24,11 @@ export interface Entry {
   forget: string[];
   /** Whether the agent takes a prompt into the turn that runs (opencode does): a message queued meanwhile goes after its next call. */
   midTurn: boolean;
-  /** lightcode's own agent, the harness: the project's prompt and trust go to it in `_meta.lightcode`, and `{lightcode}` in its commands is the running binary. */
+  /** lightcode's own agent, the light agent: the project's prompt and trust go to it in `_meta.lightcode`, and `{lightcode}` in its commands is the running binary. */
   own: boolean;
   /** A registry device id: the entry's command runs there over SSH ("" for this machine). */
   device: string;
-  /** For a device entry without a command, the agent `--serve-agent` serves: "harness", "opencode" or "claude" ("" to read it from the command). */
+  /** For a device entry without a command, the agent `--serve-agent` serves: "light-agent", "opencode" or "claude" ("" to read it from the command). */
   serves: string;
   /** A generated worker entry whose worker went away while its session runs: kept, named so, until the session ends. */
   offline?: boolean;
@@ -51,13 +59,13 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     device: "",
     serves: "",
   },
-  harness: {
-    name: "harness",
-    command: ["{lightcode}", "--harness"],
-    sessions: ["{lightcode}", "--harness-sessions"],
-    tools: ["{lightcode}", "--harness-tools", "{mode}"],
-    skills: ["{lightcode}", "--harness-skills"],
-    forget: ["{lightcode}", "--harness-forget", "{session}"],
+  "light-agent": {
+    name: "light agent",
+    command: ["{lightcode}", "--light-agent"],
+    sessions: ["{lightcode}", "--light-agent-sessions"],
+    tools: ["{lightcode}", "--light-agent-tools", "{mode}"],
+    skills: ["{lightcode}", "--light-agent-skills"],
+    forget: ["{lightcode}", "--light-agent-forget", "{session}"],
     midTurn: true,
     own: true,
     device: "",
@@ -65,7 +73,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
   },
 };
 
-/** `words` with `{lightcode}` made the running binary's path (the harness's commands). */
+/** `words` with `{lightcode}` made the running binary's path (the light agent's commands). */
 export const resolved = (api: lightcode.Api, words: string[]): string[] => words.map((w) => (w === "{lightcode}" ? api.fs.executable() : w));
 
 /** The ids config.json names in the section's `agents`, which win over a generated worker entry. */
@@ -73,7 +81,7 @@ export const configIdsOf = (section: unknown): string[] => {
   const out: string[] = [];
   const agents = obj(obj(section)?.agents);
   if (agents === null) return out;
-  for (const id of Object.keys(agents)) out.push(id);
+  for (const id of Object.keys(agents)) out.push(agentId(id));
   return out;
 };
 
@@ -82,14 +90,15 @@ export const agentsOf = (section: unknown): Record<string, Entry> => {
   const out: Record<string, Entry> = { ...DEFAULT_AGENTS };
   const agents = obj(obj(section)?.agents);
   if (agents === null) return out;
-  for (const id of Object.keys(agents)) {
-    const e = obj(agents[id]);
+  for (const rawId of Object.keys(agents)) {
+    const id = agentId(rawId);
+    const e = obj(agents[rawId]);
     const words = (v: unknown): string[] => list(v).filter((w): w is string => typeof w === "string" && w.length > 0);
     const command = words(e?.command);
     const device = str(e?.device);
     // A device entry may leave its command to the plugin: it starts `lightcode --serve-agent` there.
     if (e === null || (command.length === 0 && device.length === 0)) continue;
-    out[id] = { name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: str(e.serves) };
+    out[id] = { name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: agentId(str(e.serves)) };
   }
   return out;
 };

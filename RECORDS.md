@@ -20,7 +20,7 @@ running lightcode; a line being written may be incomplete, so skip a line that d
 A session's folder is lightcode's own session id: `<epoch ms in base36>-<six random base36
 characters>`, made when the session starts, with every character outside `A-Za-z0-9._-` replaced by
 `_`. The meta says which agent ran it (`agent`: `claude`, or an ACP agent's id such as `opencode` or
-`harness`) and the agent's own session id (`agentSession`, "" until the agent names one). A session
+`light-agent`) and the agent's own session id (`agentSession`, "" until the agent names one). A session
 key in listings and queries is `<agent>-<agentSession>`, the agent and the agent's own id. A record
 can hold several agent sessions in turn (handoff): the current pair is `agent` and `agentSession`,
 the ones before it are in `held`, and each of their ids finds the same record.
@@ -46,7 +46,7 @@ moving the file.
 | `outcome`, `reason` | How the last turn ended (`ok`, `error`, `interrupted`, `limit`) and the agent's words for one that did not end ok. |
 | `model`, `effort`, `contextWindow` | What it ran on. |
 | `baseCommit`, `file` | The commit HEAD was on when it started; the file shown last. |
-| `pid`, `transcript` | The lightcode that ran it last; where the agent keeps its full transcript (Claude Code's JSONL under `~/.claude/projects`, the harness's under `~/.lightcode/harness/sessions`). |
+| `pid`, `transcript` | The lightcode that ran it last; where the agent keeps its full transcript (Claude Code's JSONL under `~/.claude/projects`, the light agent's under `~/.lightcode/harness/sessions`). |
 
 ## A session's events
 

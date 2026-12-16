@@ -5,8 +5,8 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Auth } from "../src/harness/auth.ts";
-import { Provider } from "../src/harness/model/registry.ts";
+import { Auth } from "../src/light-agent/auth.ts";
+import { Provider } from "../src/light-agent/model/registry.ts";
 import { bashBoxRefusal, bashWrap } from "../src/api/toolset.ts";
 import { agentRefusal, chooseAgent } from "../src/services/default-agent.ts";
 import { Store } from "../src/services/store.ts";
@@ -65,7 +65,7 @@ const main = (): void => {
   const relay = new Provider("relay", "Relay", "https://relay.invalid", "RELAY_KEY", false);
   relay.auth = "none";
   eq("a provider with auth none stays usable", String(auth.usable(relay)), "true");
-  ok("--harness-auth refuses", auth.keyRefusal().includes("keeps no keys on this machine"));
+  ok("--light-agent-auth refuses", auth.keyRefusal().includes("keeps no keys on this machine"));
 
   // Bash wraps in the jail, and is refused when the box is missing.
   const wrap = bashWrap(store, folder);
@@ -82,7 +82,7 @@ const main = (): void => {
   eq("a local agent is not refused", agentRefusal(configPath, "claude"), "");
   eq("keys are read again", auth.keyFor(deepseek), "sk-env");
   eq("a keyed provider is usable again", String(auth.usable(deepseek)), "true");
-  eq("--harness-auth may keep a key", auth.keyRefusal(), "");
+  eq("--light-agent-auth may keep a key", auth.keyRefusal(), "");
   ok("Bash is not wrapped", bashWrap(store, folder) === null);
   eq("Bash is not refused", bashBoxRefusal(store, folder), "");
 

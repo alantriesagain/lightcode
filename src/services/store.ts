@@ -8,6 +8,7 @@
 // `.gitignore` of `*`, so git (and so the changes lightcode shows) leaves it out. Files are written
 // whole and renamed into place. Natively `JSON.stringify` refuses class instances, so
 // values are written as literals typed `unknown`, and read back through all-`unknown` interfaces.
+import { agentId } from "../conversation/agent-id.ts";
 import { Limits } from "../conversation/session-store.ts";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { errorMessage, isRecord, parseJson, recordOf, text } from "@lightstart/lib/json.ts";
@@ -371,7 +372,7 @@ export class Store {
     }
     if (typeof root.clipboard === "string") c.clipboard = root.clipboard;
     if (root.columns !== undefined) c.columns = root.columns;
-    if (typeof root.agent === "string") c.agent = root.agent;
+    if (typeof root.agent === "string") c.agent = agentId(root.agent);
     if (typeof root.keymap === "string") c.keymap = root.keymap;
     if (root.profile === "orchestrator") c.profile = "orchestrator";
     if (root.summaries === "session" || root.summaries === "turn" || root.summaries === "both" || root.summaries === "off") c.summaries = root.summaries;

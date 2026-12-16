@@ -34,7 +34,7 @@ const main = async (): Promise<void> => {
 
   const m = new SessionRecordMeta();
   m.id = "lc-1";
-  m.agent = "harness";
+  m.agent = "light-agent";
   m.agentSession = "cur-1";
   m.agentFromTurn = 4;
   m.agentStartedMs = 400;
@@ -48,7 +48,7 @@ const main = async (): Promise<void> => {
   records.meta(m);
 
   const fresh = new Records(root);
-  const back = fresh.readMeta("harness", "lc-1");
+  const back = fresh.readMeta("light-agent", "lc-1");
   ok("the meta reads back", back !== null);
   if (back !== null) {
     eqn("two held agent sessions", back.held.length, 2);
@@ -60,12 +60,13 @@ const main = async (): Promise<void> => {
     eq("the second held agent and machine", back.held[1].agent + " " + back.held[1].session + " " + back.held[1].machine, "opencode held-b mac");
     eqn("the second held turns", back.held[1].fromTurn, 2);
     eqn("the second held end turn", back.held[1].toTurn, 4);
-    eq("the current pair", back.agent + " " + back.agentSession, "harness cur-1");
+    eq("the current pair", back.agent + " " + back.agentSession, "light-agent cur-1");
     eqn("the current agent's start turn", back.agentFromTurn, 4);
     eqn("the current agent's start", back.agentStartedMs, 400);
   }
 
-  eq("the current agent session finds it", String(fresh.findByAgentSession("harness", "cur-1")?.id), "lc-1");
+  eq("the current agent session finds it", String(fresh.findByAgentSession("light-agent", "cur-1")?.id), "lc-1");
+  eq("the old agent id finds it too", String(fresh.findByAgentSession("harness", "cur-1")?.id), "lc-1");
   eq("the first held session finds it", String(fresh.findByAgentSession("claude", "held-a")?.id), "lc-1");
   eq("the second held session finds it", String(fresh.findByAgentSession("opencode", "held-b")?.id), "lc-1");
   eq("the current agent session finds it in the folder", String(fresh.findSession("cur-1", folder)?.id), "lc-1");
@@ -98,7 +99,7 @@ const main = async (): Promise<void> => {
   // Neither writer drops the held list the other wrote.
   const j = new SessionRecordMeta();
   j.id = "lc-merge";
-  j.agent = "harness";
+  j.agent = "light-agent";
   j.agentSession = "m-cur";
   j.project = project;
   j.folder = real;
@@ -110,24 +111,24 @@ const main = async (): Promise<void> => {
 
   const store = new SessionRecordMeta();
   store.id = "lc-merge";
-  store.agent = "harness";
+  store.agent = "light-agent";
   store.title = "Store title";
   store.titleBy = "user";
   store.model = "opus";
   records.writeStore(store);
 
-  const merged = new Records(root).readMeta("harness", "lc-merge");
+  const merged = new Records(root).readMeta("light-agent", "lc-merge");
   ok("the merged meta reads", merged !== null);
   if (merged !== null) {
     eqn("a store write keeps the held agent sessions", merged.held.length, 1);
     eq("the kept held session", merged.held[0].session, "m-held");
     eq("the store's title landed", merged.title, "Store title");
-    eq("the current pair survived the store write", merged.agent + " " + merged.agentSession, "harness m-cur");
+    eq("the current pair survived the store write", merged.agent + " " + merged.agentSession, "light-agent m-cur");
   }
 
   const journal = new SessionRecordMeta();
   journal.id = "lc-merge";
-  journal.agent = "harness";
+  journal.agent = "light-agent";
   journal.agentSession = "m-cur";
   journal.project = project;
   journal.folder = real;
@@ -136,7 +137,7 @@ const main = async (): Promise<void> => {
   journal.updatedMs = 500;
   records.meta(journal);
 
-  const after = new Records(root).readMeta("harness", "lc-merge");
+  const after = new Records(root).readMeta("light-agent", "lc-merge");
   ok("the meta after a journal write reads", after !== null);
   if (after !== null) {
     eqn("a journal write keeps the held agent sessions", after.held.length, 1);

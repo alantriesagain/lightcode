@@ -1,13 +1,14 @@
 // The agent a start talks to when neither --agent nor config.json's "agent" names one: lightcode's
-// own harness when any model provider the harness knows has a key (the completer's check), else
-// Claude Code when its CLI is found, else the harness (which then says how to add a key). Under the
+// own light agent when any model provider the light agent knows has a key (the completer's check), else
+// Claude Code when its CLI is found, else the light agent (which then says how to add a key). Under the
 // orchestrator profile (config.json's "profile") only an ACP entry with a "device" can be chosen, so
 // the default is the first such entry, or none with a line saying to add one.
 import { claudeExecutable } from "../agent/executable.ts";
-import { Auth } from "../harness/auth.ts";
-import { HarnessConfig } from "../harness/config.ts";
-import { ModelRegistry } from "../harness/model/registry.ts";
-import { HarnessPaths } from "../harness/paths.ts";
+import { agentId } from "../conversation/agent-id.ts";
+import { Auth } from "../light-agent/auth.ts";
+import { HarnessConfig } from "../light-agent/config.ts";
+import { ModelRegistry } from "../light-agent/model/registry.ts";
+import { HarnessPaths } from "../light-agent/paths.ts";
 import { readTextOr } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { orchestratorAt } from "./store.ts";
@@ -20,8 +21,8 @@ const registeredDevices = new Set<string>();
 
 /** Keep (or forget, with an empty `device`) that agent `id` runs on a device. */
 export const noteDeviceAgent = (id: string, device: string): void => {
-  if (device.length > 0) registeredDevices.add(id);
-  else registeredDevices.delete(id);
+  if (device.length > 0) registeredDevices.add(agentId(id));
+  else registeredDevices.delete(agentId(id));
 };
 
 /** The ACP entries of `configPath` whose `device` is set: the agents the orchestrator profile may use. */
@@ -34,7 +35,7 @@ export const deviceAgents = (configPath: string): string[] => {
   if (agents === null) return out;
   for (const id of Object.keys(agents)) {
     const entry = recordOf(agents[id]);
-    if (entry !== null && str(entry["device"]).length > 0) out.push(id);
+    if (entry !== null && str(entry["device"]).length > 0) out.push(agentId(id));
   }
   return out;
 };
@@ -46,17 +47,18 @@ export const deviceAgents = (configPath: string): string[] => {
 export const agentRefusal = (configPath: string, id: string): string => {
   if (!orchestratorAt(configPath)) return "";
   if (id.length === 0) return NO_DEVICE;
-  return deviceAgents(configPath).includes(id) || registeredDevices.has(id) ? "" : LOCAL_REFUSAL;
+  const want = agentId(id);
+  return deviceAgents(configPath).includes(want) || registeredDevices.has(want) ? "" : LOCAL_REFUSAL;
 };
 
 /**
- * The agent to talk to: `flag` (--agent) first, else `configAgent`, else the harness when a provider
- * has a key, else Claude Code when `claudeExecutable` finds its CLI, else the harness. Under the
+ * The agent to talk to: `flag` (--agent) first, else `configAgent`, else the light agent when a provider
+ * has a key, else Claude Code when `claudeExecutable` finds its CLI, else the light agent. Under the
  * orchestrator profile the fallback is the first ACP entry with a device ("" for none).
  */
 export const chooseAgent = (flag: string, configAgent: string, storeRoot: string, configPath: string, path: string, home: string): string => {
-  if (flag.length > 0) return flag;
-  if (configAgent.length > 0) return configAgent;
+  if (flag.length > 0) return agentId(flag);
+  if (configAgent.length > 0) return agentId(configAgent);
   if (orchestratorAt(configPath)) {
     const devices = deviceAgents(configPath);
     return devices.length > 0 ? devices[0] : "";
@@ -65,6 +67,6 @@ export const chooseAgent = (flag: string, configAgent: string, storeRoot: string
   const registry = ModelRegistry.builtIn();
   config.addProviders(registry);
   const auth = new Auth(new HarnessPaths(storeRoot).authPath());
-  for (const provider of registry.providers) if (auth.usable(provider)) return "harness";
-  return claudeExecutable("", path, home) !== "claude" ? "claude" : "harness";
+  for (const provider of registry.providers) if (auth.usable(provider)) return "light-agent";
+  return claudeExecutable("", path, home) !== "claude" ? "claude" : "light-agent";
 };

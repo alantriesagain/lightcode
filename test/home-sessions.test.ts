@@ -82,7 +82,7 @@ const main = async (): Promise<void> => {
       load: [0.5, 0.4, 0.3],
       agents: [
         { id: "claude", version: "2.0.0", login: true },
-        { id: "harness", providers: ["anthropic"] },
+        { id: "light-agent", providers: ["anthropic"] },
       ],
       box: true,
       hub: { running: true, sessions: 2 },
@@ -123,7 +123,7 @@ const main = async (): Promise<void> => {
   ok("a waiting session has its mark under its project", labels.includes(" ! Alpha · Waiting one"));
   ok("another project's session follows a separator", labels.includes("   Beta · Idle two") && labels.includes("-"));
   ok("each session and New row runs an action", entries.filter((e: MenuEntry) => /^[ ●!]/.test(e.label) || e.label === "Overview" || e.label.startsWith("New session")).every((e: MenuEntry) => w.host.kernel.actions.find(e.action) !== null));
-  ok("after the sessions, a Workers section lists the hub's worker", labels.includes("Workers") && labels.includes("Alpha · claude, harness(anthropic) · load 0.5/8"));
+  ok("after the sessions, a Workers section lists the hub's worker", labels.includes("Workers") && labels.includes("Alpha · claude, light agent(anthropic) · load 0.5/8"));
   ok("after the sessions and a separator, New session here and New session in…", labels.slice(-3).join("|") === "-|New session here|New session in…");
   ok("the Sessions menu starts with Overview", labels[0] === "Overview");
 

@@ -1,7 +1,7 @@
 // The description of a ready worker, as one shell script over the device's SSH and the parser of
 // what it prints (REMOTE.md, "Preparing a worker"). Everything the script reads is a value a step
 // can put in place: the OS and architecture, lightcode and its built-in plugins, the node, git,
-// ripgrep, the agents and their logins, and the harness providers with keys.
+// ripgrep, the agents and their logins, and the light agent providers with keys.
 import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
 
 /** What the check found on the worker. */
@@ -26,7 +26,7 @@ export class WorkerCheck {
   opencodePath = "";
   opencodeVersion = "";
   opencodeAuth = false;
-  harnessProviders: string[] = [];
+  lightAgentProviders: string[] = [];
 }
 
 /** The marker the check script carries, so a runner can tell it from every other command. */
@@ -81,8 +81,8 @@ export const CHECK_SCRIPT = lines([
   "if [ -n \"$op\" ]; then say opencode_version \"$(\"$op\" --version 2>/dev/null | head -n 1)\"; fi",
   "if [ -s \"$HOME/.local/share/opencode/auth.json\" ]; then say opencode_auth yes; else say opencode_auth no; fi",
   "if [ -n \"$lc\" ]; then",
-  "  \"$lc\" --harness-models 2>/dev/null | while IFS= read -r line; do",
-  "    case \"$line\" in *\": key set\") say harness_provider \"$line\";; esac",
+  "  \"$lc\" --light-agent-models 2>/dev/null | while IFS= read -r line; do",
+  "    case \"$line\" in *\": key set\") say light_agent_provider \"$line\";; esac",
   "  done",
   "fi",
 ]);
@@ -95,7 +95,7 @@ export const versionOf = (line: string): string => {
   return m !== null ? m[1] : line.trim();
 };
 
-/** The provider id in a `--harness-models` line that says its key is set. */
+/** The provider id in a `--light-agent-models` line that says its key is set. */
 export const providerOf = (line: string): string => {
   const m = /\(([^)]+)\):\s*key set\s*$/.exec(line.trim());
   return m !== null ? m[1] : "";
@@ -129,9 +129,9 @@ export const parseCheck = (text: string): WorkerCheck => {
     else if (key === "opencode_path") c.opencodePath = value;
     else if (key === "opencode_version") c.opencodeVersion = value;
     else if (key === "opencode_auth") c.opencodeAuth = boolOf(value);
-    else if (key === "harness_provider") {
+    else if (key === "light_agent_provider" || key === "harness_provider") {
       const p = providerOf(value);
-      if (p.length > 0 && !c.harnessProviders.includes(p)) c.harnessProviders.push(p);
+      if (p.length > 0 && !c.lightAgentProviders.includes(p)) c.lightAgentProviders.push(p);
     }
   }
   return c;
@@ -140,7 +140,7 @@ export const parseCheck = (text: string): WorkerCheck => {
 /** A check's lines as JSON, for tests and for the mode. */
 export const checkJson = (c: WorkerCheck): unknown => {
   const providers: unknown[] = [];
-  for (const p of c.harnessProviders) providers.push(p);
+  for (const p of c.lightAgentProviders) providers.push(p);
   return {
     os: c.os,
     arch: c.arch,
@@ -160,7 +160,7 @@ export const checkJson = (c: WorkerCheck): unknown => {
     opencodePath: c.opencodePath,
     opencodeVersion: c.opencodeVersion,
     opencodeAuth: c.opencodeAuth,
-    harnessProviders: providers,
+    lightAgentProviders: providers,
   };
 };
 
@@ -187,9 +187,9 @@ export const checkFromJson = (value: unknown): WorkerCheck => {
   c.opencodePath = str(r["opencodePath"]);
   c.opencodeVersion = str(r["opencodeVersion"]);
   c.opencodeAuth = r["opencodeAuth"] === true;
-  for (const v of listOf(r["harnessProviders"])) {
+  for (const v of listOf(r["lightAgentProviders"])) {
     const p = str(v);
-    if (p.length > 0) c.harnessProviders.push(p);
+    if (p.length > 0) c.lightAgentProviders.push(p);
   }
   return c;
 };

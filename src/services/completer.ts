@@ -1,23 +1,23 @@
-// The app's completer: one short answer from a provider the harness already speaks to, for the work
+// The app's completer: one short answer from a provider the light agent already speaks to, for the work
 // lightcode asks a model for itself (session titles and summaries). It builds the config, registry,
 // auth and model client lazily, and again when config.json or auth.json changed, so a provider or a
 // key added while the app runs works without a restart. A call never rejects: it settles the text,
 // the provider's error, "timed out", or that no provider has a key.
 import { Completer, Completion } from "../agent/completer.ts";
-import { Auth } from "../harness/auth.ts";
-import { HarnessConfig } from "../harness/config.ts";
-import { Abort } from "../harness/loop/abort.ts";
-import { ModelClient, ModelRequest, StreamListener } from "../harness/model/client.ts";
-import { CANCELLED, Message, textPart } from "../harness/model/message.ts";
-import { ModelInfo, ModelRegistry } from "../harness/model/registry.ts";
-import { HarnessPaths } from "../harness/paths.ts";
-import { CHEAP, CHEAP_ORDER } from "../harness/session/title.ts";
+import { Auth } from "../light-agent/auth.ts";
+import { HarnessConfig } from "../light-agent/config.ts";
+import { Abort } from "../light-agent/loop/abort.ts";
+import { ModelClient, ModelRequest, StreamListener } from "../light-agent/model/client.ts";
+import { CANCELLED, Message, textPart } from "../light-agent/model/message.ts";
+import { ModelInfo, ModelRegistry } from "../light-agent/model/registry.ts";
+import { HarnessPaths } from "../light-agent/paths.ts";
+import { CHEAP, CHEAP_ORDER } from "../light-agent/session/title.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
 import { stampOf } from "@lightstart/lib/fs.ts";
 import { trail } from "@lightstart/lib/log.ts";
 
 const TIMEOUT_MS = 30000;
-const NO_KEY = "no model provider is usable: set a key with lightcode --harness-auth <provider> or add a provider with \"auth\": \"none\"";
+const NO_KEY = "no model provider is usable: set a key with lightcode --light-agent-auth <provider> or add a provider with \"auth\": \"none\"";
 
 /** A prepared registry, auth and client (a test): the production path over config.json is skipped. */
 export class CompleterOptions {

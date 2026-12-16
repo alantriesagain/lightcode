@@ -14,6 +14,7 @@ import { HubClient, AttachHandle, HubStatus } from "../hub/client.ts";
 import { DispatchRequest, HubChild, LiveLightcode, WorkerInfo } from "../hub/protocol.ts";
 import { BUILD_ID } from "../build.ts";
 import { Records } from "../services/records.ts";
+import { agentId } from "../conversation/agent-id.ts";
 import { prepareAssistant } from "../services/assistant.ts";
 
 /** The screen's end of a shown session: the terminal output, and the pane's size. A new session starts with `reset()`. */
@@ -605,15 +606,16 @@ const deviceOf = (l: LiveLightcode): string => {
 /** A load average as a short figure (2 decimals at most). */
 const shortLoad = (load: number): string => String(Math.round(load * 100) / 100);
 
-/** The agents a worker can run: claude and opencode when logged in, the harness with its providers. */
+/** The agents a worker can run: claude and opencode when logged in, the light agent with its providers. */
 const workerAgents = (w: WorkerInfo): string[] => {
   const out: string[] = [];
   for (const a of w.agents) {
-    if (a.id === "harness") {
-      out.push(w.providers.length > 0 ? "harness(" + w.providers.join(", ") + ")" : "harness");
+    const id = agentId(a.id);
+    if (id === "light-agent") {
+      out.push(w.providers.length > 0 ? "light agent(" + w.providers.join(", ") + ")" : "light agent");
       continue;
     }
-    if ((a.id === "claude" || a.id === "opencode") && a.login) out.push(a.id);
+    if ((id === "claude" || id === "opencode") && a.login) out.push(id);
   }
   return out;
 };

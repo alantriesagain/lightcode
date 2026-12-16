@@ -6,8 +6,8 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Auth } from "../src/harness/auth.ts";
-import { ModelRegistry, OPENAI_API, Provider } from "../src/harness/model/registry.ts";
+import { Auth } from "../src/light-agent/auth.ts";
+import { ModelRegistry, OPENAI_API, Provider } from "../src/light-agent/model/registry.ts";
 import { Relay, RelayOptions, RelayRoute, isLoopback } from "../src/services/relay.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 

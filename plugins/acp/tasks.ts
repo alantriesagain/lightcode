@@ -3,6 +3,7 @@
 // Task tool.
 
 import { obj, str, list } from "./json.ts";
+import { agentId } from "./agents.ts";
 import { quote } from "./shell.ts";
 
 /** A subagent target: the `subagent_type` Claude names, the agent entry it runs on, its model ("" for the entry's default), its effort ("" for the model's default), what it is for, and the box kind it runs in ("" when it is unboxed). */
@@ -54,7 +55,7 @@ export const tasksOf = (section: unknown): TasksConfig => {
     for (const name of Object.keys(targets)) {
       const e = obj(targets[name]);
       if (e === null) continue;
-      const agent = str(e.agent).length > 0 ? str(e.agent) : name;
+      const agent = agentId(str(e.agent).length > 0 ? str(e.agent) : name);
       const model = str(e.model);
       const effort = str(e.effort);
       const wanted = e.box;

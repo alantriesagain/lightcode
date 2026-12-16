@@ -25,7 +25,7 @@ import { ToolsWidget } from "../views/tools-widget.ts";
 import { Bridge, FAILED, HostAnswer, JsEngine, JsResult, OK, OVER_BUDGET } from "@lightstart/plugins/engine.ts";
 import { JsAgent } from "./agent.ts";
 import { PluginProcess } from "@lightstart/plugins/process.ts";
-import { INSTALLED } from "../harness/paths.ts";
+import { INSTALLED } from "../light-agent/paths.ts";
 import { PluginSource, foldersOf, isFolderPlugin, moduleFilesOf, printOf, sourcesIn } from "@lightstart/plugins/sources.ts";
 import { PRELUDE } from "./prelude.ts";
 import { BUILD_VERSION } from "./build-info.ts";

@@ -22,17 +22,18 @@ import {
 import { WorkerProcess, WorkerResult, WorkerTransport } from "../services/worker/transport.ts";
 import { BUILD_ID } from "../build.ts";
 import { Store } from "../services/store.ts";
+import { agentId } from "../conversation/agent-id.ts";
 
 const CHECK_TIMEOUT_MS = 180000;
 const STEP_TIMEOUT_MS = 600000;
 
 const USAGE = [
   "usage: lightcode --prepare <device> [--check] [--yes] [--binary <path>] [--agents claude,opencode]",
-  "       lightcode --prepare <device> --login claude|opencode|harness:<provider>",
+  "       lightcode --prepare <device> --login claude|opencode|light-agent:<provider>",
   "",
   "Checks a worker (an ssh or vm device of the registry) against what a ready worker has:",
   "lightcode and its plugins, the node service, git and ripgrep, the agents and their logins,",
-  "and a harness key. --check prints the check only. Without a terminal and --yes it runs nothing.",
+  "and a light agent key. --check prints the check only. Without a terminal and --yes it runs nothing.",
 ].join("\n");
 
 export class PrepareArgs {
@@ -85,7 +86,7 @@ export const parsePrepareArgs = (argv: readonly string[]): PrepareArgs => {
       continue;
     }
     if (a === "--login") {
-      parsed.login = valueAfter(argv, i, "--login");
+      parsed.login = agentId(valueAfter(argv, i, "--login"));
       i++;
       continue;
     }
@@ -95,7 +96,7 @@ export const parsePrepareArgs = (argv: readonly string[]): PrepareArgs => {
   if (positional.length === 0) throw new Error("a device is needed");
   if (positional.length > 1) throw new Error("unexpected argument: " + positional[1]);
   parsed.device = positional[0];
-  if (parsed.login.length > 0 && !isLoginTarget(parsed.login)) throw new Error("--login takes claude, opencode or harness:<provider>");
+  if (parsed.login.length > 0 && !isLoginTarget(parsed.login)) throw new Error("--login takes claude, opencode or light-agent:<provider>");
   if (parsed.check && parsed.login.length > 0) throw new Error("--check and --login cannot be used together");
   return parsed;
 };
@@ -158,8 +159,8 @@ export const checkRows = (check: WorkerCheck, opts: PlanOptions): string[][] => 
     else rows.push(["opencode", state(check.opencodePath.length > 0), check.opencodePath.length > 0 ? check.opencodeVersion : "not installed"]);
   }
   for (const login of missingLogins(check, opts)) {
-    const present = login.target === "harness:anthropic" ? check.harnessProviders.length > 0 : login.target === "claude" ? check.claudeAuth : check.opencodeAuth;
-    rows.push([login.target.startsWith("harness") ? "harness key" : login.target + " login", state(present), present ? "" : login.command]);
+    const present = login.target === "light-agent:anthropic" ? check.lightAgentProviders.length > 0 : login.target === "claude" ? check.claudeAuth : check.opencodeAuth;
+    rows.push([login.target.startsWith("light-agent") ? "light agent key" : login.target + " login", state(present), present ? "" : login.command]);
   }
   return rows;
 };

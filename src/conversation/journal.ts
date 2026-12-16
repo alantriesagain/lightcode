@@ -803,7 +803,7 @@ export class Journal {
     // (an ACP agent's usage updates); an end event's costUsd is the process's running total.
     const cost = event.turnCostUsd >= 0 ? event.turnCostUsd : delta(info.costUsd, base.costUsd);
     // The lines the turn's edits changed: the status's change over the turn, or, for an agent that
-    // never reports them (ACP, the harness), the +/- lines of the turn's edit calls' patches.
+    // never reports them (ACP, the light agent), the +/- lines of the turn's edit calls' patches.
     let added = delta(info.linesAdded, base.linesAdded);
     let removed = delta(info.linesRemoved, base.linesRemoved);
     if (added === 0 && removed === 0) {

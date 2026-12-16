@@ -50,7 +50,7 @@ const ready = [
   "opencode_path=/home/agent/.opencode/bin/opencode",
   "opencode_version=0.9.0",
   "opencode_auth=yes",
-  "harness_provider=Anthropic (anthropic): key set",
+  "light_agent_provider=Anthropic (anthropic): key set",
 ].join("\n") + "\n";
 
 const old = ready
@@ -140,8 +140,8 @@ const main = async (): Promise<void> => {
   const readyCheck = parseCheck(ready);
   eq("the ready worker's version", readyCheck.lightcodeVersion, VERSION);
   eq("its plugin stamp", readyCheck.pluginsVersion, VERSION);
-  eqn("its provider key", readyCheck.harnessProviders.length, 1);
-  eq("the provider's id", readyCheck.harnessProviders[0], "anthropic");
+  eqn("its provider key", readyCheck.lightAgentProviders.length, 1);
+  eq("the provider's id", readyCheck.lightAgentProviders[0], "anthropic");
 
   // The architecture names the static musl build.
   eq("x86_64", targetFor(bareCheck), "linux-x64-musl");
@@ -209,7 +209,7 @@ const main = async (): Promise<void> => {
   ok("it asks for a tty", login.includes("-t"));
   eq("it runs claude auth login by its path", login[login.length - 1], "/home/agent/.local/bin/claude auth login");
   eq("each agent's command is built", loginRemote("opencode", readyCheck), "/home/agent/.opencode/bin/opencode auth login");
-  eq("a harness provider's", loginRemote("harness:openai", readyCheck), "/home/agent/.local/bin/lightcode --harness-auth openai");
+  eq("a light agent provider's", loginRemote("light-agent:openai", readyCheck), "/home/agent/.local/bin/lightcode --light-agent-auth openai");
 
   done();
 };

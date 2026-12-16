@@ -69,6 +69,7 @@
 // panel, and lightcode's prompt paragraph tells the agent such a message cannot approve anything.
 import { join } from "node:path";
 import { listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
+import { agentId } from "../conversation/agent-id.ts";
 
 /** Where the hub keeps its files under the store. */
 export class HubPaths {
@@ -129,7 +130,7 @@ export class WorkerAgent {
     const r = recordOf(value);
     if (r === null) return null;
     const a = new WorkerAgent();
-    a.id = str(r["id"]);
+    a.id = agentId(str(r["id"]));
     a.version = str(r["version"]);
     a.login = r["login"] === true;
     return a.id.length > 0 ? a : null;
@@ -157,7 +158,7 @@ export class WorkerInfo {
   memoryMb = 0;
   load: number[] = [];
   agents: WorkerAgent[] = [];
-  /** The harness providers the node holds keys for. */
+  /** The light agent providers the node holds keys for. */
   providers: string[] = [];
   box = false;
   /** The lightcodes (sessions) the node's hub serves. */
@@ -217,7 +218,7 @@ export class WorkerInfo {
       const agent = WorkerAgent.of(value);
       if (agent === null) continue;
       w.agents.push(agent);
-      if (agent.id !== "harness") continue;
+      if (agent.id !== "light-agent") continue;
       const ar = recordOf(value);
       if (ar === null) continue;
       for (const p of strs(ar["providers"])) w.providers.push(p);
@@ -257,13 +258,14 @@ export class WorkerInfo {
 
 /**
  * Whether worker `w` can run `agent`: claude or opencode when it is installed and logged in there,
- * the harness when it has a provider. This is plugins/acp/workers.ts's `runnableOf`, which a plugin
+ * the light agent when it has a provider. This is plugins/acp/workers.ts's `runnableOf`, which a plugin
  * cannot import from the core; keep the two in step.
  */
 export const workerRuns = (w: WorkerInfo, agent: string): boolean => {
-  if (agent === "harness") return w.providers.length > 0;
-  if (agent === "claude" || agent === "opencode") {
-    for (const a of w.agents) if (a.id === agent && a.login) return true;
+  const want = agentId(agent);
+  if (want === "light-agent") return w.providers.length > 0;
+  if (want === "claude" || want === "opencode") {
+    for (const a of w.agents) if (a.id === want && a.login) return true;
   }
   return false;
 };
@@ -343,7 +345,7 @@ export class LiveLightcode {
     l.token = str(r["token"]);
     l.folder = str(r["folder"]);
     l.project = str(r["project"]);
-    l.agent = str(r["agent"]);
+    l.agent = agentId(str(r["agent"]));
     l.session = str(r["session"]);
     l.device = str(r["device"]);
     l.state = str(r["state"]);
@@ -472,7 +474,7 @@ export class DispatchRequest {
     if (r === null) return d;
     d.folder = str(r["folder"]);
     d.prompt = str(r["prompt"]);
-    d.agent = str(r["agent"]);
+    d.agent = agentId(str(r["agent"]));
     d.resume = str(r["resume"]);
     d.cols = num(r["cols"], 0);
     d.rows = num(r["rows"], 0);

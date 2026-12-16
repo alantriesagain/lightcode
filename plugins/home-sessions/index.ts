@@ -44,12 +44,20 @@ const deviceOf = (l: lightcode.LiveSession): string => {
   return typeof device === "string" ? device : "";
 };
 
-/** The agents a worker can run: the ones logged in, and the harness with its providers. */
+/** The id lightcode's own agent had before it became the light agent, as old workers still report it. */
+const agentId = (id: string): string => {
+  if (id === "harness") return "light-agent";
+  if (id.startsWith("harness@")) return "light-agent@" + id.slice("harness@".length);
+  if (id.startsWith("harness:")) return "light-agent:" + id.slice("harness:".length);
+  return id;
+};
+
+/** The agents a worker can run: the ones logged in, and the light agent with its providers. */
 const agentsOf = (w: lightcode.Worker): string => {
   const parts: string[] = [];
   for (const a of w.agents) {
-    if (a.id === "harness") {
-      parts.push(w.providers.length > 0 ? "harness(" + w.providers.join(", ") + ")" : "harness");
+    if (agentId(a.id) === "light-agent") {
+      parts.push(w.providers.length > 0 ? "light agent(" + w.providers.join(", ") + ")" : "light agent");
       continue;
     }
     if (a.login) parts.push(a.id);

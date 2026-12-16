@@ -66,7 +66,7 @@ const main = async (): Promise<void> => {
     false,
     8,
     [0.5, 0.4, 0.3],
-    [{ id: "claude", version: "2.0.0", login: true }, { id: "harness", providers: ["anthropic", "openai"] }],
+    [{ id: "claude", version: "2.0.0", login: true }, { id: "light-agent", providers: ["anthropic", "openai"] }],
     ["anthropic", "openai"],
     3,
   );
@@ -109,7 +109,7 @@ const main = async (): Promise<void> => {
   eq(
     "its load, agents and session count",
     alphaRow !== null ? alphaRow.detail : "",
-    "online · load 0.5/8 · claude, harness(anthropic, openai) · 3 sessions",
+    "online · load 0.5/8 · claude, light agent(anthropic, openai) · 3 sessions",
   );
   eq("the stale worker is marked stale", betaRow !== null ? betaRow.title + " " + betaRow.state : "", "Beta stale");
   eq("it lists the agent it can run and no sessions", betaRow !== null ? betaRow.detail : "", "stale · load 1.25/4 · opencode · 0 sessions");

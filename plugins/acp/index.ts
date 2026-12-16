@@ -22,7 +22,7 @@
 //   "tools": ["opencode", "debug", "agent", "{mode}"], "skills": ["opencode", "debug", "skill"] } } };
 // an entry with the id of a default replaces it.
 // Three agents ship: opencode, the DeepSeek Harness (`dsh`, the `dsh --profile acp` command), and
-// lightcode's own, the harness (`{lightcode} --harness`, the running binary, `own: true`: the
+// lightcode's own, the light agent (`{lightcode} --light-agent`, the running binary, `own: true`: the
 // project's prompt and trust go to it in `_meta.lightcode` with each session and prompt). An
 // agent that advertises session/load (opencode) replays a past session's turns; one that only
 // advertises session/resume (the DeepSeek Harness) reopens it without them.

@@ -9,6 +9,7 @@ import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { num, recordOf } from "@lightstart/lib/json.ts";
+import { agentId } from "../conversation/agent-id.ts";
 import { TASK_STATES, sessionKeyOf } from "../conversation/journal-types.ts";
 import { SubagentRunReport } from "../conversation/journal.ts";
 import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
@@ -131,7 +132,7 @@ export const answerRecords = (rt: JsRuntime, name: string, a: unknown[]): HostAn
       if (r === null) return answer(false);
       const run = new SubagentRunReport();
       run.id = str(r["id"]);
-      run.agent = str(r["agent"]);
+      run.agent = agentId(str(r["agent"]));
       run.model = str(r["model"]);
       run.description = str(r["description"]);
       run.ms = Math.max(0, num(r["ms"], 0));
@@ -153,7 +154,7 @@ export const answerRecords = (rt: JsRuntime, name: string, a: unknown[]): HostAn
         filter.project = str(r["project"]);
         filter.folder = str(r["folder"]);
         filter.state = str(r["state"]);
-        filter.agent = str(r["agent"]);
+        filter.agent = agentId(str(r["agent"]));
         filter.sinceMs = num(r["since"], 0);
       }
       const out: string[] = [];

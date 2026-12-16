@@ -105,7 +105,7 @@ const SESSIONS = {
     project: { type: "string", description: "A project id; left out, every project." },
     folder: { type: "string", description: "A folder the session may write in." },
     state: { type: "string", description: "working, waiting, idle, failed, limited or stopped." },
-    agent: { type: "string", description: "The agent, such as claude, opencode or harness." },
+    agent: { type: "string", description: "The agent, such as claude, opencode or light-agent." },
     since: { type: "string", description: "24h, 7d, 30m, a date YYYY-MM-DD, or epoch ms." },
     limit: { type: "integer", description: "How many sessions, 30 by default and 200 at most." },
   },

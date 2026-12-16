@@ -8,7 +8,7 @@ __pycache__/
 *.pyc
 src/runtime/docs.ts
 src/runtime/build-info.ts
-src/harness/bench/results/
+src/light-agent/bench/results/
 .light/
-src/harness/bench/orchestrate/results/
+src/light-agent/bench/orchestrate/results/
 .pnpm-store/

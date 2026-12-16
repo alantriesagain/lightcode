@@ -4,6 +4,7 @@
 // package or an agent. Logins are not steps: they need the user at the worker's terminal.
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { agentId } from "../../conversation/agent-id.ts";
 import { WorkerCheck } from "./check.ts";
 
 /** The agents the user may want on a worker; both are the default. */
@@ -79,7 +80,7 @@ export const isReady = (check: WorkerCheck, opts: PlanOptions): boolean => {
   if (!check.nodeAnswers) return false;
   if (check.git.length === 0 || check.rg.length === 0) return false;
   for (const agent of opts.agents) if (!agentPresent(check, agent) || !agentAuth(check, agent)) return false;
-  if (check.harnessProviders.length === 0) return false;
+  if (check.lightAgentProviders.length === 0) return false;
   return true;
 };
 
@@ -134,19 +135,21 @@ export const planSteps = (check: WorkerCheck, opts: PlanOptions): PrepareStep[] 
   return steps;
 };
 
-/** The command a login terminal runs on the worker, for `claude`, `opencode` or `harness:<provider>`. */
+/** The command a login terminal runs on the worker, for `claude`, `opencode` or `light-agent:<provider>`. */
 export const loginRemote = (target: string, check: WorkerCheck): string => {
-  if (target === "claude") return (check.claudePath.length > 0 ? check.claudePath : "claude") + " auth login";
-  if (target === "opencode") return (check.opencodePath.length > 0 ? check.opencodePath : "opencode") + " auth login";
-  const colon = target.indexOf(":");
-  const provider = colon >= 0 ? target.slice(colon + 1) : target;
-  return (check.lightcodePath.length > 0 ? check.lightcodePath : "$HOME/.local/bin/lightcode") + " --harness-auth " + provider;
+  const want = agentId(target);
+  if (want === "claude") return (check.claudePath.length > 0 ? check.claudePath : "claude") + " auth login";
+  if (want === "opencode") return (check.opencodePath.length > 0 ? check.opencodePath : "opencode") + " auth login";
+  const colon = want.indexOf(":");
+  const provider = colon >= 0 ? want.slice(colon + 1) : want;
+  return (check.lightcodePath.length > 0 ? check.lightcodePath : "$HOME/.local/bin/lightcode") + " --light-agent-auth " + provider;
 };
 
 /** What `lightcode --prepare <device> --login <target>` accepts. */
 export const isLoginTarget = (target: string): boolean => {
-  if (target === "claude" || target === "opencode") return true;
-  return target.startsWith("harness:") && target.length > "harness:".length;
+  const want = agentId(target);
+  if (want === "claude" || want === "opencode") return true;
+  return want.startsWith("light-agent:") && want.length > "light-agent:".length;
 };
 
 /** The logins a worker still needs, each with the command that opens its terminal here. */
@@ -163,10 +166,10 @@ export const missingLogins = (check: WorkerCheck, opts: PlanOptions): MissingLog
     m.command = agent + " auth login";
     out.push(m);
   }
-  if (check.harnessProviders.length === 0) {
+  if (check.lightAgentProviders.length === 0) {
     const m = new MissingLogin();
-    m.target = "harness:anthropic";
-    m.command = "lightcode --harness-auth anthropic";
+    m.target = "light-agent:anthropic";
+    m.command = "lightcode --light-agent-auth anthropic";
     out.push(m);
   }
   return out;

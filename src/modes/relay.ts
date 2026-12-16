@@ -3,10 +3,10 @@
 // keys held here. It shares nothing with the app: no terminal, no folder, its own log.
 import { BUILD } from "../build.ts";
 import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
-import { Auth } from "../harness/auth.ts";
-import { HarnessConfig } from "../harness/config.ts";
-import { ModelRegistry } from "../harness/model/registry.ts";
-import { HarnessPaths } from "../harness/paths.ts";
+import { Auth } from "../light-agent/auth.ts";
+import { HarnessConfig } from "../light-agent/config.ts";
+import { ModelRegistry } from "../light-agent/model/registry.ts";
+import { HarnessPaths } from "../light-agent/paths.ts";
 import { Relay, RelayOptions } from "../services/relay.ts";
 import { Store } from "../services/store.ts";
 

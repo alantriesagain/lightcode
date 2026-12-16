@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { Controller } from "@lightstart/light/controller/class.ts";
 import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
 import app from "../app.ts";
+import { agentId } from "../conversation/agent-id.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { SessionController } from "../host/session.ts";
 import folder from "./folder.ts";
@@ -56,7 +57,7 @@ export class SessionHolder extends Controller {
         screen.current.tell("agent " + session.agentId.peek() + " (" + ids() + "); /agent <id> starts a new session, /handoff <id> keeps this one");
         return;
       }
-      const want = id.length > 0 ? id : "claude";
+      const want = id.length > 0 ? agentId(id) : "claude";
       if (!session.agents.some((a) => a.id() === want)) {
         screen.current.tell(session.useAgent(want));
         return;
@@ -79,7 +80,8 @@ export class SessionHolder extends Controller {
         return;
       }
       const error = session.handoff(id);
-      screen.current.tell(error.length > 0 ? error : "this session continues with agent " + (id.length > 0 ? id : "claude"));
+      const want = id.length > 0 ? agentId(id) : "claude";
+      screen.current.tell(error.length > 0 ? error : "this session continues with agent " + want);
     });
     handoff.onComplete = complete;
     kernel.current.commands.add(handoff);

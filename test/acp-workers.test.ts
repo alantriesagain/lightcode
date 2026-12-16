@@ -1,6 +1,6 @@
 // ffi: @lightstart/plugins/native/ffi.json
 // The ACP plugin's worker entries (REMOTE.md, "Coordination"): with a hub reporting one worker, the
-// plugin offers `claude@<w>` (installed and logged in) and `harness@<w>` (a provider), not
+// plugin offers `claude@<w>` (installed and logged in) and `light-agent@<w>` (a provider), not
 // `opencode@<w>` (not logged in), each with the worker's device id and the agent it serves. A
 // config.json entry with the same id wins; a worker going away removes its entries; one the session
 // talks to stays, marked offline, until the session leaves it.
@@ -43,12 +43,12 @@ class FakeRunner {
   }
 }
 
-/** What `lightcode --node-info` prints for a worker that runs claude (logged in), opencode (not), and the harness with a provider. */
+/** What `lightcode --node-info` prints for a worker that runs claude (logged in), opencode (not), and the light agent with a provider. */
 const nodeInfo = (): unknown => {
   const agents: unknown[] = [
     { id: "claude", path: "/usr/bin/claude", version: "2.0.0", login: true },
     { id: "opencode", path: "/usr/bin/opencode", version: "1.0.0", login: false },
-    { id: "harness", providers: ["anthropic"] },
+    { id: "light-agent", providers: ["anthropic"] },
   ];
   const v: unknown = {
     v: 1,
@@ -108,11 +108,11 @@ const main = async (): Promise<void> => {
   };
   const offline = (id: string): boolean => w.host.session.agents.some((a) => a.id() === id && a.name().includes("(offline)"));
 
-  ok("the plugin offers the worker's claude and harness entries", await until(() => has("claude@Worker") && has("harness@Worker")));
+  ok("the plugin offers the worker's claude and light agent entries", await until(() => has("claude@Worker") && has("light-agent@Worker")));
   ok("it does not offer opencode (not logged in)", !has("opencode@Worker"));
   eq("the config entry with the same id wins", nameOf("claude@Worker"), "Mine");
-  eq("a generated entry's name says the agent and the worker", nameOf("harness@Worker"), "Harness on Worker");
-  eq("only the two worker entries", ids().split(",").filter((id) => id.endsWith("@Worker")).join(","), "claude@Worker,harness@Worker");
+  eq("a generated entry's name says the agent and the worker", nameOf("light-agent@Worker"), "light agent on Worker");
+  eq("only the two worker entries", ids().split(",").filter((id) => id.endsWith("@Worker")).join(","), "claude@Worker,light-agent@Worker");
 
   // The generated entry itself: device and serves, as the plugin builds it.
   const worker: lightcode.Worker = {
@@ -130,7 +130,7 @@ const main = async (): Promise<void> => {
     agents: [
       { id: "claude", version: "2.0.0", login: true },
       { id: "opencode", version: "1.0.0", login: false },
-      { id: "harness", version: "", login: false },
+      { id: "light-agent", version: "", login: false },
     ],
     providers: ["anthropic"],
     box: true,
@@ -138,26 +138,26 @@ const main = async (): Promise<void> => {
   };
   const built = generatedOf([worker], []);
   eq("the generated claude entry runs on the worker and serves claude", (built["claude@Worker"]?.device ?? "") + ":" + (built["claude@Worker"]?.serves ?? ""), "worker:claude");
-  eq("the generated harness entry runs on the worker and serves the harness", (built["harness@Worker"]?.device ?? "") + ":" + (built["harness@Worker"]?.serves ?? ""), "worker:harness");
+  eq("the generated light agent entry runs on the worker and serves the light agent", (built["light-agent@Worker"]?.device ?? "") + ":" + (built["light-agent@Worker"]?.serves ?? ""), "worker:light-agent");
   ok("the unlogged opencode is left out", built["opencode@Worker"] === undefined);
 
   runner.fail("worker");
   await workers.pollNow();
-  ok("the worker going away removes its entry", await until(() => !has("harness@Worker")));
+  ok("the worker going away removes its entry", await until(() => !has("light-agent@Worker")));
   ok("the config entry is untouched", has("claude@Worker"));
 
   runner.answer("worker", nodeInfo());
   await workers.pollNow();
-  ok("the worker coming back adds it again", await until(() => has("harness@Worker")));
+  ok("the worker coming back adds it again", await until(() => has("light-agent@Worker")));
 
-  eq("the session picks the generated entry", w.host.session.useAgent("harness@Worker"), "");
+  eq("the session picks the generated entry", w.host.session.useAgent("light-agent@Worker"), "");
   runner.fail("worker");
   await workers.pollNow();
-  ok("an entry in use stays when its worker goes away", await until(() => offline("harness@Worker")));
-  ok("and it is marked offline", offline("harness@Worker"));
+  ok("an entry in use stays when its worker goes away", await until(() => offline("light-agent@Worker")));
+  ok("and it is marked offline", offline("light-agent@Worker"));
 
   eq("the session leaves it", w.host.session.useAgent("claude"), "");
-  ok("then it is removed", await until(() => !has("harness@Worker")));
+  ok("then it is removed", await until(() => !has("light-agent@Worker")));
 
   closeLightcode(w);
   hub.stop();

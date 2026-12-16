@@ -23,7 +23,7 @@ SCRIPTC=/path/to/scriptc pnpm test
 ## Build and run
 
 Prerequisites: Node 24+ and pnpm (only to run the tooling and the compiler), a C compiler (`cc`),
-an agent to talk to (lightcode's own harness with a model provider's key, or Claude Code installed
+an agent to talk to (lightcode's own light agent with a model provider's key, or Claude Code installed
 and logged in, `claude` on PATH), and light checked out beside this directory at `../light` on the
 `main` branch (`pnpm install` there once).
 
@@ -56,7 +56,7 @@ pnpm lightcode -- --agent opencode              # talk to opencode over ACP inst
 pnpm light selftest shell               # in a pty on a temp repo: tree, diff, a write followed within 1 s
 pnpm light selftest fake                # a turn against a fake CLI replaying recorded traffic
 pnpm light selftest fake-acp            # a permission and a question over lightcode's MCP server, answered from the panel, against a fake ACP agent
-pnpm light selftest harness             # lightcode's own agent on its fake model: a command and a reply, then AskUser answered from the panel
+pnpm light selftest light-agent         # lightcode's own agent on its fake model: a command and a reply, then AskUser answered from the panel
 NATIVE_LIVE=1 pnpm light selftest live-turn   # also live-interrupt, live-ask, live-plan, live-agent, live-edit, live-quit
 NATIVE_LIVE=1 pnpm light selftest live-acp    # opencode over ACP runs a command and replies (its free model); also live-acp-ask, live-acp-plan
 ```
@@ -70,7 +70,7 @@ Shift+Tab toggles plan mode, `@` completes a path (Tab takes it; `@image.png` at
 `/resume`, `/new`, `/compact [instructions]`, `/model <name>`, `/effort <level>`, `/plan`
 (plan is not kept for the next run: a restart starts on the mode it was entered from),
 `/agent <id>` (a new session with another agent, kept in config.json) and `/handoff <id>` (this
-session continues with another agent: the harness gets its transcript, and Claude Code, opencode or
+session continues with another agent: the light agent gets its transcript, and Claude Code, opencode or
 another agent gets a note with the session's summary and recent turns),
 `/btw <question>` (a side question, answered in the chat and kept out of the conversation),
 `/queue [text]` (a draft saved for later, in the tools column's Queue tab: the text after it, else
@@ -183,8 +183,8 @@ when it fills, they are started again in a fresh one, at most once in ten minute
 types it.
 
 The conversation talks to an agent a plugin brings. When neither config.json's `"agent"` nor
-`--agent <id>` names one, lightcode uses its own harness when a model provider has a key, else Claude
-Code when the `claude` CLI is found, else the harness (which says how to add a key). Claude Code's
+`--agent <id>` names one, lightcode uses its own light agent when a model provider has a key, else Claude
+Code when the `claude` CLI is found, else the light agent (which says how to add a key). Claude Code's
 plugin runs its CLI over stream-json (`plugins/claude/index.ts`). The `acp` plugin brings the agents that speak ACP, the Agent
 Client Protocol, opencode among its defaults (`opencode acp`); another one is an entry in its
 section with the command that starts it (`"gemini": {"command": ["gemini", "--experimental-acp"]}`).
@@ -252,12 +252,12 @@ available, the session says so in the chat once and runs the agent as usual. con
 `"profile": "orchestrator"` is for a client that keeps nothing worth stealing: only an ACP entry
 with a `"device"` may be chosen (the default is the first such entry), keys are not read from the
 environment or `auth.json` (a provider with `"auth": "none"` goes through a relay, and
-`--harness-auth` refuses), and Bash runs in the box instead of the scope's lock. Without it
+`--light-agent-auth` refuses), and Bash runs in the box instead of the scope's lock. Without it
 lightcode behaves as before.
 
 A session
-gets a short title after its first turn, written by a cheap model of a provider the harness has a
-key for (`lightcode --harness-auth <provider>`; a separate call with no tools, nothing saved;
+gets a short title after its first turn, written by a cheap model of a provider the light agent has a
+key for (`lightcode --light-agent-auth <provider>`; a separate call with no tools, nothing saved;
 `"sessions": {"titles": false}` turns it off); `/rename` sets one, `/title` asks again. Each
 turn and, when the session goes idle, the session get a one- or two-sentence summary from the same
 model (`"summaries": "session"` is the default; `"turn"` and `"both"` add the turn ones,
@@ -320,21 +320,21 @@ writes, notifications and the bell from the session reach the user's terminal; t
 never reaches it. The window is titled "lightcode home". Home starts a hub when none runs, following
 the store `$LIGHTCODE_HOME` names.
 
-## The harness: lightcode's own agent
+## The light agent: lightcode's own agent
 
-lightcode's own coding agent, the harness, is the default when a model provider has a key (or when
-no `claude` CLI is found); `lightcode --agent harness` (or `"agent": "harness"` in config.json) names
-it directly. It is built in the spirit of pi: the same binary started as `lightcode --harness`, speaking ACP on stdio
+lightcode's own coding agent, the light agent, is the default when a model provider has a key (or when
+no `claude` CLI is found); `lightcode --agent light-agent` (or `"agent": "light-agent"` in config.json) names
+it directly. It is built in the spirit of pi: the same binary started as `lightcode --light-agent`, speaking ACP on stdio
 to the acp plugin, calling model APIs directly and running its own tools. It needs an API key, not
-a subscription: `lightcode --harness-auth deepseek` (or `anthropic`) reads one from stdin into
+a subscription: `lightcode --light-agent-auth deepseek` (or `anthropic`) reads one from stdin into
 `~/.lightcode/auth.json`, readable by the user alone, and `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`
-in the environment take precedence. `lightcode --harness-models` lists the models and which
+in the environment take precedence. `lightcode --light-agent-models` lists the models and which
 providers have a key. Anthropic's models, DeepSeek's (through its Anthropic-format endpoint) and
 OpenCode Zen's (Claude and Qwen on its Anthropic-format endpoint; DeepSeek, GLM, MiniMax and Kimi
-on its OpenAI-compatible one; `lightcode --harness-auth opencode`, or `OPENCODE_API_KEY`) are built
-in. Zen serves a key the models its account has enabled; `lightcode --harness-models` marks the
+on its OpenAI-compatible one; `lightcode --light-agent-auth opencode`, or `OPENCODE_API_KEY`) are built
+in. Zen serves a key the models its account has enabled; `lightcode --light-agent-models` marks the
 others.
-Another provider is an entry of `harness.providers`, speaking the Anthropic Messages API, or with
+Another provider is an entry of `lightAgent.providers`, speaking the Anthropic Messages API, or with
 `"api": "openai"` an OpenAI-compatible chat completions API (OpenRouter, Groq, a local server):
 `"openrouter": {"api": "openai", "baseUrl": "https://openrouter.ai/api/v1", "keyEnv":
 "OPENROUTER_API_KEY", "models": [{"id": "qwen/qwen3-coder", "context": 262144}]}`, a model's
@@ -366,7 +366,7 @@ left out.
 Sessions are JSONL files under `~/.lightcode/harness/sessions/`, listed in the Sessions picker, shown
 again when opened, named by the provider's cheapest model after the first turn (`/title` asks again
 or takes the words after it). Past the context threshold (the window less a reserve, or
-`harness.compactAt`, 200,000 tokens by default) the earlier messages are summarized; `/compact
+`lightAgent.compactAt`, 200,000 tokens by default) the earlier messages are summarized; `/compact
 [hint]` does it at once. WebFetch reads a page through headless Chromium (Playwright's, or one on
 PATH; curl without one). WebSearch tries SearXNG, Google through the browser, then Brave's and
 Tavily's APIs; Google refuses a fresh headless browser on some networks, and SearXNG or a key
@@ -374,8 +374,8 @@ avoids that:
 
 ```json
 {
-  "agent": "harness",
-  "harness": {
+  "agent": "light-agent",
+  "lightAgent": {
     "model": "deepseek/deepseek-v4-pro",
     "effort": "high",
     "compactAt": 200000,
@@ -385,13 +385,13 @@ avoids that:
 }
 ```
 
-A lightcode plugin may carry an agent part for the harness's loop: handlers for its events, tools,
+A lightcode plugin may carry an agent part for the light agent's loop: handlers for its events, tools,
 commands and settings. The built-in `permission-gate`, `protected-paths`, `inline-bash`,
 `claude-rules`, `dirty-repo-guard`, `git-checkpoint`, `todo` and `tools-switch` use it, so a plugin
-file changes what the harness does as it changes what lightcode shows. `AGENT-PLUGINS.md`
+file changes what the light agent does as it changes what lightcode shows. `AGENT-PLUGINS.md`
 is a short guide to using it; PLUGINS.md's "The agent part" has the API.
 
-The package is `src/harness` (its README has the files).
+The package is `src/light-agent` (its README has the files).
 
 ## Over SSH
 
@@ -472,14 +472,14 @@ lightcode --prepare work --binary dist/linux-arm64-musl/lightcode
 lightcode --prepare work --agents claude
 lightcode --prepare work --login claude  # a terminal on the worker, `claude auth login`
 lightcode --prepare work --login opencode
-lightcode --prepare work --login harness:anthropic
+lightcode --prepare work --login light-agent:anthropic
 ```
 
 A ready worker has Linux or macOS, lightcode of the client's version in `~/.local/bin`, its built-in
 plugins marked with that version under `~/.lightcode/plugins/`, the node (`lightcode --hub`) running
 from a systemd user unit (`lightcode-node.service`, lingering on) or a launchd agent
 (`dev.lightcode.node`), git and ripgrep, the agents the user wants there (`claude`, `opencode`) and
-their logins, and a harness provider key. The steps copy the static musl build for the worker's
+their logins, and a light agent provider key. The steps copy the static musl build for the worker's
 architecture (`linux-x64-musl` or `linux-arm64-musl`, from `--binary`, `dist/<target>/`, or beside the
 running binary), install the built-in plugins the way `light install` does (leaving a folder the user
 edited), write and enable the node service, install git and ripgrep with `sudo -n apt-get` when the
@@ -489,7 +489,7 @@ client: `--login` opens an `ssh -t` terminal on the worker and the user types th
 run again safely, and the run exits 0 only when the worker is ready.
 
 A worker serves an agent over ACP with `lightcode --serve-agent <agent>`: the protocol is on its
-stdio, so the client's ACP plugin drives it like an agent on its own machine. `harness` answers ACP
+stdio, so the client's ACP plugin drives it like an agent on its own machine. `light-agent` answers ACP
 itself, `opencode` is `opencode acp` passed straight through, and `claude` is not built yet.
 `--folder <path>` is the folder the agent runs in, made when missing, by default
 `~/lightcode-work/<session, else "default">` with the session named by `--session`. The mode's own
@@ -510,8 +510,8 @@ The Peers tab (beside Git) lists this machine with its shares (◆ marks this fo
 | Directory | What it is |
 |---|---|
 | `light/packages/native/*`, `light/packages/tui/*` | light's packages: `@lightstart/native` (`light`, the tooling: `prepare`, `build`, `run`, `selftest`, `test`, `coverage`, `typecheck`, `check`, `probes`, `install`, `desktop`), and `lib`, `highlight`, `plugins`, `workspace`, `test`, `kernel`, `ui`, `markdown`: what the core's modules share; the tokenizers; the embedded JavaScript; a folder's files and git; the tests' helpers; the plugin kernel; the palette and the windowed list; Markdown as lines (light's `packages/README.md`) |
-| `src/` | the app on `@lightstart/app` (`app.ts` its flags, `modes/`, `controllers/`, `host/`, `compose.ts`, `views/`, `services/`, `runtime/` the plugin runtime, `api/` the plugin API's answers) and its parts, each with its README: `agent` (the MCP server and the session titles), `conversation` (the conversation with an agent), `harness` (lightcode's own agent, `lightcode --harness`), `peers` (the LAN git bridge), `screen` (the screen plugins contribute to), `code` (the code column), `chat` (the chat views) |
-| `plugins/`, `lightcode.d.ts`, `test/`, `box/` | the built-in plugins and their API (`PLUGINS.md`): `plugins/<id>/index.ts` (the built-in plugins: chat, code, tools, agents, files, sessions, git, changes, status, models, languages, and the agents' claude, acp and pi), `lightcode.d.ts` (the plugin API's types), `test/` (the tests, fixtures, fakes and goldens; the harness's are `harness-*.test.ts`), `box/` (the sandbox subagents run in) |
+| `src/` | the app on `@lightstart/app` (`app.ts` its flags, `modes/`, `controllers/`, `host/`, `compose.ts`, `views/`, `services/`, `runtime/` the plugin runtime, `api/` the plugin API's answers) and its parts, each with its README: `agent` (the MCP server and the session titles), `conversation` (the conversation with an agent), `light-agent` (lightcode's own agent, `lightcode --light-agent`), `peers` (the LAN git bridge), `screen` (the screen plugins contribute to), `code` (the code column), `chat` (the chat views) |
+| `plugins/`, `lightcode.d.ts`, `test/`, `box/` | the built-in plugins and their API (`PLUGINS.md`): `plugins/<id>/index.ts` (the built-in plugins: chat, code, tools, agents, files, sessions, git, changes, status, models, languages, and the agents' claude, acp and pi), `lightcode.d.ts` (the plugin API's types), `test/` (the tests, fixtures, fakes and goldens; the light agent's are `light-agent-*.test.ts`), `box/` (the sandbox subagents run in) |
 
 A component:
 
@@ -534,7 +534,7 @@ that part. Tags read like HTML (`div`, `p`, `b`, `textarea`, …) and map onto t
 
 ## Rules the code follows (scriptc static mode)
 
-Light's `native/probes/README.md` is the current list; the ones the harness itself meets:
+Light's `native/probes/README.md` is the current list; the ones lightcode itself meets:
 
 - No `any`; dynamic data is `unknown` plus checked casts (`JSON.parse(s) as { type: string }`
   validates at runtime and ignores extra keys).
@@ -548,7 +548,7 @@ Light's `native/probes/README.md` is the current list; the ones the harness itse
 ## How it talks to Claude
 
 The npm Agent SDK is a wrapper that spawns the Claude Code binary (a ~240 MB Bun executable), so
-it cannot be embedded engine-free. The harness spawns the user's installed `claude` with
+it cannot be embedded engine-free. lightcode spawns the user's installed `claude` with
 `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose`,
 writes `{"type":"user","message":{"role":"user","content":"…"}}` lines, and decodes the output
 envelopes (`system/init`, `stream_event` text deltas, `assistant`, `result`). Built-in tools are

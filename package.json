@@ -188,38 +188,38 @@
           ]
         ]
       },
-      "harness": {
+      "light-agent": {
         "homeEnv": "LIGHTCODE_HOME",
         "home": {
           "config.json": {
-            "agent": "harness",
+            "agent": "light-agent",
             "plugins": {
               "acp": {
                 "agents": {
-                  "harness": {
-                    "name": "harness",
+                  "light-agent": {
+                    "name": "light agent",
                     "command": [
                       "{lightcode}",
-                      "--harness",
-                      "--harness-fake",
+                      "--light-agent",
+                      "--light-agent-fake",
                       "test/fixtures/harness-model.jsonl"
                     ],
                     "tools": [
                       "{lightcode}",
-                      "--harness-tools",
+                      "--light-agent-tools",
                       "{mode}"
                     ],
                     "skills": [
                       "{lightcode}",
-                      "--harness-skills"
+                      "--light-agent-skills"
                     ],
                     "sessions": [
                       "{lightcode}",
-                      "--harness-sessions"
+                      "--light-agent-sessions"
                     ],
                     "forget": [
                       "{lightcode}",
-                      "--harness-forget",
+                      "--light-agent-forget",
                       "{session}"
                     ],
                     "midTurn": true,
@@ -236,16 +236,16 @@
             "started 200x40"
           ],
           [
-            "the harness ran a command and replied",
-            "selftest harness ran a command: true; screen shows PONG: true"
+            "the light agent ran a command and replied",
+            "selftest light agent ran a command: true; screen shows PONG: true"
           ],
           [
             "AskUser over lightcode's MCP server opened the panel",
             "selftest panel open: AskUser"
           ],
           [
-            "answered with a key: the harness got it",
-            "selftest answered over MCP; the harness got Blue: true"
+            "answered with a key: the light agent got it",
+            "selftest answered over MCP; the light agent got Blue: true"
           ],
           [
             "selftest ok",

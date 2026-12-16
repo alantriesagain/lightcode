@@ -1,5 +1,5 @@
 // lightcode's tool set served to an agent on another machine (REMOTE.md, "The tools"): Read, Write,
-// Edit, Bash, BashOutput, BashStop, Grep, Glob and LS, the harness's own file and shell tools, run on
+// Edit, Bash, BashOutput, BashStop, Grep, Glob and LS, the light agent's own file and shell tools, run on
 // the client in the session's folder through api.toolset. The plugin's section says when it serves
 // ({ "plugins": { "toolset": { "serve": "auto" } } }): "auto" (the default) serves while the session's
 // agent runs on a device, "on" and "off" force it. Its tools are kept from Claude Code, which has its

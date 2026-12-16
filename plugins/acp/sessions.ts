@@ -2,7 +2,7 @@
 // command, and the record of sessions made and left, with their forget commands.
 
 import { obj, str, list } from "./json.ts";
-import { resolved } from "./agents.ts";
+import { agentId, resolved } from "./agents.ts";
 import type { Entry } from "./agents.ts";
 import { quote } from "./shell.ts";
 
@@ -53,7 +53,7 @@ const freshOf = (api: lightcode.Api): Fresh[] => {
   const kept = obj(api.settings.state());
   for (const x of list(kept?.fresh)) {
     const f = obj(x);
-    if (f !== null && str(f.agent).length > 0 && str(f.id).length > 0) out.push({ agent: str(f.agent), id: str(f.id), pid: typeof f.pid === "number" ? f.pid : 0, folder: str(f.folder) });
+    if (f !== null && str(f.agent).length > 0 && str(f.id).length > 0) out.push({ agent: agentId(str(f.agent)), id: str(f.id), pid: typeof f.pid === "number" ? f.pid : 0, folder: str(f.folder) });
   }
   return out;
 };
