@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { WorkerCheck } from "./check.ts";
+import { identity } from "../../kit/identity.ts";
 
 /** The agents the user may want on a worker; both are the default. */
 export const AGENTS: string[] = ["claude", "opencode"];
@@ -39,7 +40,7 @@ export const findBinary = (check: WorkerCheck, override: string, baseDir: string
     else choice.missing = "no file at " + override;
     return choice;
   }
-  const candidates: string[] = [join(baseDir, "dist", choice.target, "lightcode"), join(dirname(execPath), choice.target, "lightcode")];
+  const candidates: string[] = [join(baseDir, "dist", choice.target, identity.name), join(dirname(execPath), choice.target, identity.name)];
   for (const path of candidates) {
     if (existsSync(path)) {
       choice.path = path;
@@ -90,9 +91,9 @@ export const planSteps = (check: WorkerCheck, opts: PlanOptions): PrepareStep[] 
   if (check.lightcodePath.length === 0 || check.lightcodeVersion !== opts.version) {
     if (opts.binary.path.length > 0) {
       const s = new PrepareStep();
-      s.kind = "lightcode";
+      s.kind = identity.name;
       s.title = "copy lightcode " + opts.version + " (" + opts.binary.target + ")";
-      s.commands.push("scp " + opts.binary.path + " <worker>:~/.local/bin/lightcode.new", "chmod +x ~/.local/bin/lightcode.new && mv ~/.local/bin/lightcode.new ~/.local/bin/lightcode");
+      s.commands.push("scp " + opts.binary.path + " <worker>:~/.local/bin/" + identity.name + ".new", "chmod +x ~/.local/bin/" + identity.name + ".new && mv ~/.local/bin/" + identity.name + ".new ~/.local/bin/" + identity.name);
       steps.push(s);
     }
   }
@@ -100,14 +101,14 @@ export const planSteps = (check: WorkerCheck, opts: PlanOptions): PrepareStep[] 
     const s = new PrepareStep();
     s.kind = "plugins";
     s.title = "install the built-in plugins " + opts.version;
-    s.commands.push("scp -r " + opts.pluginsDir + " <worker>:~/.lightcode/plugins.incoming", "merge each plugin into ~/.lightcode/plugins, leaving one you edited");
+    s.commands.push("scp -r " + opts.pluginsDir + " <worker>:~/" + identity.storeFolder + "/plugins.incoming", "merge each plugin into ~/" + identity.storeFolder + "/plugins, leaving one you edited");
     steps.push(s);
   }
   if (!check.nodeAnswers) {
     const s = new PrepareStep();
     s.kind = "node";
-    s.title = check.nodeKind === "launchd" ? "install the launchd agent dev.lightcode.node" : "install the systemd user unit lightcode-node.service";
-    s.commands.push("write the unit and enable it", "start lightcode --hub and check that it answers");
+    s.title = check.nodeKind === "launchd" ? "install the launchd agent dev." + identity.name + ".node" : "install the systemd user unit " + identity.name + "-node.service";
+    s.commands.push("write the unit and enable it", "start " + identity.name + " --hub and check that it answers");
     steps.push(s);
   }
   if (check.git.length === 0 || check.rg.length === 0) {
@@ -142,7 +143,7 @@ export const loginRemote = (target: string, check: WorkerCheck): string => {
   if (want === "opencode") return (check.opencodePath.length > 0 ? check.opencodePath : "opencode") + " auth login";
   const colon = want.indexOf(":");
   const provider = colon >= 0 ? want.slice(colon + 1) : want;
-  return (check.lightcodePath.length > 0 ? check.lightcodePath : "$HOME/.local/bin/lightcode") + " --light-agent-auth " + provider;
+  return (check.lightcodePath.length > 0 ? check.lightcodePath : "$HOME/.local/bin/" + identity.name) + " --light-agent-auth " + provider;
 };
 
 /** What `lightcode --prepare <device> --login <target>` accepts. */
@@ -169,7 +170,7 @@ export const missingLogins = (check: WorkerCheck, opts: PlanOptions): MissingLog
   if (check.lightAgentProviders.length === 0) {
     const m = new MissingLogin();
     m.target = "light-agent:anthropic";
-    m.command = "lightcode --light-agent-auth anthropic";
+    m.command = identity.name + " --light-agent-auth anthropic";
     out.push(m);
   }
   return out;
@@ -179,11 +180,11 @@ export const missingLogins = (check: WorkerCheck, opts: PlanOptions): MissingLog
 export const nodeUnit = (): string =>
   [
     "[Unit]",
-    "Description=lightcode node (hub)",
+    "Description=" + identity.name + " node (hub)",
     "After=network.target",
     "",
     "[Service]",
-    "ExecStart=%h/.local/bin/lightcode --hub",
+    "ExecStart=%h/.local/bin/" + identity.name + " --hub",
     "Restart=always",
     "RestartSec=5",
     "",
@@ -199,13 +200,13 @@ export const nodePlist = (home: string): string =>
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
     '<plist version="1.0">',
     "<dict>",
-    "  <key>Label</key><string>dev.lightcode.node</string>",
+    "  <key>Label</key><string>dev." + identity.name + ".node</string>",
     "  <key>ProgramArguments</key>",
-    "  <array><string>" + home + "/.local/bin/lightcode</string><string>--hub</string></array>",
+    "  <array><string>" + home + "/.local/bin/" + identity.name + "</string><string>--hub</string></array>",
     "  <key>RunAtLoad</key><true/>",
     "  <key>KeepAlive</key><true/>",
-    "  <key>StandardOutPath</key><string>" + home + "/Library/Logs/lightcode-node.log</string>",
-    "  <key>StandardErrorPath</key><string>" + home + "/Library/Logs/lightcode-node.log</string>",
+    "  <key>StandardOutPath</key><string>" + home + "/Library/Logs/" + identity.name + "-node.log</string>",
+    "  <key>StandardErrorPath</key><string>" + home + "/Library/Logs/" + identity.name + "-node.log</string>",
     "</dict>",
     "</plist>",
     "",

@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { ScopeConfig, Store } from "./store.ts";
+import { identity } from "../kit/identity.ts";
 export { ScopeConfig };
 
 /** How a scoped process stands: locked under `how`, or not, with `why`. */
@@ -93,8 +94,8 @@ const defaultSpecs = (home: string): string[] => [
   "~/.config/opencode",
   "~/.local/share/opencode",
   "~/.local/state/opencode",
-  "~/.lightcode/harness",
-  "~/.lightcode/logs",
+  "~/" + identity.storeFolder + "/harness",
+  "~/" + identity.storeFolder + "/logs",
   "~/.cache",
   "~/.npm",
   "~/.local/share/pnpm",

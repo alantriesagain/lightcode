@@ -3,6 +3,7 @@
 // argv. Pure, so a test checks both a Linux x86_64 host and a macOS aarch64 one.
 import { join } from "node:path";
 import { HostFacts } from "./probe.ts";
+import { identity } from "../../kit/identity.ts";
 
 /** A shell word, quoted for `sh`. */
 export const shellQuote = (value: string): string => "'" + value.replace(/'/g, "'\\''") + "'";
@@ -57,7 +58,7 @@ export class VmPaths {
 
   static of(home: string, name: string, imageFile: string): VmPaths {
     const paths = new VmPaths();
-    paths.root = join(home, ".lightcode", "vms");
+    paths.root = join(home, identity.storeFolder, "vms");
     paths.imagesDir = join(paths.root, "images");
     paths.image = join(paths.imagesDir, imageFile);
     paths.dir = join(paths.root, name);
@@ -105,7 +106,7 @@ export const userData = (spec: VmSpec): string => {
 /** The cloud-init meta-data naming the instance. */
 export const metaData = (spec: VmSpec): string => {
   const lines: string[] = [
-    "instance-id: lightcode-vm-" + spec.name,
+    "instance-id: " + identity.name + "-vm-" + spec.name,
     "local-hostname: " + spec.name,
   ];
   return lines.join("\n") + "\n";

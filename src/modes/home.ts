@@ -6,6 +6,7 @@ import { Renderer, TRoot, Terminal, frames, mount } from "@lightstart/light/nati
 import { HomeModel, HomeOptions } from "../home/model.ts";
 import { HomeScreen, HomeInput, VtPane } from "../home/screen.ts";
 import { Store } from "../services/store.ts";
+import { identity } from "../kit/identity.ts";
 
 export const matches = (argv: readonly string[]): boolean => argv.includes("--home");
 
@@ -43,7 +44,7 @@ export const main = async (_argv: readonly string[]): Promise<number> => {
     frames.request();
   });
   renderer.start();
-  term.title("lightcode home");
+  term.title(identity.name + " home");
   await model.start();
   const first = model.firstToShow();
   if (first.length > 0 && model.shown.value.length === 0) await model.show(first);

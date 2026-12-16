@@ -37,6 +37,7 @@ import { palette } from "@lightstart/tui/palette.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
 import { registerWelcome } from "./onboarding.ts";
+import { identity } from "../kit/identity.ts";
 
 /** A key as the trail names it: its modifiers and name, a character only with Ctrl or Alt (what is typed stays out of the log). */
 const keyName = (e: KeyEvent): string => (e.ctrl ? "ctrl+" : "") + (e.alt ? "alt+" : "") + (e.shift ? "shift+" : "") + (e.key === "char" ? (e.ctrl || e.alt ? "char:" + e.text : "char") : e.key);
@@ -622,7 +623,7 @@ export class Shell extends View {
     for (const scope of scopes) for (const hint of k.keys.hints(scope)) if (!hints.includes(hint)) hints.push(hint);
     const composer = k.keys.hints("input");
     const text =
-      "Commands: " + commands.join(", ") + ". Keys: " + columns + ", " + hints.join(", ") + ". In the composer: " + composer.join(", ") + ". Keymap: " + this.keys.keymap.value + " (/keymap lists them; ~/.lightcode/keys.json rebinds). A press on a \"· N tools\" line shows those calls in the Tools tab, on a call there shows it whole.";
+      "Commands: " + commands.join(", ") + ". Keys: " + columns + ", " + hints.join(", ") + ". In the composer: " + composer.join(", ") + ". Keymap: " + this.keys.keymap.value + " (/keymap lists them; ~/" + identity.storeFolder + "/keys.json rebinds). A press on a \"· N tools\" line shows those calls in the Tools tab, on a call there shows it whole.";
     this.conversation.model.notice(text, "info", "", "");
     this.conversation.changed();
   }

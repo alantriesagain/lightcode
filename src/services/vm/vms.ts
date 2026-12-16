@@ -21,6 +21,7 @@ import {
   VmPaths,
   VmSpec,
 } from "./plan.ts";
+import { identity } from "../../kit/identity.ts";
 
 /** A VM as its vm.json holds it, and whether its pid answers. */
 export class VmInfo {
@@ -88,7 +89,7 @@ const stopScript = (pidPath: string): string => {
 
 const listScript = (): string => {
   return [
-    "for f in \"$HOME\"/.lightcode/vms/*/vm.json; do",
+    "for f in \"$HOME\"/" + identity.storeFolder + "/vms/*/vm.json; do",
     "  [ -f \"$f\" ] || continue",
     "  printf '@@file %s\\n' \"$f\"",
     "  cat \"$f\"",
@@ -150,7 +151,7 @@ export class VmManager {
   }
 
   get clientRoot(): string {
-    return join(this.clientHome, ".lightcode", "vms");
+    return join(this.clientHome, identity.storeFolder, "vms");
   }
 
   /**
@@ -181,7 +182,7 @@ export class VmManager {
       mkdirSync(join(this.clientRoot, "keys"), { recursive: true, mode: 0o700 });
       spawnSync(
         "ssh-keygen",
-        ["-q", "-t", "ed25519", "-N", "", "-C", "lightcode-vm-" + name, "-f", key],
+        ["-q", "-t", "ed25519", "-N", "", "-C", identity.name + "-vm-" + name, "-f", key],
         { stdio: "ignore" },
       );
     }

@@ -7,6 +7,7 @@
 // id is kept here for a later resume.
 import { listOf, num, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
 import { chunkUpdate, DiffBlock, toolCallEnd, toolCallUpdate, usageUpdate } from "@lightstart/harness/light-agent/acp/updates.ts";
+import { identity } from "../kit/identity.ts";
 
 /** A block streaming under one parent (empty for the main conversation). */
 class StreamState {
@@ -58,7 +59,10 @@ export const kindOfTool = (name: string): string => {
 };
 
 /** The title ACP shows: the tool's name, without lightcode's MCP server prefix. */
-export const titleOfTool = (name: string): string => (name.startsWith("mcp__lightcode__") ? name.slice("mcp__lightcode__".length) : name);
+export const titleOfTool = (name: string): string => {
+  const prefix = "mcp__" + identity.mcpServer + "__";
+  return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+};
 
 /** A tool result's content as text: a string, or its text blocks joined. */
 const contentText = (content: unknown): string => {
@@ -246,7 +250,8 @@ export class ClaudeStream {
       const name = call !== undefined ? call.name : "";
       let shown = text;
       let diff: DiffBlock | null = null;
-      if (!failed && (name === "mcp__lightcode__Edit" || name === "mcp__lightcode__Write")) {
+      const prefix = "mcp__" + identity.mcpServer + "__";
+      if (!failed && (name === prefix + "Edit" || name === prefix + "Write")) {
         // The toolset plugin puts an edit's change in a json block after its text.
         const at = text.lastIndexOf("```json");
         if (at >= 0) {

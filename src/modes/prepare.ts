@@ -23,6 +23,7 @@ import { WorkerProcess, WorkerResult, WorkerTransport } from "../services/worker
 import { BUILD_ID } from "../build.ts";
 import { Store } from "../services/store.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
+import { identity } from "../kit/identity.ts";
 
 const CHECK_TIMEOUT_MS = 180000;
 const STEP_TIMEOUT_MS = 600000;
@@ -149,7 +150,7 @@ export const checkRows = (check: WorkerCheck, opts: PlanOptions): string[][] => 
   const rows: string[][] = [];
   rows.push(["ssh", "ok", check.os + " " + check.arch]);
   const lcReady = check.lightcodePath.length > 0 && check.lightcodeVersion === opts.version;
-  rows.push(["lightcode", state(lcReady), check.lightcodePath.length > 0 ? check.lightcodeVersion + " at " + check.lightcodePath : "not installed (the client is " + opts.version + ")"]);
+  rows.push([identity.name, state(lcReady), check.lightcodePath.length > 0 ? check.lightcodeVersion + " at " + check.lightcodePath : "not installed (the client is " + opts.version + ")"]);
   const pluginsReady = check.pluginsVersion === opts.version;
   rows.push(["plugins", state(pluginsReady), check.pluginsVersion.length > 0 ? check.pluginsVersion : "not installed"]);
   rows.push(["node", state(check.nodeAnswers), check.nodeKind + (check.nodeActive ? ", active" : ", not active") + (check.nodeAnswers ? ", answering" : "")]);
@@ -186,11 +187,11 @@ const writeBase64 = (path: string, text: string): string =>
 /** The shell script that merges `plugins.incoming/` into `~/.lightcode/plugins/`, leaving a folder the user edited. */
 export const MERGE_PLUGINS_SCRIPT = [
   "set -e",
-  "target=\"$HOME/.lightcode/plugins\"",
-  "src=\"$HOME/.lightcode/plugins.incoming\"",
+  "target=\"$HOME/" + identity.storeFolder + "/plugins\"",
+  "src=\"$HOME/" + identity.storeFolder + "/plugins.incoming\"",
   "[ -d \"$src\" ] || { echo \"no plugins arrived in $src\" >&2; exit 1; }",
   "if command -v sha256sum >/dev/null 2>&1; then hashcmd=\"sha256sum\"; else hashcmd=\"shasum -a 256\"; fi",
-  "hash_dir() { ( cd \"$1\" && find . -type f ! -name '.lightcode-installed' ! -name '.widecode-installed' | LC_ALL=C sort | while IFS= read -r f; do printf '%s\\0' \"$f\"; cat \"$f\"; printf '\\0'; done | $hashcmd | awk '{print $1}' ); }",
+  "hash_dir() { ( cd \"$1\" && find . -type f ! -name '." + identity.name + "-installed' ! -name '.widecode-installed' | LC_ALL=C sort | while IFS= read -r f; do printf '%s\\0' \"$f\"; cat \"$f\"; printf '\\0'; done | $hashcmd | awk '{print $1}' ); }",
   "mkdir -p \"$target\"",
   "for dir in \"$src\"/*; do",
   "  [ -d \"$dir\" ] || continue",
@@ -198,13 +199,13 @@ export const MERGE_PLUGINS_SCRIPT = [
   "  to=\"$target/$id\"",
   "  shash=$(hash_dir \"$dir\")",
   "  mark=''",
-  "  if [ -f \"$to/.lightcode-installed\" ]; then mark=$(cat \"$to/.lightcode-installed\"); fi",
+  "  if [ -f \"$to/." + identity.name + "-installed\" ]; then mark=$(cat \"$to/." + identity.name + "-installed\"); fi",
   "  if [ -d \"$to\" ] && [ -z \"$mark\" ]; then echo \"left $id (yours)\"; continue; fi",
   "  if [ -n \"$mark\" ] && [ \"$(hash_dir \"$to\")\" != \"$mark\" ]; then echo \"left $id (edited since it was installed)\"; continue; fi",
   "  if [ \"$mark\" = \"$shash\" ]; then continue; fi",
   "  rm -rf \"$to\"",
   "  cp -R \"$dir\" \"$to\"",
-  "  printf '%s\\n' \"$shash\" > \"$to/.lightcode-installed\"",
+  "  printf '%s\\n' \"$shash\" > \"$to/." + identity.name + "-installed\"",
   "  echo \"installed $id\"",
   "done",
   "rm -rf \"$src\"",
@@ -212,19 +213,19 @@ export const MERGE_PLUGINS_SCRIPT = [
 
 const nodeLines = (check: WorkerCheck): string[] => {
   if (check.nodeKind === "launchd") {
-    const path = "$HOME/Library/LaunchAgents/dev.lightcode.node.plist";
+    const path = "$HOME/Library/LaunchAgents/dev." + identity.name + ".node.plist";
     return [
       writeBase64(path, nodePlist(check.home.length > 0 ? check.home : "$HOME")),
       "launchctl bootout gui/$(id -u) " + path + " >/dev/null 2>&1 || true",
       "launchctl bootstrap gui/$(id -u) " + path,
     ];
   }
-  const path = "$HOME/.config/systemd/user/lightcode-node.service";
+  const path = "$HOME/.config/systemd/user/" + identity.name + "-node.service";
   return [
     writeBase64(path, nodeUnit()),
     "systemctl --user daemon-reload",
     "loginctl enable-linger \"$USER\" >/dev/null 2>&1 || true",
-    "systemctl --user enable --now lightcode-node.service",
+    "systemctl --user enable --now " + identity.name + "-node.service",
   ];
 };
 
@@ -233,13 +234,13 @@ const runStep = async (step: PrepareStep, transport: WorkerTransport, runner: Pr
     runner.out("  skipped: run the commands above on the worker");
     return false;
   }
-  if (step.kind === "lightcode") {
-    const copied = await transport.scp(opts.binary.path, "lightcode.new", STEP_TIMEOUT_MS);
+  if (step.kind === identity.name) {
+    const copied = await transport.scp(opts.binary.path, identity.name + ".new", STEP_TIMEOUT_MS);
     if (copied.code !== 0) {
       runner.err("lightcode: " + (copied.err.length > 0 ? copied.err : "scp failed"));
       return false;
     }
-    const moved = await transport.ssh("mkdir -p \"$HOME/.local/bin\" && chmod +x \"$HOME/lightcode.new\" && mv \"$HOME/lightcode.new\" \"$HOME/.local/bin/lightcode\"", STEP_TIMEOUT_MS);
+    const moved = await transport.ssh("mkdir -p \"$HOME/.local/bin\" && chmod +x \"$HOME/" + identity.name + ".new\" && mv \"$HOME/" + identity.name + ".new\" \"$HOME/.local/bin/" + identity.name + "\"", STEP_TIMEOUT_MS);
     if (moved.code !== 0) {
       runner.err("lightcode: " + (moved.err.length > 0 ? moved.err : "move failed"));
       return false;
@@ -249,12 +250,12 @@ const runStep = async (step: PrepareStep, transport: WorkerTransport, runner: Pr
   if (step.kind === "plugins") {
     // scp -r into a folder that exists would nest the copy inside it: start from none. The path is
     // relative to the worker's home, where the merge script reads it.
-    const cleared = await transport.ssh("rm -rf \"$HOME/.lightcode/plugins.incoming\" && mkdir -p \"$HOME/.lightcode\"", STEP_TIMEOUT_MS);
+    const cleared = await transport.ssh("rm -rf \"$HOME/" + identity.storeFolder + "/plugins.incoming\" && mkdir -p \"$HOME/" + identity.storeFolder + "\"", STEP_TIMEOUT_MS);
     if (cleared.code !== 0) {
       runner.err("plugins: " + (cleared.err.length > 0 ? cleared.err : "could not make ~/.lightcode"));
       return false;
     }
-    const copied = await transport.scp(opts.pluginsDir, ".lightcode/plugins.incoming", STEP_TIMEOUT_MS);
+    const copied = await transport.scp(opts.pluginsDir, identity.storeFolder + "/plugins.incoming", STEP_TIMEOUT_MS);
     if (copied.code !== 0) {
       runner.err("plugins: " + (copied.err.length > 0 ? copied.err : "scp failed"));
       return false;

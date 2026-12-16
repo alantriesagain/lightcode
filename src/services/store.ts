@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { StateFile } from "@lightstart/kernel/settings.ts";
 import { LimitsStore } from "./limits.ts";
 import { TrustStore } from "./trust.ts";
+import { identity } from "../kit/identity.ts";
 
 /** A plugin's section as a new config.json gets it. */
 export class PluginDefault {
@@ -231,8 +232,8 @@ export class Store {
   }
 
   static defaultRoot(): string {
-    const env = process.env["LIGHTCODE_HOME"] ?? "";
-    return env.length > 0 ? env : join(homedir(), ".lightcode");
+    const env = process.env[identity.storeEnv] ?? "";
+    return env.length > 0 ? env : join(homedir(), identity.storeFolder);
   }
 
   /**
@@ -280,10 +281,10 @@ export class Store {
         stayed++;
         continue;
       }
-      const target = join(folder, ".lightcode", "sessions", name);
+      const target = join(folder, identity.projectFolder, "sessions", name);
       if (existsSync(target)) continue;
       try {
-        mkdirSync(join(folder, ".lightcode", "sessions"), { recursive: true });
+        mkdirSync(join(folder, identity.projectFolder, "sessions"), { recursive: true });
         writeFileSync(target, raw);
       } catch {
         stayed++;
@@ -494,7 +495,7 @@ export class Store {
 
   /** Make `folder`'s .lightcode/ ignore itself in git (`create`: make the folder when it is missing). */
   ignoreIn(folder: string, create: boolean): void {
-    const dir = join(folder, ".lightcode");
+    const dir = join(folder, identity.projectFolder);
     const ignore = join(dir, ".gitignore");
     if (existsSync(ignore) || (!create && !existsSync(dir))) return;
     try {
@@ -514,7 +515,7 @@ export class Store {
   saveTaskTranscript(folder: string, session: string, call: string, text: string): boolean {
     const path = this.taskPath(folder, session, call);
     try {
-      mkdirSync(join(folder, ".lightcode", "tasks", this.taskPart(session)), { recursive: true });
+      mkdirSync(join(folder, identity.projectFolder, "tasks", this.taskPart(session)), { recursive: true });
       writeAtomic(path, text);
       return true;
     } catch {
@@ -527,7 +528,7 @@ export class Store {
   }
 
   private taskPath(folder: string, session: string, call: string): string {
-    return join(folder, ".lightcode", "tasks", this.taskPart(session), this.taskPart(call) + ".jsonl");
+    return join(folder, identity.projectFolder, "tasks", this.taskPart(session), this.taskPart(call) + ".jsonl");
   }
 
   limits(agent = "claude"): Limits {

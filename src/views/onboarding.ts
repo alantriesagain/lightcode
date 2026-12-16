@@ -16,6 +16,7 @@ import kernelController from "../controllers/kernel.ts";
 import keymapController from "../controllers/keymap.ts";
 import screenController from "../controllers/screen.ts";
 import sessionController from "../controllers/session.ts";
+import { identity } from "../kit/identity.ts";
 
 /** A plugin file of a project folder as the trust question lists it: its path from the folder, the ids it registers, why it does not load ("" when it does). */
 export class ProjectFile {
@@ -105,7 +106,7 @@ export const welcomeText = (kernel: Kernel): string => {
     "Type a message and Enter sends it; Shift+Enter adds a line; @ completes a file's path, and an image's path attaches it. " + label("app.interrupt") + " interrupts a turn; " + label("app.quit") + " clears the message; with it empty, the first press asks again and the second within 2 s quits. " +
     "/help lists every key and command, /model and /effort choose, /plan toggles plan mode, /keymap changes the keys. " +
     "Without a choice, the agent is lightcode's own light agent when a model provider has a key, else Claude Code when the claude CLI is found, else the light agent. " +
-    "A folder is used once you trust it (/trust), and its .lightcode/ is its project folder, with plugins and a prompt of its own: /harness shows it, /harness init starts one. /welcome shows this again."
+    "A folder is used once you trust it (/trust), and its " + identity.projectFolder + "/ is its project folder, with plugins and a prompt of its own: /harness shows it, /harness init starts one. /welcome shows this again."
   );
 };
 
@@ -154,8 +155,8 @@ const carriesText = (c: FolderCarries): string => {
   if (c.agentFiles.length > 0) parts.push("the agent reads " + c.agentFiles.join(", "));
   const project: string[] = [];
   for (const f of c.projectFiles) project.push(f.file + " (" + (f.error.length > 0 ? "does not load: " + f.error : f.ids.length > 0 ? f.ids.join(", ") : "no plugin") + ")");
-  if (c.promptLength > 0) project.push(".lightcode/prompt.md (" + String(c.promptLength) + " characters)");
-  if (c.configKeys.length > 0) project.push(".lightcode/config.json (" + c.configKeys.join(", ") + ")");
+  if (c.promptLength > 0) project.push(identity.projectFolder + "/prompt.md (" + String(c.promptLength) + " characters)");
+  if (c.configKeys.length > 0) project.push(identity.projectFolder + "/config.json (" + c.configKeys.join(", ") + ")");
   if (project.length > 0) parts.push("lightcode runs its project folder: " + project.join(", "));
   return parts.join("; ");
 };
@@ -168,7 +169,7 @@ export const askTrust = (carries: FolderCarries, onTrust: () => void, onLookOnly
   const agent = sessionController.current.conversation.agent.name();
   const what = carriesText(carries);
   const question =
-    "Do you trust this folder, " + folderController.current.workspace.folder + "? Trusted, " + agent + " works here with your permission rules and nothing else asked, reads the folder's instruction files, settings and hooks, and runs its MCP servers; the folder's own project folder (.lightcode) runs inside lightcode, with your files and processes" +
+    "Do you trust this folder, " + folderController.current.workspace.folder + "? Trusted, " + agent + " works here with your permission rules and nothing else asked, reads the folder's instruction files, settings and hooks, and runs its MCP servers; the folder's own project folder (" + identity.projectFolder + ") runs inside lightcode, with your files and processes" +
     (what.length > 0 ? ". It carries: " + what : "") +
     ". A repository you cloned may carry files you did not write. Your answer holds on every launch here.";
   askOne(

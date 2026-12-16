@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { listOf, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
 import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
 import { ClaudeEnd, ClaudeStream, kindOfTool } from "./stream-json.ts";
+import { identity } from "../kit/identity.ts";
 
 /** What the bridge starts, and the arguments a test puts after them. */
 export class ClaudeAcpOptions {
@@ -134,7 +135,7 @@ export class ClaudeAcpBridge {
 
   private incoming(m: Incoming): void {
     if (m.method === "initialize") {
-      this.server.answer(m.idText, '{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"mcpCapabilities":{"http":true},"promptCapabilities":{"image":true},"sessionCapabilities":{"resume":{}}},"authMethods":[],"agentInfo":{"name":"lightcode-claude","version":"1"}}');
+      this.server.answer(m.idText, '{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"mcpCapabilities":{"http":true},"promptCapabilities":{"image":true},"sessionCapabilities":{"resume":{}}},"authMethods":[],"agentInfo":{"name":"' + identity.name + '-claude","version":"1"}}');
       return;
     }
     if (m.method === "session/new") {
@@ -212,7 +213,7 @@ export class ClaudeAcpBridge {
   /** The map of this bridge's session ids to Claude's, in the worker folder so it survives a
    * restart of the mode. */
   private mapPath(folder: string): string {
-    return join(folder, ".lightcode-bridge.json");
+    return join(folder, identity.projectFolder + "-bridge.json");
   }
 
   private savedId(folder: string, id: string): string {
@@ -244,7 +245,7 @@ export class ClaudeAcpBridge {
 
   /** The temp folder this session's files go in, made on first use. */
   private tempDir(s: BridgeSession): string {
-    if (s.configDir.length === 0) s.configDir = mkdtempSync(join(tmpdir(), "lightcode-claude-"));
+    if (s.configDir.length === 0) s.configDir = mkdtempSync(join(tmpdir(), identity.name + "-claude-"));
     return s.configDir;
   }
 
@@ -402,7 +403,7 @@ export class ClaudeAcpBridge {
     const id = str(record.request_id);
     const tool = str(request.tool_name);
     const input = request.input === undefined ? null : request.input;
-    if (tool.startsWith("mcp__lightcode__")) {
+    if (tool.startsWith("mcp__" + identity.mcpServer + "__")) {
       this.allow(s, id, input);
       return;
     }

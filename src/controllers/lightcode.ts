@@ -40,6 +40,7 @@ import logger from "./log.ts";
 import run from "./run.ts";
 import session from "./session.ts";
 import settings from "./settings.ts";
+import { identity } from "../kit/identity.ts";
 
 /** How often the log says the run is alive. */
 const ALIVE_MS = 5 * 60 * 1000;
@@ -71,7 +72,7 @@ export class LightcodeController extends Controller {
   private closed = true;
 
   constructor() {
-    super("lightcode");
+    super(identity.name);
   }
 
   /** This start's store and config.json (none for a test's run). */

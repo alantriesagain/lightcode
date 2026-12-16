@@ -3,6 +3,7 @@
 // can put in place: the OS and architecture, lightcode and its built-in plugins, the node, git,
 // ripgrep, the agents and their logins, and the light agent providers with keys.
 import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
+import { identity } from "../../kit/identity.ts";
 
 /** What the check found on the worker. */
 export class WorkerCheck {
@@ -43,22 +44,22 @@ export const CHECK_SCRIPT = lines([
   "say arch \"$(uname -m 2>/dev/null)\"",
   "say home \"$HOME\"",
   "lc=\"\"",
-  "if [ -x \"$HOME/.local/bin/lightcode\" ]; then lc=\"$HOME/.local/bin/lightcode\"; else lc=$(command -v lightcode 2>/dev/null); fi",
+  "if [ -x \"$HOME/.local/bin/" + identity.name + "\" ]; then lc=\"$HOME/.local/bin/" + identity.name + "\"; else lc=$(command -v " + identity.name + " 2>/dev/null); fi",
   "say lightcode_path \"$lc\"",
   "if [ -n \"$lc\" ]; then say lightcode_version \"$(\"$lc\" --version 2>/dev/null | head -n 1)\"; fi",
   "pv=\"\"",
-  "for f in \"$HOME/.lightcode/plugins\"/*/.lightcode-build; do if [ -f \"$f\" ]; then pv=$(head -n 1 \"$f\"); break; fi; done",
+  "for f in \"$HOME/" + identity.storeFolder + "/plugins\"/*/.lightcode-build; do if [ -f \"$f\" ]; then pv=$(head -n 1 \"$f\"); break; fi; done",
   "say plugins_version \"$pv\"",
   "osn=$(uname -s 2>/dev/null)",
   "if [ \"$osn\" = \"Darwin\" ]; then",
   "  say node_kind launchd",
-  "  if launchctl list dev.lightcode.node >/dev/null 2>&1; then say node_active yes; else say node_active no; fi",
+  "  if launchctl list dev." + identity.name + ".node >/dev/null 2>&1; then say node_active yes; else say node_active no; fi",
   "else",
   "  say node_kind systemd",
-  "  if systemctl --user is-active lightcode-node.service >/dev/null 2>&1; then say node_active yes; else say node_active no; fi",
+  "  if systemctl --user is-active " + identity.name + "-node.service >/dev/null 2>&1; then say node_active yes; else say node_active no; fi",
   "fi",
   "na=no",
-  "hs=\"$HOME/.lightcode/hub/hub.json\"",
+  "hs=\"$HOME/" + identity.storeFolder + "/hub/hub.json\"",
   "if [ -f \"$hs\" ] && command -v curl >/dev/null 2>&1; then",
   "  hp=$(sed -n 's/.*\"port\"[ ]*:[ ]*\\([0-9][0-9]*\\).*/\\1/p' \"$hs\" | head -n 1)",
   "  ht=$(sed -n 's/.*\"token\"[ ]*:[ ]*\"\\([^\"]*\\)\".*/\\1/p' \"$hs\" | head -n 1)",

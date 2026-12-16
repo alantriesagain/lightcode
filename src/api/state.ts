@@ -4,6 +4,7 @@ import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, strs, json, answer, answerText, objectText, refuse, listText } from "./values.ts";
+import { identity } from "../kit/identity.ts";
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerState = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
@@ -22,6 +23,10 @@ export const answerState = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
     case "state.harness": {
       const la = h.harness.lightAgent;
       const v: unknown = { name: h.harness.name, title: h.harness.title, lightAgent: { prompt: la.prompt, tools: la.tools, context: la.context } };
+      return answer(v);
+    }
+    case "state.app": {
+      const v: unknown = { name: identity.name, mcpServer: identity.mcpServer, projectFolder: identity.projectFolder };
       return answer(v);
     }
     case "state.note":
@@ -108,6 +113,7 @@ export const NAMESPACE_STATE = new PreludePart("state", `        folder: () => c
         info: () => call("state.info"),
         real: () => call("state.real"),
         harness: () => call("state.harness"),
+        app: () => call("state.app"),
         note: () => call("state.note"),
         message: () => call("state.message"),
         keymap: () => call("state.keymap"),

@@ -21,6 +21,7 @@ import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRec
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
 import { Workers, WORKERS_INTERVAL_MS } from "./workers.ts";
+import { identity } from "../kit/identity.ts";
 
 const MAX_BODY = 1048576;
 /** How long one session gets to answer with its open requests; past it, that session is skipped. */
@@ -277,7 +278,7 @@ export class Hub {
     change.id = l.task;
     change.state = state;
     change.note = note;
-    change.by = "lightcode";
+    change.by = identity.name;
     if (!hadSession) {
       change.sessions = sessions;
       change.hasSessions = true;

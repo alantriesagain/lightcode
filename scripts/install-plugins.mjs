@@ -12,11 +12,14 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 
+// Kept in step with src/kit/identity.ts (the app identity's name); left literal because the script runs under node.
 const MARK = ".lightcode-installed";
 /** The mark widecode wrote, read in place of MARK until the folder is installed again. */
 const OLD_MARK = ".widecode-installed";
+// Kept in step with src/kit/identity.ts (the app identity's name); left literal because the script runs under node.
 const STAMP = ".lightcode-build";
 const source = "dist/plugins";
+// These are the app identity's storeEnv, storeFolder, name and projectFolder values (src/kit/identity.ts); the script runs under node and cannot import the compiled TypeScript.
 const ownHome = (process.env.LIGHTCODE_HOME ?? "").length === 0;
 const home = ownHome ? join(homedir(), ".lightcode") : process.env.LIGHTCODE_HOME;
 // lightcode was widecode: its store moves to the new name before anything is written there, as the

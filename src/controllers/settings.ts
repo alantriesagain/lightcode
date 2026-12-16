@@ -11,6 +11,7 @@ import { moveOldStore } from "../services/rename.ts";
 import { Config, PluginDefault, Store } from "../services/store.ts";
 import log from "./log.ts";
 import run from "./run.ts";
+import { identity } from "../kit/identity.ts";
 
 /** One start's settings. */
 export class Settings {
@@ -32,7 +33,7 @@ export class SettingsController extends Controller {
     const s = new Settings();
     this.current = s;
     if (!run.current.real) return null;
-    const ownHome = (process.env["LIGHTCODE_HOME"] ?? "").length === 0;
+    const ownHome = (process.env[identity.storeEnv] ?? "").length === 0;
     // widecode's store, ~/.widecode, becomes this one by a rename, before anything opens it.
     const renamed = ownHome && !app.args.flag("ephemeral") ? moveOldStore(Store.defaultRoot()) : "";
     const store = app.args.flag("ephemeral") ? null : new Store(Store.defaultRoot());

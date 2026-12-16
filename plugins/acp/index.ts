@@ -459,7 +459,7 @@ class SubagentRun {
       return this.promise;
     }
     this.proc = p;
-    this.rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "lightcode", version: String(lightcode.version) } }, (_result, error) => {
+    this.rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: this.api.state.app().name, version: String(lightcode.version) } }, (_result, error) => {
       if (error.length > 0) {
         this.fail(error);
         return;
@@ -570,7 +570,7 @@ class SubagentRun {
   }
 
   private newSession(prompt: string): void {
-    const servers: unknown[] = this.mcpPort > 0 && this.servedUrl.length > 0 ? [{ type: "http", name: "lightcode", url: this.servedUrl, headers: this.mcpHeaders }] : [];
+    const servers: unknown[] = this.mcpPort > 0 && this.servedUrl.length > 0 ? [{ type: "http", name: this.api.state.app().mcpServer, url: this.servedUrl, headers: this.mcpHeaders }] : [];
     this.rpc("session/new", { cwd: this.cwd, mcpServers: servers }, (result, error) => {
       if (result === null) {
         this.fail(error.length > 0 ? error : "no session");

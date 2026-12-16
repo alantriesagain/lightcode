@@ -28,6 +28,7 @@ import { PluginProcess } from "@lightstart/plugins/process.ts";
 import { INSTALLED } from "@lightstart/harness/light-agent/paths.ts";
 import { PluginSource, foldersOf, isFolderPlugin, moduleFilesOf, printOf, sourcesIn } from "@lightstart/plugins/sources.ts";
 import { PRELUDE } from "./prelude.ts";
+import { identity } from "../kit/identity.ts";
 import { BUILD_VERSION } from "./build-info.ts";
 import { fromOtherBuild, stampedBuild } from "./build-stamp.ts";
 import { PluginTable } from "./registry.ts";
@@ -258,7 +259,7 @@ export class JsRuntime extends Bridge {
   callingReg = 0;
   private reloadAfter = false;
   /** lightcode's MCP server: the tools plugins add, for the agents (it listens once an agent's plugin asks where). */
-  readonly mcp = new McpServer("lightcode");
+  readonly mcp = new McpServer(identity.mcpServer);
   /** The core side of a plugin's calls. */
   readonly router: HostRouter;
   /** What ends a tool call whose agent cancelled it, by the MCP call's id. */

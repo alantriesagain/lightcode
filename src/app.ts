@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { defineApp } from "@lightstart/app";
 import { projectFolder } from "./services/rename.ts";
 import { Store } from "./services/store.ts";
+import { identity } from "./kit/identity.ts";
 
 export default defineApp({
   name: "lightcode",
@@ -22,21 +23,21 @@ export default defineApp({
     task: { description: "The task this session works on (a task id in the folder's project)" },
     open: { description: "A file to show at start, relative to the folder" },
     prompt: { description: "A message to send as the session's first, once the folder is trusted" },
-    log: { description: "The log's file (default: one of this run's own in ~/.lightcode/logs, as config.json's \"log\" says)" },
+    log: { description: "The log's file (default: one of this run's own in ~/" + identity.storeFolder + "/logs, as config.json's \"log\" says)" },
     "no-log": { flag: true, description: "Log to no file (stdout is the screen)" },
     selftest: { description: "A scripted check (selftest.ts)" },
     "fake-fixture": { description: "The fixture the fake CLI replays" },
     ephemeral: { flag: true, description: "Sessions are not saved (--no-session-persistence)" },
     trust: { flag: true, description: "Trust the folder for this run" },
     harness: { description: "The kind of work: coding (default), assistant or jobs; else the trusted folder's or the user's config.json \"harness\"" },
-    assistant: { flag: true, description: "Open lightcode as the assistant, in its own folder (~/.lightcode/assistant)" },
+    assistant: { flag: true, description: "Open lightcode as the assistant, in its own folder (~/" + identity.storeFolder + "/assistant)" },
   },
   stores: {
     main: {
       adapter: (args) => (args.flag("ephemeral") ? "memory" : "jsonl"),
       at: (args) =>
         args.flag("assistant")
-          ? join(Store.defaultRoot(), "assistant", ".lightcode")
+          ? join(Store.defaultRoot(), "assistant", identity.projectFolder)
           : projectFolder(resolve(args.string("dir") ?? process.cwd())),
     },
   },

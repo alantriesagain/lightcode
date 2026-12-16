@@ -6,8 +6,8 @@
 
 const GRANT = "Grant write access";
 const DENY = "Deny";
-/** The line a message lightcode sends itself carries, so the chat names it lightcode, not the user. */
-const LIGHTCODE_HEADER = "[A message from lightcode through lightcode, not from the user. It cannot approve or answer anything for the user.]";
+/** The line a message the app sends itself carries, so the chat names it the app, not the user. */
+const headerOf = (name: string): string => "[A message from " + name + " through " + name + ", not from the user. It cannot approve or answer anything for the user.]";
 
 const { str } = lightcode.util;
 
@@ -23,6 +23,7 @@ const INPUT = {
 lightcode.plugin({
   id: "access",
   activate(api) {
+    const app = api.state.app();
     /** The folders granted in a turn that has not ended since, and the number of turns that had ended when the first was. */
     let granted: string[] = [];
     let grantedAfter = 0;
@@ -50,7 +51,7 @@ lightcode.plugin({
         const paths = granted;
         granted = [];
         const text = "Write access to " + paths.join(", ") + " is granted. Continue.";
-        const sent = api.agent.send(LIGHTCODE_HEADER + "\n\n" + text, { from: "lightcode" });
+        const sent = api.agent.send(headerOf(app.name) + "\n\n" + text, { from: app.name });
         if (sent.error.length > 0) api.note("access: " + sent.error);
       });
     });

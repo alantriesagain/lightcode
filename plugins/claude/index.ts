@@ -68,6 +68,7 @@ const SKIP_RECORDS = ['{"type":"file-history-snapshot"', '{"type":"file-history-
 // The agent: the CLI's process, the session's history, the bookkeeping kept in lightcode's store.
 
 const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: string, keepSubagents: boolean): lightcode.AgentAdapter => {
+  const app = api.state.app();
   let proc: lightcode.ProcessHandle | null = null;
   let processes = 0;
   /** lightcode's MCP server as this plugin's agent sees it, and whether the CLI restarts at the turn's end to pick up a change to the project folder. */
@@ -663,13 +664,13 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     // start: the config goes inline this once, and the core writes the file again for the next.
     const fileGone = s !== null && s.file.length > 0 && api.fs.stat(s.file) === null;
     if (fileGone) refreshServer();
-    if (s !== null) command.push("--mcp-config", s.file.length > 0 && !fileGone ? s.file : JSON.stringify({ mcpServers: { lightcode: { type: "http", url: s.url, headers: Object.fromEntries(s.headers.map((h) => [h.name, h.value])) } } }));
+    if (s !== null) command.push("--mcp-config", s.file.length > 0 && !fileGone ? s.file : JSON.stringify({ mcpServers: { [app.mcpServer]: { type: "http", url: s.url, headers: Object.fromEntries(s.headers.map((h) => [h.name, h.value])) } } }));
     // The acp plugin offers lightcode's Task: /subagents says which subagents run, Claude Code's own,
     // lightcode's Task, or both, and the other's tools step aside.
     const subagents = chosenSubagents();
     const offered = subagentTasks().offered;
     if (offered && subagents.mode === "lightcode") command.push("--disallowedTools", "Task,Agent,TaskStop,SendMessage");
-    else if (offered && subagents.mode === "claude") command.push("--disallowedTools", "mcp__lightcode__Task,mcp__lightcode__TaskStop,mcp__lightcode__SendMessage");
+    else if (offered && subagents.mode === "claude") command.push("--disallowedTools", "mcp__" + app.mcpServer + "__Task,mcp__" + app.mcpServer + "__TaskStop,mcp__" + app.mcpServer + "__SendMessage");
     // Recorded once per session by default, the prompt would stay as the first launch had it: off, a changed prompt.md reaches a resumed session.
     if (o.systemPrompt.length > 0) command.push("--append-system-prompt", o.systemPrompt, "--system-prompt-snapshot", "off");
     // Claude Code enforces them: a deny rule blocks in every mode, an ask rule prompts (here, over stdio) in every mode.

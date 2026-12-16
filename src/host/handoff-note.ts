@@ -3,6 +3,7 @@
 import type { SessionController } from "./session.ts";
 import { buildHandoffNote } from "@lightstart/harness/conversation/handoff-note.ts";
 import { fromHeader } from "../hub/protocol.ts";
+import { identity } from "../kit/identity.ts";
 
 /** Send agent `to` the handoff note for session `s`, handed over from agent `from`. */
 export const sendHandoffNote = (s: SessionController, from: string, _to: string): void => {
@@ -14,5 +15,5 @@ export const sendHandoffNote = (s: SessionController, from: string, _to: string)
   const transcript = records.transcript(id, s.conversation.folder);
   const note = buildHandoffNote(transcript, journal.meta.summary, from, s.conversation.folder);
   if (note.length === 0) return;
-  s.conversation.send(fromHeader("lightcode handoff") + "\n\n" + note, [], "handoff");
+  s.conversation.send(fromHeader(identity.name + " handoff") + "\n\n" + note, [], "handoff");
 };

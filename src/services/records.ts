@@ -16,6 +16,7 @@ import { AgentHeld, IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL
 import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
+import { identity } from "../kit/identity.ts";
 
 /** How long a miss in the agent session index waits before the store is read again (ms). */
 const REINDEX_MS = 5000;
@@ -687,8 +688,8 @@ export class Records extends JournalSink {
     const real = realPath(folder);
     const marker = this.markerPath(folder);
     if (!existsSync(marker)) {
-      this.importSessions(join(folder, ".lightcode", "sessions.jsonl"), project, real, false);
-      const dir = join(folder, ".lightcode", "sessions");
+      this.importSessions(join(folder, identity.projectFolder, "sessions.jsonl"), project, real, false);
+      const dir = join(folder, identity.projectFolder, "sessions");
       if (existsSync(dir)) {
         let names: string[] = [];
         try {
@@ -701,7 +702,7 @@ export class Records extends JournalSink {
           this.importSessions(join(dir, name), project, real, true);
         }
       }
-      const oldHistory = join(folder, ".lightcode", "history.jsonl");
+      const oldHistory = join(folder, identity.projectFolder, "history.jsonl");
       if (existsSync(oldHistory)) {
         const target = join(this.historyPath(project.id), "history.jsonl");
         try {
@@ -715,7 +716,7 @@ export class Records extends JournalSink {
     }
     const skillsMarker = marker + ".skills";
     if (!existsSync(skillsMarker)) {
-      this.importSkills(join(folder, ".lightcode", "skills.jsonl"));
+      this.importSkills(join(folder, identity.projectFolder, "skills.jsonl"));
       this.writeMarker(skillsMarker, real);
     }
   }

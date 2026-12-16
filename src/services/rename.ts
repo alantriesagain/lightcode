@@ -4,6 +4,7 @@
 import { existsSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { identity } from "../kit/identity.ts";
 
 /** The store's and a project's folder name before the rename. */
 const OLD = ".widecode";
@@ -24,7 +25,7 @@ export const moveOldStore = (root: string, home: string = homedir()): string => 
 
 /** Project `dir`'s .lightcode/, its .widecode/ moved there first if that is all it has. */
 export const projectFolder = (dir: string): string => {
-  const now = join(dir, ".lightcode");
+  const now = join(dir, identity.projectFolder);
   moveOnce(join(dir, OLD), now);
   return now;
 };

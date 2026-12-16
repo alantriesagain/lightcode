@@ -22,6 +22,7 @@ const ALL_MAX = 128 * 1024;
 
 export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCalls: TaskCalls): lightcode.AgentAdapter => {
   const id = agentId(rawId);
+  const app = api.state.app();
   const entries: Record<string, Entry> = {};
   entries[id] = entry;
   let proc: lightcode.ProcessHandle | null = null;
@@ -360,7 +361,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     const todos = list(input?.todos);
     const subagent = input !== null && typeof input.subagent_type === "string";
     // One of lightcode's tools, as the agent names it after the server (opencode's lightcode_AskUser).
-    const tool = own.find((t) => title === t.name || title.endsWith("lightcode_" + t.name.replace(/[^A-Za-z0-9_-]/g, "_"))) ?? null;
+    const tool = own.find((t) => title === t.name || title.endsWith(app.mcpServer + "_" + t.name.replace(/[^A-Za-z0-9_-]/g, "_"))) ?? null;
     // The agent's skill tool (opencode's `skill`, the light agent's `Skill`), the skill's name in its input.
     const announcedAs = announced && known === undefined ? title : (known?.tool ?? "");
     const skill = announcedAs.toLowerCase() === "skill" && input !== null ? str(input.name) : "";
@@ -574,10 +575,10 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
       const theirs = listed !== null ? listed.names.map((name) => facts(name)) : [];
       // lightcode's, as the agent names them after the server.
       const ours = own.map((t) => {
-        const id = "lightcode_" + t.name.replace(/[^A-Za-z0-9_-]/g, "_");
-        return { ...facts(id), name: t.name, server: "lightcode", id };
+        const id = app.mcpServer + "_" + t.name.replace(/[^A-Za-z0-9_-]/g, "_");
+        return { ...facts(id), name: t.name, server: app.mcpServer, id };
       });
-      emit({ type: "tools", tools: [...theirs, ...ours], ...(own.length > 0 ? { servers: [{ name: "lightcode", status: "connected" }] } : {}), partial: listed === null });
+      emit({ type: "tools", tools: [...theirs, ...ours], ...(own.length > 0 ? { servers: [{ name: app.mcpServer, status: "connected" }] } : {}), partial: listed === null });
       flush();
     };
     if (entry.tools.length === 0 || (mode.length === 0 && entry.tools.some((w) => w.includes("{mode}")))) return told(null);
@@ -650,7 +651,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
       (s) => {
         own = s === null ? [] : s.tools;
         if (s === null) return then([]);
-        const servers = (url: string): unknown[] => [{ type: "http", name: "lightcode", url, headers: s.headers }];
+        const servers = (url: string): unknown[] => [{ type: "http", name: app.mcpServer, url, headers: s.headers }];
         if (entry.device.length === 0) return then(servers(s.url));
         // The worker reaches the server through the reverse forward, so it gets the port ssh gave it.
         if (mcpLocalPort === 0) mcpLocalPort = portOf(s.url);
@@ -1175,7 +1176,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     proc = p;
     emit({ type: "process", state: "running" });
     const init = (): void => {
-      rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { lightcode: { ui: true } } }, clientInfo: { name: "lightcode", version: String(lightcode.version) } }, (result, error) => {
+      rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { lightcode: { ui: true } } }, clientInfo: { name: app.name, version: String(lightcode.version) } }, (result, error) => {
         if (error.length > 0) {
           notice(entry.name + " did not start", "error", error);
           failQueue();

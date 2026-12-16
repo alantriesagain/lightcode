@@ -1263,6 +1263,8 @@ declare namespace lightcode {
       real(): boolean;
       /** The harness this start is (coding, assistant): its name, the app's word in the terminal's title, and light agent's prompt, built-in tools and context file names. */
       harness(): { name: string; title: string; lightAgent: { prompt: string; tools: string[]; context: string[] } };
+      /** The app's identity: its name, its MCP server's name (tools are `mcp__<mcpServer>__<Tool>`) and its project folder's name. */
+      app(): { name: string; mcpServer: string; projectFolder: string };
       /** The status bar's message, or the key hints when there is none. */
       note(): string;
       /** The status bar's message alone, "" when there is none. */

@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf } from "@lightstart/lib/json.ts";
 import { TrustStore } from "./trust.ts";
+import { identity } from "../kit/identity.ts";
 
-const PROMPT = `You are lightcode's assistant: the one session the user talks to about all their projects. Every
-other lightcode session, in any folder, records what it does under ~/.lightcode/records: its state,
+const promptText = (): string => `You are lightcode's assistant: the one session the user talks to about all their projects. Every
+other lightcode session, in any folder, records what it does under ~/${identity.storeFolder}/records: its state,
 its turns with their cost and outcome, the notes its agent kept, its summaries, and each project's
 tasks. You read nothing up front. When a question needs the records, use the assistant's tools
 (Sessions, Session, Cost, Outcomes, Projects, Tasks) or read the files yourself; RecordsGuide says
@@ -66,7 +67,7 @@ export const prepareAssistant = (storeRoot: string): string => {
   const folder = join(storeRoot, "assistant");
   mkdirSync(folder, { recursive: true });
   new TrustStore(storeRoot).trust(folder);
-  const dir = join(folder, ".lightcode");
+  const dir = join(folder, identity.projectFolder);
   const configPath = join(dir, "config.json");
   let section: Record<string, unknown> = {};
   if (existsSync(configPath)) {
@@ -77,6 +78,6 @@ export const prepareAssistant = (storeRoot: string): string => {
   section["enabled"] = true;
   writeConfig(configPath, section);
   const promptPath = join(dir, "prompt.md");
-  if (!existsSync(promptPath)) writeAtomic(promptPath, PROMPT);
+  if (!existsSync(promptPath)) writeAtomic(promptPath, promptText());
   return folder;
 };

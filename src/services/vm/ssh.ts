@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { log } from "@lightstart/lib/log.ts";
 import { VmHost } from "./host.ts";
 import { VmInfo, VmManager } from "./vms.ts";
+import { identity } from "../../kit/identity.ts";
 
 export const isRemote = (host: string): boolean => host.length > 0 && host !== "local";
 
@@ -43,7 +44,7 @@ const SOCKET_MAX = 100;
  */
 const shortSocketDir = (): string => {
   const uid = process.getuid !== undefined ? process.getuid() : -1;
-  const dir = "/tmp/lightcode-ssh-" + String(uid);
+  const dir = "/tmp/" + identity.name + "-ssh-" + String(uid);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const st = lstatSync(dir);
