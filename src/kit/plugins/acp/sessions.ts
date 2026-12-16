@@ -26,8 +26,8 @@ const msOf = (v: unknown): number => {
 };
 
 /** Sessions as an agent lists them (session/list's, or its command's JSON), those of `folder`, newest first. */
-export const sessionsOf = (v: unknown, folder: string): lightcode.AgentSession[] => {
-  const out: lightcode.AgentSession[] = [];
+export const sessionsOf = (v: unknown, folder: string): harness.AgentSession[] => {
+  const out: harness.AgentSession[] = [];
   for (const x of list(v)) {
     const s = obj(x);
     if (s === null) continue;
@@ -48,7 +48,7 @@ interface Fresh {
   folder: string;
 }
 
-const freshOf = (api: lightcode.Api): Fresh[] => {
+const freshOf = (api: harness.Api): Fresh[] => {
   const out: Fresh[] = [];
   const kept = obj(api.settings.state());
   for (const x of list(kept?.fresh)) {
@@ -58,16 +58,16 @@ const freshOf = (api: lightcode.Api): Fresh[] => {
   return out;
 };
 
-export const rememberFresh = (api: lightcode.Api, f: Fresh): void => api.settings.setState({ fresh: [...freshOf(api).filter((k) => k.id !== f.id), f] });
+export const rememberFresh = (api: harness.Api, f: Fresh): void => api.settings.setState({ fresh: [...freshOf(api).filter((k) => k.id !== f.id), f] });
 
-export const dropFresh = (api: lightcode.Api, sid: string): void => api.settings.setState({ fresh: freshOf(api).filter((k) => k.id !== sid) });
+export const dropFresh = (api: harness.Api, sid: string): void => api.settings.setState({ fresh: freshOf(api).filter((k) => k.id !== sid) });
 
 /** This process's id (Linux), 0 when unknown; whether process `pid` runs. */
-export const ownPid = (api: lightcode.Api): number => parseInt((api.fs.text("/proc/self/stat") ?? "").split(" ")[0], 10) || 0;
-const alive = (api: lightcode.Api, pid: number): boolean => pid > 0 && api.fs.stat("/proc/" + String(pid)) !== null;
+export const ownPid = (api: harness.Api): number => parseInt((api.fs.text("/proc/self/stat") ?? "").split(" ")[0], 10) || 0;
+const alive = (api: harness.Api, pid: number): boolean => pid > 0 && api.fs.stat("/proc/" + String(pid)) !== null;
 
 /** Delete session `sid` of `entry` with its forget command, run in `folder`, the outcome noted as `what`. */
-export const deleteSession = (api: lightcode.Api, entry: Entry, folder: string, sid: string, what: string): void => {
+export const deleteSession = (api: harness.Api, entry: Entry, folder: string, sid: string, what: string): void => {
   if (entry.forget.length === 0) return;
   const words = entry.forget.map((w) => w.split("{session}").join(sid));
   if (entry.device.length > 0) {
@@ -85,7 +85,7 @@ export const deleteSession = (api: lightcode.Api, entry: Entry, folder: string, 
 };
 
 /** The sessions made and left (their lightcode process gone, or this one, which made them before it started over), but `except`, forgotten and deleted; one of an agent no longer in the section is forgotten. */
-export const sweep = (api: lightcode.Api, agents: Record<string, Entry>, except: string): void => {
+export const sweep = (api: harness.Api, agents: Record<string, Entry>, except: string): void => {
   const own = ownPid(api);
   for (const f of freshOf(api)) {
     const entry = agents[f.agent];

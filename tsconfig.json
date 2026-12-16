@@ -29,6 +29,7 @@
     "test/**/*.ts",
     "test/**/*.js",
     "scripts/**/*.js",
+    "src/kit/harness.d.ts",
     "lightcode.d.ts"
   ],
   "exclude": [

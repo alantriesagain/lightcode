@@ -7,7 +7,7 @@
 
 const NAMES = { question: "AskUser", plan: "PresentPlan" };
 
-const { list, obj, str } = lightcode.util;
+const { list, obj, str } = harness.util;
 
 const QUESTIONS = {
   type: "object",
@@ -47,14 +47,14 @@ const PLAN = {
 };
 
 /** What the user answered, for the agent. */
-const answered = (reply: lightcode.AgentReply): string => {
+const answered = (reply: harness.AgentReply): string => {
   if (reply.state === "cancelled") return "The question was withdrawn before the user answered.";
   if (reply.state !== "answered") return reply.message.length > 0 ? reply.message : "The user did not answer.";
   const lines = reply.answers.map((a) => JSON.stringify(a.question) + ": " + (a.text.length > 0 ? a.text : a.labels.join(", ")));
   return "The user answered:\n" + lines.join("\n");
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "ask",
   defaults: () => ({ names: NAMES }),
   activate(api) {

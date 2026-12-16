@@ -3,7 +3,7 @@
 // the URL to open. The section's `ports` list is forwarded when a device session starts and closed
 // when it clears ({ "plugins": { "ports": { "ports": [5173] } } }).
 
-const { num } = lightcode.util;
+const { num } = harness.util;
 
 const portsOf = (section: unknown): number[] => {
   const out: number[] = [];
@@ -16,7 +16,7 @@ const portsOf = (section: unknown): number[] => {
   return out;
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "ports",
   defaults: () => ({ ports: [] }),
   activate(api) {

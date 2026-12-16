@@ -11,8 +11,10 @@ and the agents: Claude Code, and the ones that speak ACP (opencode, the DeepSeek
 ```
 
   src/kit/plugins/  the shared built-in plugins every harness loads, a folder each: <id>/index.ts
-  plugins/        lightcode's own built-in plugins, the same layout: <id>/index.ts (both TypeScript checked against lightcode.d.ts)
-  lightcode.d.ts   the plugin API, for type checking and editors
+  plugins/        lightcode's own built-in plugins, the same layout: <id>/index.ts
+  src/kit/harness.d.ts  the kit's plugin API (the `harness` global), for type checking and editors
+  lightcode.d.ts   lightcode's own namespaces and types added to the kit's, and the `lightcode` alias, for type checking and editors
+  src/kit/api/    the kit's answers to the plugins' calls, a file per namespace
   scripts/        builtin-plugins.mjs: the plugins as files in dist/plugins and the docs into the binary (a prepare step);
                   install-plugins.mjs: the plugins into ~/.lightcode/plugins (light install's step)
   src/
@@ -66,14 +68,22 @@ plugin, the agent included, evaluates the sources again in a fresh context and s
 fires the hooks so they catch up; the conversation keeps its session, which the agent resumes on
 the next message.
 
-For editor checking, start a plugin with
+The plugin API has two type files: `src/kit/harness.d.ts` types the kit's core namespaces under
+`harness`, and `lightcode.d.ts` adds lightcode's own namespaces and types to the same namespace and
+aliases the old name `lightcode` to `harness`. A plugin may call `harness.plugin(...)`, `harness.util`
+and `harness.theme` (the kit's plugins do) or `lightcode.plugin(...)`, `lightcode.util` and
+`lightcode.theme` (lightcode's own plugins and the user's do); both names are the same global. For
+editor checking, start a plugin with `lightcode.d.ts` (it references `src/kit/harness.d.ts`):
 
 ```js
-/// <reference path="/path/to/writting-harness/lightcode.d.ts" />
+/// <reference path="/path/to/lightcode/lightcode.d.ts" />
 // @ts-check
 ```
 
 ## The life of a plugin
+
+A plugin registers with `harness.plugin(...)` or `lightcode.plugin(...)`; they are the same
+function.
 
 ```js
 lightcode.plugin({
@@ -240,7 +250,7 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 
 ## The API
 
-`lightcode.d.ts` types all of it; this is the map.
+`src/kit/harness.d.ts` and `lightcode.d.ts` together type all of it; this is the map.
 
 | Part | What it gives |
 |---|---|
@@ -261,7 +271,7 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `tools` | `add({ name, description, input, call(args) })` one of lightcode's own tools, which agents call over MCP; `server()` where lightcode's MCP server listens, for an agent's plugin to offer it, and `serverFor(names)` the same limited to the tools named (see lightcode's own tools below) |
 | `toolset` | the light agent's file and shell tools run in the session's folder for a plugin: `list()` (Read, Write, Edit, Bash, BashOutput, BashStop, Grep, Glob and LS, each with its name, description and input schema) and `run(name, input)` (a promise of `{ text, isError }`, and when it edited a file `path`, `oldText`, `newText`, `patch`); the tools follow the light agent's own rules (Edit reads first, Bash keeps its background jobs) and put no request to the user, which the plugin serving them to an agent does |
 | `records` | the session's journal and the records store: `note(tag, text, by)` keeps a note (`tag` one of `decision`, `finding`, `outcome`, `blocker`, `remember` or `user`, `by` `agent` or `user`; trimmed and cut to 2000 characters, an empty text or unknown tag refused, false when the session is not journaled); `sessions(filter)` newest first by project, folder, state, agent or updated since; `session(key, since, limit)` one session's meta and its latest events (`limit` 100, at most 200); `cost(by, since)` by project, day or session; `outcomes(since, project)`; `projects()`; `tasks(filter)` at their latest revision; `projectOf(folder)`; `guide()` (`RECORDS.md`'s text). Lists answer at most 200 rows; with no records (no store, or `--ephemeral`) they are empty |
-| `plugins` | the plugins as the runtime holds them, for the harness plugin: `list()` (every registration with its file and state, running, failed, off, replaced or stopped, and the last errors), `reload(file)` (a plugin folder's file evaluated again once the call returns; "" for every plugin), `check(code, file)` (a source evaluated in a context of its own, nothing registered: its plugins, errors and warnings), `api()` (PLUGINS.md and lightcode.d.ts as the binary carries them) |
+| `plugins` | the plugins as the runtime holds them, for the harness plugin: `list()` (every registration with its file and state, running, failed, off, replaced or stopped, and the last errors), `reload(file)` (a plugin folder's file evaluated again once the call returns; "" for every plugin), `check(code, file)` (a source evaluated in a context of its own, nothing registered: its plugins, errors and warnings), `api()` (PLUGINS.md, src/kit/harness.d.ts and lightcode.d.ts as the binary carries them) |
 | `harness` | `info()`: the project's `.lightcode/` as it stands (present, trusted, its plugin files, its prompt, its config beside the user's and the result of one over the other, the tools the agent sees) |
 | `sessions`, `store`, `titles` | the folder's sessions with the agent (their titles, first and last prompts, folder, model, time and size) and `rev()`, which moves when the agent's list changed; lightcode's record of a session; the skill runs the folder keeps (`saveSkillRun`, `skillUsage`: each skill's runs across sessions, typed, failed, the last); short titles Claude writes for Claude Code's sessions |
 | `git` | reads, as promises: `branches`, `log`, `commitFiles`, `defaultBranch`, `mergeBase`, `head`, `commitAt`, `aheadBehind(a, b)`, `rootCommit`, `remoteBranches(remote)` |
@@ -277,8 +287,8 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `clipboard` | `copy(text)`: OSC 52, or xclip/xsel/wl-copy where the terminal does not take it (config.json's `"clipboard"`); `history()`: the texts lightcode copied during this run, newest first, at most 50, in memory only |
 | `every`, `after` | a timer while the plugin runs; once, later |
 | `settings` | `section()` (its part of config.json), `state()` and `setState(value)` (kept in `~/.lightcode/state.json`) |
-| `lightcode.util` | `width`, `clip`, `clipRuns`, `pad`, `runsWidth` in terminal cells as the screen counts them; `age`, `elapsed`, `tokens`; `meter(fraction, cells, fg, opts?)` a bar: segments of `▰` and `▱` by default (`opts.empty`, the theme's `dim`, for the empty cells), eighth cells on `opts.track` (the theme's `track`) with `opts.style: "smooth"`, `segmented(labels, active, opts?)` a toggle with the active label bold on the selected background, and `segmentAt(labels, x)` the segment a press hit |
-| `lightcode.theme` | the colors the core draws with, by what they mean (`dim`, `ok`, `bad`, `warn`, `think`, `link`, `code`, `prompt`, `selected`, `track`, `shown`, `fresh`, `band`, `marks` by git mark, `selectClosed` and `selectOpen` for a select field's carets), and `spinner(now)`: a plugin drawn with them changes with the core's look (src/theme.ts) |
+| `harness.util` (`lightcode.util`) | `width`, `clip`, `clipRuns`, `pad`, `runsWidth` in terminal cells as the screen counts them; `age`, `elapsed`, `tokens`; `meter(fraction, cells, fg, opts?)` a bar: segments of `▰` and `▱` by default (`opts.empty`, the theme's `dim`, for the empty cells), eighth cells on `opts.track` (the theme's `track`) with `opts.style: "smooth"`, `segmented(labels, active, opts?)` a toggle with the active label bold on the selected background, and `segmentAt(labels, x)` the segment a press hit |
+| `harness.theme` (`lightcode.theme`) | the colors the core draws with, by what they mean (`dim`, `ok`, `bad`, `warn`, `think`, `link`, `code`, `prompt`, `selected`, `track`, `shown`, `fresh`, `band`, `marks` by git mark, `selectClosed` and `selectOpen` for a select field's carets), and `spinner(now)`: a plugin drawn with them changes with the core's look (src/theme.ts) |
 
 A row the core draws is a string or `{ bg, runs: [{ text, fg, bg, bold, dim, italic, underline }] }`;
 colors are `#rrggbb`, `0` to `255` or a name. A tab draws only the rows its window shows
@@ -410,7 +420,7 @@ process's state (`process`: `running`, `ended`). A call's facts are what the vie
 (`category`: read, edit, run, search, fetch, agent, todo, skill, other), its line (`summary`; a skill
 call's is the skill's name, which the Skills tab follows), the files it
 touches (`paths`), a command whole, a todo list, the tool it is of when its name is another
-(`tool`, so the Available tab counts it). `lightcode.d.ts` lists every event and its fields.
+(`tool`, so the Available tab counts it). `src/kit/harness.d.ts` lists every event and its fields.
 A batch happens when it is applied, unless an `at` event says when. Events from an agent the
 conversation no longer talks to are dropped.
 
@@ -738,7 +748,7 @@ again, answering what it defined and the errors it raised) and `config` (the con
 and where each part came from). The fixed paragraph names them. An agent asked to change lightcode
 reads `api`, checks and writes the file, and reads `log` and `screen` to see the effect; the core
 calls behind the tools are `plugins`, `harness` and `state` in the API table, and
-`scripts/builtin-plugins.mjs` embeds PLUGINS.md and `lightcode.d.ts` into `src/runtime/docs.ts` for `api`,
+`scripts/builtin-plugins.mjs` embeds PLUGINS.md, `src/kit/harness.d.ts` and `lightcode.d.ts` into `src/runtime/docs.ts` for `api`,
 since the installed binary ships without the repository.
 
 ### Tool permissions
@@ -899,10 +909,7 @@ line of the status section.
 
 ## Writing a built-in plugin
 
-A built-in plugin is `<dir>/<id>/index.ts`, with `<dir>` `src/kit/plugins` for the shared ones and `plugins` for lightcode's own, ending with `export {};`, typed against
-`lightcode.d.ts` (`light check`). What it needs from the core is a call in the prelude
-(`src/runtime/prelude.ts`), its answer in its namespace's `src/api/<file>.ts` and its type in
-`lightcode.d.ts` (`test/api.test.ts` checks the three agree). Its tests
+A built-in plugin is `<dir>/<id>/index.ts`, with `<dir>` `src/kit/plugins` for the shared ones and `plugins` for lightcode's own, ending with `export {};`. The shared plugins are typed against `src/kit/harness.d.ts` and call `harness.plugin(...)`; lightcode's own are typed against `lightcode.d.ts` and call `lightcode.plugin(...)` (`light check`). What it needs from the core is a call in the prelude (`src/runtime/prelude.ts`), its answer in its namespace's `src/kit/api/<file>.ts` for the core's namespaces or `src/api/<file>.ts` for lightcode's, and its type in `src/kit/harness.d.ts` or `lightcode.d.ts` (`test/api.test.ts` checks the three agree across both files). Its tests
 drive it through the app (`createLightcode`) and carry `// ffi: @lightstart/plugins/native/ffi.json` on
 their first line, so they run natively with QuickJS and under node with the stand-in. A plugin's
 agent part is tested through the light agent (`test/light-agent-extensions.test.ts`).

@@ -7,9 +7,9 @@
 // a tool says all of it in the status bar. While a subagent tab is shown, it names that subagent
 // and its task and says it does not report its tools.
 
-type Node = lightcode.PanelNode;
+type Node = harness.PanelNode;
 
-const T = lightcode.theme;
+const T = harness.theme;
 const DIM = T.dim;
 /** The list is read again at most this often as the conversation changes. */
 const REFRESH_MS = 200;
@@ -17,7 +17,7 @@ const REFRESH_MS = 200;
 /** What the mode lets a tool do, as its row says it. */
 const accessNote = (t: { access: string; scope: string }): string => (t.access === "denied" ? "denied" : t.access === "asks" ? "asks" : t.access === "limited" ? "only " + t.scope : "");
 
-lightcode.plugin({
+harness.plugin({
   id: "tools",
   activate(api) {
     api.widgets.tools({ title: "Tools", order: 0 });

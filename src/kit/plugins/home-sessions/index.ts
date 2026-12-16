@@ -29,17 +29,17 @@ const expand = (folder: string, base: string, home: string): string => {
 };
 
 /** A project id's name from the records, or the id itself. */
-const namesOf = (api: lightcode.Api): Map<string, string> => {
+const namesOf = (api: harness.Api): Map<string, string> => {
   const names = new Map<string, string>();
   for (const p of api.records.projects()) names.set(p.id, p.name.length > 0 ? p.name : p.id);
   return names;
 };
 
 /** A session's key: the hub's, else its pid as text. */
-const targetOf = (l: lightcode.LiveSession): string => (l.key.length > 0 ? l.key : String(l.pid));
+const targetOf = (l: harness.LiveSession): string => (l.key.length > 0 ? l.key : String(l.pid));
 
 /** The worker a live session has a device for, by id: the device field a newer build answers ("" before it). */
-const deviceOf = (l: lightcode.LiveSession): string => {
+const deviceOf = (l: harness.LiveSession): string => {
   const device = (l as unknown as { device?: string }).device;
   return typeof device === "string" ? device : "";
 };
@@ -53,7 +53,7 @@ const agentId = (id: string): string => {
 };
 
 /** The agents a worker can run: the ones logged in, and the light agent with its providers. */
-const agentsOf = (w: lightcode.Worker): string => {
+const agentsOf = (w: harness.Worker): string => {
   const parts: string[] = [];
   for (const a of w.agents) {
     if (agentId(a.id) === "light-agent") {
@@ -66,13 +66,13 @@ const agentsOf = (w: lightcode.Worker): string => {
 };
 
 /** A worker's line in the menu: its name, the agents it runs and its load. */
-const workerLine = (w: lightcode.Worker): string => {
+const workerLine = (w: harness.Worker): string => {
   const load = w.load.length > 0 ? w.load[0] : 0;
   const short = String(Math.round(load * 100) / 100);
   return (w.name.length > 0 ? w.name : w.id) + " · " + agentsOf(w) + " · load " + short + "/" + String(w.cpus);
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "home-sessions",
   activate(api) {
     if (api.fs.env("LIGHTCODE_IN_HOME") !== "1") return;
@@ -151,7 +151,7 @@ lightcode.plugin({
           const session = api.agent.sessionId();
           const own = session.length > 0 ? agent + "-" + session : "";
           const sorted = live.slice();
-          sorted.sort((a: lightcode.LiveSession, b: lightcode.LiveSession): number => {
+          sorted.sort((a: harness.LiveSession, b: harness.LiveSession): number => {
             const pa = names.get(a.project) ?? a.project;
             const pb = names.get(b.project) ?? b.project;
             if (pa !== pb) return pa < pb ? -1 : 1;
@@ -159,7 +159,7 @@ lightcode.plugin({
             const tb = b.title.length > 0 ? b.title : targetOf(b);
             return ta < tb ? -1 : ta > tb ? 1 : 0;
           });
-          const rows: lightcode.MenuRow[] = [];
+          const rows: harness.MenuRow[] = [];
           let overview = "";
           for (const l of sorted) if (l.assistant) overview = targetOf(l);
           if (overview.length > 0) {

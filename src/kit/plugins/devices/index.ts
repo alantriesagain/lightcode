@@ -2,7 +2,7 @@
 // to or from it, and copying the session's project to an SSH device with rsync. Each call that acts
 // on a device asks the user in the panel unless a grant covers it.
 
-const { str, num } = lightcode.util;
+const { str, num } = harness.util;
 
 const RESULT = {
   type: "object",
@@ -18,7 +18,7 @@ const ANSWER = (r: { ok: boolean; code: number; out: string; err: string; why: s
   return "exit " + String(r.code) + (body.length > 0 ? "\n" + body : "");
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "devices",
   activate(api) {
     api.tools.add({

@@ -35,9 +35,9 @@ const ALLOW_ONCE = "Allow once";
 const ALLOW_SESSION = "Allow for this session";
 const DENY = "Deny";
 
-const { obj, str } = lightcode.util;
+const { obj, str } = harness.util;
 
-lightcode.plugin({
+harness.plugin({
   id: "toolset",
   defaults: () => ({ serve: "auto" }),
   activate(api) {
@@ -113,7 +113,7 @@ lightcode.plugin({
     };
 
     /** What a result answers: its text, and an edit's diff as a JSON block after it. */
-    const answered = (r: lightcode.ToolsetResult): string => {
+    const answered = (r: harness.ToolsetResult): string => {
       const path = r.path ?? "";
       const patch = r.patch ?? "";
       if (path.length === 0 && patch.length === 0 && (r.oldText ?? "").length === 0 && (r.newText ?? "").length === 0) return r.text;

@@ -4,13 +4,13 @@
 // the composer, takes it off the queue (the composer's own text, if any, taking its place) and focuses
 // the chat; nothing sends it on its own.
 
-const T = lightcode.theme;
+const T = harness.theme;
 const DIM = T.dim;
 
-lightcode.plugin({
+harness.plugin({
   id: "queue",
   activate(api) {
-    const u = lightcode.util;
+    const u = harness.util;
     const drafts: string[] = [];
 
     /** Add `text` to the queue and say how many wait. */
@@ -47,7 +47,7 @@ lightcode.plugin({
       width: (cols) => Math.max(32, Math.min(44, Math.floor(cols / 7))),
       count: () => drafts.length,
       rows: (from, n, width) => {
-        const out: lightcode.Row[] = [];
+        const out: harness.Row[] = [];
         for (const d of drafts.slice(from, from + n)) {
           out.push({ runs: [{ text: " " + u.clip(d.replace(/\s+/g, " ").trim(), Math.max(4, width - 1)), fg: "" }] });
         }

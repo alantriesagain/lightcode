@@ -67,9 +67,9 @@ const SKIP_RECORDS = ['{"type":"file-history-snapshot"', '{"type":"file-history-
 
 // The agent: the CLI's process, the session's history, the bookkeeping kept in lightcode's store.
 
-const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: string, keepSubagents: boolean): lightcode.AgentAdapter => {
+const claudeAgent = (api: harness.Api, id: string, projects: string, config: string, keepSubagents: boolean): harness.AgentAdapter => {
   const app = api.state.app();
-  let proc: lightcode.ProcessHandle | null = null;
+  let proc: harness.ProcessHandle | null = null;
   let processes = 0;
   /** lightcode's MCP server as this plugin's agent sees it, and whether the CLI restarts at the turn's end to pick up a change to the project folder. */
   let server: { url: string; headers: { name: string; value: string }[]; tools: { name: string; category: string }[]; file: string } | null = null;
@@ -157,7 +157,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     return "";
   };
   /** Skills read already, by name (a skill's file does not move while Claude runs here), and the folder they were read for. */
-  const skillCache = new Map<string, lightcode.AgentSkill>();
+  const skillCache = new Map<string, harness.AgentSkill>();
   let skillFolder = "";
   /** Where skill `name` lives and whose it is: a plugin's (`plugin:skill`, under the plugin's path the init record gives, else among the synced skills), else the project's (under `folder`), the user's, a synced one's; "" for a bundled skill. */
   const skillFile = (name: string, plugins: unknown[], folder: string): { path: string; source: string } => {
@@ -189,10 +189,10 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     const path = synced(name);
     return { path, source: path.length > 0 ? "user" : "built-in" };
   };
-  const skillsOf = (names: string[], plugins: unknown[], folder: string): lightcode.AgentSkill[] => {
+  const skillsOf = (names: string[], plugins: unknown[], folder: string): harness.AgentSkill[] => {
     if (folder !== skillFolder) skillCache.clear();
     skillFolder = folder;
-    const out: lightcode.AgentSkill[] = [];
+    const out: harness.AgentSkill[] = [];
     for (const name of names) {
       let s = skillCache.get(name);
       if (s === undefined) {
@@ -205,7 +205,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     return out;
   };
   /** The skills on disk, before Claude says: the trusted project's, the user's and the synced ones (named as Claude names them), each with its description; Claude's bundled skills and a plugin's come with its init record. */
-  const scanSkills = (): lightcode.AgentSkill[] => {
+  const scanSkills = (): harness.AgentSkill[] => {
     const at = api.state.active().folder;
     const names: string[] = [];
     const withSkill = (dir: string): string[] => api.fs.list(dir).filter((e) => !e.file && api.fs.stat(dir + "/" + e.name + "/SKILL.md") !== null).map((e) => e.name);
@@ -264,7 +264,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     const text = JSON.stringify(f);
     if (text === sentStatus) return;
     sentStatus = text;
-    emit({ type: "info", fields: f as Partial<lightcode.StatusFields> });
+    emit({ type: "info", fields: f as Partial<harness.StatusFields> });
   };
 
   /** One record into the reader and the status; `when` the time it was written (0: now). */
@@ -619,14 +619,14 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
       const now = chosenSubagents();
       // The targets cell names the targets; this one only says which of the two runs.
       const label = now.mode === "claude" ? "Claude's own" : now.mode === "both" ? "Claude's own + Task" : "Task";
-      const runs: lightcode.Run[] = [
-        { text: "agents ", fg: lightcode.theme.dim },
-        { text: label, fg: lightcode.theme.link },
+      const runs: harness.Run[] = [
+        { text: "agents ", fg: harness.theme.dim },
+        { text: label, fg: harness.theme.link },
       ];
       if (now.mode === "claude" || now.mode === "both") {
-        if (now.model.length > 0) runs.push({ text: " " + now.model, fg: lightcode.theme.dim });
+        if (now.model.length > 0) runs.push({ text: " " + now.model, fg: harness.theme.dim });
         const effort = api.agent.effort();
-        if (effort.length > 0) runs.push({ text: " " + effort, fg: lightcode.theme.think });
+        if (effort.length > 0) runs.push({ text: " " + effort, fg: harness.theme.think });
       }
       return runs;
     },
@@ -642,7 +642,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     },
   });
 
-  const start = (o: lightcode.AgentStart): string => {
+  const start = (o: harness.AgentStart): string => {
     if (proc !== null) return "";
     // The folder as Claude's own process names it (its project folder under ~/.claude/projects): its links resolved.
     folder = api.fs.realpath(o.cwd);
@@ -798,7 +798,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
       if (gen !== retryGen) return;
       retryLast();
     });
-    const left = lightcode.util.elapsed(Math.max(0, when - now));
+    const left = harness.util.elapsed(Math.max(0, when - now));
     api.tell("retrying in " + left);
     emit({ type: "notice", text: (known ? "Retry scheduled when the limit resets · in " : "Retry scheduled in five minutes · in ") + left, tone: "info" });
     flush();
@@ -976,7 +976,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
           if (v !== null) events.push(v);
         }
         if (events.length > 0) {
-          api.conversation.subagent(callId, events as lightcode.ConversationEvent[], true);
+          api.conversation.subagent(callId, events as harness.ConversationEvent[], true);
           return true;
         }
       }
@@ -1035,7 +1035,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
       proc = null;
     },
     sessions(f) {
-      const out: lightcode.AgentSession[] = [];
+      const out: harness.AgentSession[] = [];
       const real = api.fs.realpath(f);
       const dir = projectDir(real);
       for (const e of api.fs.list(dir)) {
@@ -1058,7 +1058,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
   };
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "claude",
   defaults: () => ({ id: "claude", projects: "", configDir: "" }),
   activate(api) {

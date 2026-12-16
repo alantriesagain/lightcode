@@ -11,7 +11,7 @@
 // targets open a Select). The message cells read the status message as the core draws, so a new
 // message redraws the table by itself.
 
-type Run = lightcode.Run;
+type Run = harness.Run;
 
 interface Spec {
   segment: string;
@@ -30,7 +30,7 @@ interface Cell {
   w: number;
 }
 
-const T = lightcode.theme;
+const T = harness.theme;
 const DIM = T.dim;
 const OK = T.ok;
 const WARN = T.warn;
@@ -67,7 +67,7 @@ const COLOR = /^(#[0-9a-fA-F]{6}|[0-9]{1,3}|default|gray|grey|black|red|green|ye
 const run = (text: string, fg: string, more?: Partial<Run>): Run => ({ text, fg, ...more });
 const safeColor = (c: string): string => (COLOR.test(c) ? c : "");
 
-const { width, runsWidth, clip, clipRuns, tokens, elapsed, meter } = lightcode.util;
+const { width, runsWidth, clip, clipRuns, tokens, elapsed, meter } = harness.util;
 const percentColor = (pct: number): string => (pct < 50 ? OK : pct < 80 ? WARN : BAD);
 const bar = (pct: number): Run[] => meter(pct / 100, 8, percentColor(pct));
 /** Time until `epochSeconds` as "3h54m", "2d0h" or "12m". */
@@ -90,7 +90,7 @@ const limit = (label: string, pct: number, resets: number, now: number): Run[] =
 };
 
 /** The session's segments, from the status line input (`ctx.info`, Claude Code's shape plus lightcode's). */
-const SEGMENTS: Record<string, (ctx: lightcode.SegmentContext) => Run[]> = {
+const SEGMENTS: Record<string, (ctx: harness.SegmentContext) => Run[]> = {
   project: (ctx) =>
     ctx.busy
       ? [run(ctx.spinner, T.link, { bold: true, live: "spinner" }), run(" " + ctx.folderName, T.link, { bold: true })]
@@ -340,7 +340,7 @@ const layout = (rows: (Cell[] | Run[])[], separator: string, cells: number): Run
 };
 const isCells = (row: Cell[] | Run[]): row is Cell[] => row.length === 0 || "names" in row[0];
 
-lightcode.plugin({
+harness.plugin({
   id: "status",
   defaults: () => ({
     separator: " │ ",
@@ -358,7 +358,7 @@ lightcode.plugin({
       },
     };
     /** The title as a select field: the session's name and the caret of its picker, up while it is open. */
-    const title = (ctx: lightcode.SegmentContext): Run[] => {
+    const title = (ctx: harness.SegmentContext): Run[] => {
       const runs = SEGMENTS.title(ctx);
       if (runs.length === 0) return runs;
       const open = api.ui.choosing();
@@ -388,7 +388,7 @@ lightcode.plugin({
     for (const name of Object.keys(SEGMENTS)) {
       const draw =
         name === "mode"
-          ? (ctx: lightcode.SegmentContext): Run[] => {
+          ? (ctx: harness.SegmentContext): Run[] => {
               const approval = api.agent.approval();
               if (approval === "full") return [run("Full access", BAD)];
               if (approval === "plan") return [run("plan mode", WARN)];
@@ -439,7 +439,7 @@ lightcode.plugin({
       const draw = (cells: number): Run[][] => {
         const now = Date.now();
         const info = api.state.info();
-        const ctx: lightcode.SegmentContext = { info, folderName: api.state.active().folderName, message: api.state.message(), note: api.state.note(), busy: api.agent.running(), spinner: T.spinner(now), now };
+        const ctx: harness.SegmentContext = { info, folderName: api.state.active().folderName, message: api.state.message(), note: api.state.note(), busy: api.agent.running(), spinner: T.spinner(now), now };
         let index = 0;
         rows = [];
         for (const line of specs) {

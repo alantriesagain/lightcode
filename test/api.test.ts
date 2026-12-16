@@ -1,8 +1,9 @@
-// node-only: the test walks the repository (src/api/*.ts, src/kit/api/*.ts, src/runtime/runtime.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
+// node-only: the test walks the repository (src/api/*.ts, src/kit/api/*.ts, src/runtime/runtime.ts, src/kit/harness.d.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
 // The plugin API's three sides agree: every call the prelude makes (its built text, `call` and
 // `later`) has an answer in the runtime (a `case` in src/runtime/runtime.ts, src/api/*.ts or
-// src/kit/api/*.ts), every answer has a call, and every call's member is typed in lightcode.d.ts (in
-// its namespace's block of the Api, or as a method of what it returns, a handle's).
+// src/kit/api/*.ts), every answer has a call, and every call's member is typed (the core's in
+// src/kit/harness.d.ts, lightcode's in lightcode.d.ts, in its namespace's block of the Api or as a
+// method of what it returns, a handle's).
 import { EXT_PRELUDE } from "@lightstart/harness/light-agent/ext/prelude.ts";
 import { PRELUDE } from "../src/runtime/prelude.ts";
 import { API_ANSWERS, LIGHTCODE_NAMESPACES } from "../src/runtime/namespaces.ts";
@@ -77,33 +78,58 @@ const namesOf = (groups: { names: string[] }[]): string[] => {
 eq("every core namespace is answered under src/kit/api", namesOf(CORE_NAMESPACES).filter((n: string) => !kitAnswered.includes(n)).join(", "), "");
 eq("every lightcode namespace is answered under src/api", namesOf(LIGHTCODE_NAMESPACES).filter((n: string) => !appAnswered.includes(n)).join(", "), "");
 
-// The Api's namespaces in lightcode.d.ts, and its members typed anywhere (a handle's methods).
-const dts = read("lightcode.d.ts");
-const apiAt = dts.indexOf("interface Api {");
-ok("the Api is typed", apiAt >= 0);
-const api = blockAt(dts, dts.indexOf("{", apiAt));
+// The Api's namespaces in the two type files: the core's in src/kit/harness.d.ts, and lightcode's
+// (jobs, code, languages, files, git, peers) merged into the same namespace in lightcode.d.ts; and
+// its members typed anywhere (a handle's methods).
+const kitDts = read("src/kit/harness.d.ts");
+const appDts = read("lightcode.d.ts");
+const apiOf = (text: string): string => {
+  const at = text.indexOf("interface Api {");
+  return at >= 0 ? blockAt(text, text.indexOf("{", at)) : "";
+};
+const kitApi = apiOf(kitDts);
+const appApi = apiOf(appDts);
+ok("the Api is typed in both files", kitApi.length > 0 && appApi.length > 0);
+const appNamespaces = ["jobs", "code", "languages", "files", "git", "peers"];
+const hasNamespace = (block: string, ns: string): boolean => block.search(new RegExp("\\n    " + ns + ": \\{")) >= 0;
+eq(
+  "lightcode.d.ts types its own namespaces",
+  appNamespaces.filter((ns: string) => !hasNamespace(appApi, ns)).join(", "),
+  "",
+);
+eq(
+  "the kit's file leaves lightcode's namespaces out",
+  appNamespaces.filter((ns: string) => hasNamespace(kitApi, ns)).join(", "),
+  "",
+);
 const untyped: string[] = [];
+const misplaced: string[] = [];
 for (const name of calls) {
   const dot = name.indexOf(".");
   if (dot < 0) continue;
   const ns = name.slice(0, dot);
   const member = name.slice(dot + 1);
-  const nsAt = api.search(new RegExp("\\n    " + ns + ": \\{"));
-  const block = nsAt >= 0 ? blockAt(api, api.indexOf("{", nsAt)) : "";
+  const isApp = appNamespaces.includes(ns);
+  const apiBlock = isApp ? appApi : kitApi;
+  const typesFile = isApp ? appDts : kitDts;
+  const nsAt = apiBlock.search(new RegExp("\\n    " + ns + ": \\{"));
+  const block = nsAt >= 0 ? blockAt(apiBlock, apiBlock.indexOf("{", nsAt)) : "";
+  if (nsAt < 0) misplaced.push(name);
   const method = new RegExp("\\b" + member + "\\??\\(");
-  if (!method.test(block) && !method.test(dts)) untyped.push(name);
+  if (!method.test(block) && !method.test(typesFile)) untyped.push(name);
 }
+eq("every call's namespace is typed in its file", misplaced.join(", "), "");
 eq("every call's member is typed", untyped.join(", "), "");
 
-// The hooks: the host's table of them, lightcode.d.ts's Hook union and PLUGINS.md's `on(hook, run)` row name the same ones.
+// The hooks: the host's table of them, harness.d.ts's Hook union and PLUGINS.md's `on(hook, run)` row name the same ones.
 const hostSource = read("src/host/hooks.ts");
 const hooks = namesIn(hostSource, /new NamedHook\("([a-zA-Z]+)"/g);
-const hookUnion = /type Hook = ([^;]*);/.exec(dts);
+const hookUnion = /type Hook = ([^;]*);/.exec(kitDts);
 const typedHooks = hookUnion !== null ? namesIn(hookUnion[1], /"([a-zA-Z]+)"/g) : [];
 const docRow = /\| `on\(hook, run\)` \|([^\n]*)/.exec(read("PLUGINS.md"));
 const documented = docRow !== null ? namesIn(docRow[1], /`([a-zA-Z]+)`/g).filter((n: string) => hooks.includes(n) || /Changed$|Loaded$|Opened$|Shown$|Sending$/.test(n)) : [];
 ok("the host names its hooks", hooks.length > 5);
-eq("lightcode.d.ts types them", typedHooks.join(","), hooks.join(","));
+eq("harness.d.ts types them", typedHooks.join(","), hooks.join(","));
 eq("PLUGINS.md documents them", documented.join(","), hooks.join(","));
 // Each hook a built-in plugin listens to is one of them.
 const listened: string[] = [];
@@ -127,11 +153,11 @@ eq(
   PANEL_SLOTS.join(","),
 );
 
-// The agent API's three sides agree: the light agent prelude's agentFor and ctxOf, and lightcode.d.ts's
+// The agent API's three sides agree: the light agent prelude's agentFor and ctxOf, and harness.d.ts's
 // AgentApi, AgentContext and AgentUi.
 const interfaceNames = (name: string): string[] => {
-  const at = dts.indexOf("interface " + name + " {");
-  return at >= 0 ? namesIn(blockAt(dts, dts.indexOf("{", at)), /^ {4}([a-zA-Z]\w*)\??[(:]/gm) : [];
+  const at = kitDts.indexOf("interface " + name + " {");
+  return at >= 0 ? namesIn(blockAt(kitDts, kitDts.indexOf("{", at)), /^ {4}([a-zA-Z]\w*)\??[(:]/gm) : [];
 };
 const agentAt = EXT_PRELUDE.indexOf("const agentFor =");
 ok("the light agent prelude defines agentFor and ctxOf", agentAt >= 0 && EXT_PRELUDE.indexOf("const ctxOf =") >= 0);

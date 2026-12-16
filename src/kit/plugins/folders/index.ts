@@ -3,7 +3,7 @@
 // no path it lists the folders the session has. The agent gets an added folder when its turn ends,
 // on the same session.
 
-lightcode.plugin({
+harness.plugin({
   id: "folders",
   activate(api) {
     const list = (): string => api.folders.list().join(", ");

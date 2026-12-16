@@ -8,7 +8,7 @@
 // and its end). The modes are the agent's (api.agent.choices()); the model and effort are the
 // models plugin's. Other plugins reach it through api.chat.
 
-lightcode.plugin({
+harness.plugin({
   id: "chat",
   activate(api) {
     const send = (text: string): void => {

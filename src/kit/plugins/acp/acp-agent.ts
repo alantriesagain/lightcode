@@ -20,12 +20,12 @@ import { approve, pathsOf } from "./approval.ts";
 const FILE_MAX = 32 * 1024;
 const ALL_MAX = 128 * 1024;
 
-export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCalls: TaskCalls): lightcode.AgentAdapter => {
+export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCalls: TaskCalls): harness.AgentAdapter => {
   const id = agentId(rawId);
   const app = api.state.app();
   const entries: Record<string, Entry> = {};
   entries[id] = entry;
-  let proc: lightcode.ProcessHandle | null = null;
+  let proc: harness.ProcessHandle | null = null;
   /** The process answered initialize, and what it can do. */
   let initialized = false;
   let canLoad = false;
@@ -57,7 +57,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     return Object.keys(lightcode).length > 0 ? { _meta: { lightcode } } : {};
   };
   /** The sessions listed last, the folder and when, and whether a listing is under way. */
-  let listed: lightcode.AgentSession[] = [];
+  let listed: harness.AgentSession[] = [];
   let listedFolder = "";
   let listedAt = 0;
   let listing = false;
@@ -367,7 +367,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     const skill = announcedAs.toLowerCase() === "skill" && input !== null ? str(input.name) : "";
     const named = todos.length > 0 || subagent || tool !== null || skill.length > 0 || (known?.named ?? false);
     calls.set(callId, { kind, named, tool: announcedAs });
-    const facts: lightcode.CallFacts = {};
+    const facts: harness.CallFacts = {};
     // A call is announced with its tool's name as its title (opencode's bash, read, edit), then retitled.
     if (announced && known === undefined && title.length > 0) facts.tool = title;
     // What the update says anew: its kind, its line (a command's stays its command; a todo list's or
@@ -551,7 +551,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     }
     const m = obj(r?.modes);
     const ms = obj(r?.models);
-    const named = (v: unknown, key: string): lightcode.AgentOption[] =>
+    const named = (v: unknown, key: string): harness.AgentOption[] =>
       list(v)
         .map((x) => ({ value: str(obj(x)?.[key]), name: str(obj(x)?.name) || str(obj(x)?.[key]) }))
         .filter((o) => o.value.length > 0);
@@ -568,7 +568,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     const told = (listed: { names: string[]; rules: Rule[] } | null): void => {
       if (seq !== toolReads || gen !== generation) return;
       const rules = listed !== null ? listed.rules : [];
-      const facts = (id: string): lightcode.AgentTool => {
+      const facts = (id: string): harness.AgentTool => {
         const a = rules.length > 0 ? accessOf(id, rules) : { access: "", scope: "" };
         return { ...(a.access.length > 0 ? { access: a.access as "asks" | "limited" | "denied" } : {}), ...(a.scope.length > 0 ? { scope: a.scope } : {}), name: id };
       };
@@ -1007,7 +1007,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
   };
 
   /** Answer dialog `rid` with the user's reply: a value, a confirmation, or cancelled. */
-  const answerUi = (rid: string, reply: lightcode.AgentReply): void => {
+  const answerUi = (rid: string, reply: harness.AgentReply): void => {
     const d = dialogs.get(rid);
     if (d === undefined || d.answered) return;
     d.answered = true;
@@ -1042,7 +1042,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
           name,
           draw: () => {
             const t = statuses.get(key) ?? "";
-            return t.length > 0 ? [{ text: t, fg: lightcode.theme.dim }] : [];
+            return t.length > 0 ? [{ text: t, fg: harness.theme.dim }] : [];
           },
         });
       }
@@ -1060,7 +1060,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
           under: "chat",
           lines: () => {
             const current = widgets.get(key) ?? [];
-            return current.map((l) => ({ runs: [{ text: l, fg: lightcode.theme.dim }] }));
+            return current.map((l) => ({ runs: [{ text: l, fg: harness.theme.dim }] }));
           },
         });
       }
@@ -1072,7 +1072,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     }
     if (method === "set_editor_text") {
       const text = str(p.text);
-      api.composer.set(text.split("\n"), Math.max(0, text.split("\n").length - 1), lightcode.util.graphemes(text.split("\n")[text.split("\n").length - 1] ?? "").length);
+      api.composer.set(text.split("\n"), Math.max(0, text.split("\n").length - 1), harness.util.graphemes(text.split("\n")[text.split("\n").length - 1] ?? "").length);
     }
   };
 
@@ -1176,7 +1176,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     proc = p;
     emit({ type: "process", state: "running" });
     const init = (): void => {
-      rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { lightcode: { ui: true } } }, clientInfo: { name: app.name, version: String(lightcode.version) } }, (result, error) => {
+      rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { lightcode: { ui: true } } }, clientInfo: { name: app.name, version: String(harness.version) } }, (result, error) => {
         if (error.length > 0) {
           notice(entry.name + " did not start", "error", error);
           failQueue();
@@ -1325,7 +1325,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
   };
 
   /** A listing read: kept, and said when it changed. */
-  const gotSessions = (folder: string, l: lightcode.AgentSession[]): void => {
+  const gotSessions = (folder: string, l: harness.AgentSession[]): void => {
     listing = false;
     const changed = folder !== listedFolder || JSON.stringify(l) !== JSON.stringify(listed);
     listed = l;
@@ -1551,7 +1551,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
         if (v !== null) events.push(v);
       }
       if (events.length === 0) return false;
-      api.conversation.subagent(callId, events as lightcode.ConversationEvent[], true);
+      api.conversation.subagent(callId, events as harness.ConversationEvent[], true);
       return true;
     },
     restartAtTurnEnd() {

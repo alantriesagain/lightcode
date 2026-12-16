@@ -8,7 +8,7 @@
 // they are kept in the project's .lightcode/, and one the user gave is not replaced. Its section of
 // config.json: { "titles": true, "titleModel": "haiku", "terminal": "" }.
 
-interface Listed extends lightcode.SessionSummary {
+interface Listed extends harness.SessionSummary {
   /** The title shown: lightcode's, else Claude Code's, else the first prompt cut short. */
   title: string;
 }
@@ -27,7 +27,7 @@ const ago = (ms: number): string => {
 
 const size = (bytes: number): string => (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : String(Math.max(1, Math.round(bytes / 1024))) + " KB");
 
-const untitled = (s: lightcode.SessionSummary): boolean => s.storedTitle.length === 0 && s.agentTitle.length === 0;
+const untitled = (s: harness.SessionSummary): boolean => s.storedTitle.length === 0 && s.agentTitle.length === 0;
 
 /** `s` quoted for sh. */
 const q = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
@@ -46,11 +46,11 @@ const launchIn = (term: string, run: string, dir: string): string => {
   return q(term) + " -e sh -c " + q("cd " + q(dir) + " && " + run);
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "sessions",
   defaults: () => ({ titles: true, titleModel: "haiku", terminal: "" }),
   activate(api) {
-    const u = lightcode.util;
+    const u = harness.util;
     const settings = (api.settings.section() ?? {}) as { titles?: unknown; titleModel?: unknown; terminal?: unknown };
     api.titles.configure(settings.titles !== false, typeof settings.titleModel === "string" ? settings.titleModel : "");
     let list: Listed[] = [];
@@ -59,7 +59,7 @@ lightcode.plugin({
     let terminal = "";
     let seenAgent = api.agent.info().id;
 
-    const titleOf = (s: lightcode.SessionSummary): string => {
+    const titleOf = (s: harness.SessionSummary): string => {
       if (s.storedTitle.length > 0) return s.storedTitle;
       if (s.agentTitle.length > 0) return s.agentTitle;
       return u.clip(s.firstPrompt.replace(/\s+/g, " ").trim(), 50);

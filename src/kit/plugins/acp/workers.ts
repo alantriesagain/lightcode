@@ -13,7 +13,7 @@ const agentId = (id: string): string => {
 };
 
 /** The agents a worker said it can run: claude and opencode when installed and logged in, the light agent when it has a provider. */
-export const runnableOf = (w: lightcode.Worker): string[] => {
+export const runnableOf = (w: harness.Worker): string[] => {
   const out: string[] = [];
   for (const a of w.agents) {
     const id = agentId(a.id);
@@ -31,7 +31,7 @@ const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", opencode: "
  * worker's lightcode serves it with `--serve-agent`). A worker name two workers share gives way to
  * the device id, so an id stays unique; an id config.json names is left to config.json.
  */
-export const generatedOf = (workers: lightcode.Worker[], configIds: string[]): Record<string, Entry> => {
+export const generatedOf = (workers: harness.Worker[], configIds: string[]): Record<string, Entry> => {
   const out: Record<string, Entry> = {};
   const names: Record<string, number> = {};
   for (const w of workers) {

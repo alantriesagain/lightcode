@@ -9,7 +9,7 @@
 // tools are how it sees the effect. For the user, /harness says what the project folder holds and
 // /harness init writes its skeleton with Claude Code's skill for lightcode.
 
-const { str, num, strs } = lightcode.util;
+const { str, num, strs } = harness.util;
 
 const SCREEN = {
   type: "object",
@@ -83,7 +83,7 @@ const namesIn = (text: string, re: RegExp): string[] => {
 };
 
 /** The project folder in a paragraph: trust, each plugin file with its state, the prompt, the config, the tools, the last errors. */
-const report = (api: lightcode.Api): string => {
+const report = (api: harness.Api): string => {
   const h = api.harness.info();
   const relative = (path: string): string => (path.startsWith(h.folder + "/") ? path.slice(h.folder.length + 1) : path);
   if (!h.present) return "This folder has no project folder: /harness init writes .lightcode/ (prompt.md, plugins/example.js, config.json) and Claude Code's skill for lightcode.";
@@ -101,7 +101,7 @@ const report = (api: lightcode.Api): string => {
   );
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "harness",
   activate(api) {
     const settled = (ms: number): Promise<void> =>
@@ -182,7 +182,7 @@ lightcode.plugin({
     });
     api.tools.add({
       name: "api",
-      description: "The plugin API as this lightcode carries it: the guide (PLUGINS.md) and the types (lightcode.d.ts). part names what to read: guide, types, a namespace (tools, ui, state, agent, ...) or an interface (Tool, Plugin, Command, ...); find looks text up in both. Read the part you need before writing a plugin.",
+      description: "The plugin API as this lightcode carries it: the guide (PLUGINS.md) and the types (src/kit/harness.d.ts and lightcode.d.ts). part names what to read: guide, types, a namespace (tools, ui, state, agent, ...) or an interface (Tool, Plugin, Command, ...); find looks text up in both. Read the part you need before writing a plugin.",
       input: API,
       call: (args) => {
         const docs = api.plugins.api();
@@ -200,7 +200,7 @@ lightcode.plugin({
           const opening = docs.guide.split(/\n(?=## )/)[0];
           return opening.trimEnd() + "\n\nThe guide's sections, each a part to ask for: " + sections.map((x) => x.heading).join(", ") + ".";
         }
-        if (part === "types") return "lightcode.d.ts by part. The namespaces of Api: " + namespaces.join(", ") + ". The interfaces: " + interfaces.join(", ") + ". find looks text up across it.";
+        if (part === "types") return "The types (src/kit/harness.d.ts and lightcode.d.ts) by part. The namespaces of Api: " + namespaces.join(", ") + ". The interfaces: " + interfaces.join(", ") + ". find looks text up across it.";
         const section = sections.find((x) => x.heading.toLowerCase() === part.toLowerCase());
         if (section !== undefined) return section.text;
         if (part.length > 0) {

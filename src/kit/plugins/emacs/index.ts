@@ -5,7 +5,7 @@
 // lightcode (keys.json can give Enter to editor.newline and Alt+Enter to editor.submit). The layer
 // is on while the keymap is in use.
 
-const u = lightcode.util;
+const u = harness.util;
 
 /** A grapheme of a word: anything but whitespace and ASCII punctuation (as the composer's word moves count). */
 const inWord = (g: string): boolean => {
@@ -15,7 +15,7 @@ const inWord = (g: string): boolean => {
   return !((c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126));
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "emacs",
   activate(api) {
     // The word after the caret, deleted; at a line's end, the line joins the next.

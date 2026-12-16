@@ -21,7 +21,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 | `src/peers` | the LAN git bridge's daemon (`lightcode --peers-daemon`): discovery, pairing, the repositories each peer has |
 | `src/hub` | the hub (`lightcode --hub`, ASSISTANT.md): the daemon every lightcode registers with, its protocol, and each lightcode's control endpoint; part of the app, so it may use `services/` |
 | `src/` (the rest) | the app on `@lightstart/app`: `app.ts` (its flags), `modes/` (`--version`, `--light-agent`, `--peers-daemon`), `controllers/` (the app's named controllers), `host/` (`Host`, `SessionController`, the keymaps, the roles), `compose.ts`, `views/` (`app-root.ts` the root view), `services/`, `runtime/` (the plugin runtime), `api/` (the plugin API's answers) |
-| `src/kit/plugins/`, `plugins/` | the built-in plugins, a folder each, `<id>/index.ts` typed against `lightcode.d.ts` (`PLUGINS.md`): the shared plugins every harness loads in `src/kit/plugins/`, lightcode's own coding and jobs plugins in `plugins/` |
+| `src/kit/plugins/`, `plugins/` | the built-in plugins, a folder each, `<id>/index.ts` (`PLUGINS.md`): the shared plugins every harness loads in `src/kit/plugins/`, typed against `src/kit/harness.d.ts`, and lightcode's own coding and jobs plugins in `plugins/`, typed against `lightcode.d.ts` |
 | `test/` | the tests (`test/*.test.ts`, the light agent's and the other folders' prefixed with theirs: `light-agent-*.test.ts`), their fixtures and fakes |
 | `box/` | the sandbox subagents run in: a bubblewrap jail or a VM (`box/README.md`) |
 | `.lightcode/` | this project's project folder, which the agent edits |
@@ -120,9 +120,8 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 lightcode is a native core and JS plugins (`PLUGINS.md`). The core is compiled: the
 packages above, and in the app its controllers, views, the plugin runtime (`src/runtime/`: the
 `JsRuntime` over `@lightstart/plugins`' engine, the JS-drawn views, the agents plugins bring, the prelude)
-and the API's answers (`src/api/`, a file per namespace). Every feature is a plugin running in
-QuickJS: the built-in ones are the shared plugins in `src/kit/plugins/<id>/` and lightcode's own in `plugins/<id>/`, type-checked against `lightcode.d.ts`, and
-normal files once built: `scripts/builtin-plugins.mjs` (the app's prepare step) writes each of both folders into
+and the API's answers (`src/kit/api/` for the core, a file per namespace, and `src/api/` for lightcode's). Every feature is a plugin running in
+QuickJS: the built-in ones are the shared plugins in `src/kit/plugins/<id>/` and lightcode's own in `plugins/<id>/`, the shared ones type-checked against `src/kit/harness.d.ts` and lightcode's own against `lightcode.d.ts`. The prelude defines `harness` and the app's own global (`lightcode`) as the same object: the kit's plugins call `harness`, and lightcode's own call `lightcode`. They are normal files once built: `scripts/builtin-plugins.mjs` (the app's prepare step) writes each of both folders into
 `dist/plugins/<id>/` with its types stripped, a development build and the tests read them there,
 and `light install` writes them into the user's plugin folder (`scripts/install-plugins.mjs`,
 leaving a folder the user edited); the binary carries none. A plugin folder runs as ES modules
@@ -135,8 +134,10 @@ part").
   bound to a keymap (`api.keys.layer`, the user's `keys.json`); a keymap such as emacs or vi is a
   plugin of layers (`src/kit/plugins/vi/index.ts`). What a plugin needs from the core is one call per need: the
   prelude (`src/runtime/prelude.ts`, the namespaces `@lightstart/plugins` builds the prelude around), its
-  answer in its namespace's `src/api/<file>.ts` (`src/runtime/runtime.ts` dispatches to them), its
-  type in `lightcode.d.ts`; `test/api.test.ts` checks the three agree. Heavy work (git, the tree,
+  answer in its namespace's `src/kit/api/<file>.ts` for a core namespace or `src/api/<file>.ts` for
+  lightcode's (`src/runtime/runtime.ts` dispatches to them), and its type in `src/kit/harness.d.ts`
+  or `lightcode.d.ts` (which adds lightcode's namespaces and types to the kit's `Api` by declaration
+  merging and aliases `lightcode` to `harness`); `test/api.test.ts` checks the three agree across both files. Heavy work (git, the tree,
   diffs, rendering the conversation) stays native; a plugin decides what to show and draws rows
   for the visible window.
 - Values cross as JSON; what the core answers later is a promise the runtime settles. A call into a
@@ -163,7 +164,7 @@ part").
   panel puts to the user. The harness plugin (`src/kit/plugins/harness/index.ts`) is how the agent probes: the
   tools `screen`, `state`, `log`, `api`, `check`, `reload` and `config` over `api.plugins`,
   `api.harness` and `api.state`; `scripts/builtin-plugins.mjs` embeds PLUGINS.md and
-  `lightcode.d.ts` into `src/runtime/docs.ts` (generated, ignored) for `api`, and writes the build's version and time into `src/runtime/build-info.ts` (generated, ignored), which `--version`, the log's first line and the status bar's first message say.
+  `src/kit/harness.d.ts` and `lightcode.d.ts` into `src/runtime/docs.ts` (generated, ignored) for `api`, and writes the build's version and time into `src/runtime/build-info.ts` (generated, ignored), which `--version`, the log's first line and the status bar's first message say.
 - A plugin's tests drive it through the app (`createLightcode`) and start with
   `// ffi: @lightstart/plugins/native/ffi.json`, so `light test` runs them natively with QuickJS and under
   node with the package's `wcjs-node.mjs`. A plugin switched off has a test too.

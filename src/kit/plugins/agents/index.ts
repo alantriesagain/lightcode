@@ -4,16 +4,16 @@
 // steps in the code column (Esc goes back to the file). The list follows the conversation, at
 // most every 200 ms. The tree is the core's: it owns the cursor and the keys.
 
-const T = lightcode.theme;
+const T = harness.theme;
 const DIM = T.dim;
 const MARKS: Record<string, string> = { running: T.warn, done: T.ok, failed: T.bad, interrupted: T.dim };
 /** The list is read again at most this often as the conversation changes. */
 const REFRESH_MS = 200;
 
-lightcode.plugin({
+harness.plugin({
   id: "agents",
   activate(api) {
-    let agents: lightcode.Agent[] = [];
+    let agents: harness.Agent[] = [];
     let pending = false;
 
     const read = (): void => {
@@ -39,12 +39,12 @@ lightcode.plugin({
 
     const running = (): number => agents.filter((a) => a.status === "running").length;
 
-    const labelOf = (a: lightcode.Agent): string => {
+    const labelOf = (a: harness.Agent): string => {
       const title = (a.type.length > 0 ? a.type + " " : "") + a.description;
       return title.length > 0 ? title : "(no task)";
     };
 
-    const noteOf = (a: lightcode.Agent): string => {
+    const noteOf = (a: harness.Agent): string => {
       const what = a.status === "running" ? (a.lastTool.length > 0 ? "↳ " + a.lastTool : "starting") : a.summary.replace(/\s+/g, " ").trim();
       return what.length > 0 ? a.status + " · " + what : a.status;
     };

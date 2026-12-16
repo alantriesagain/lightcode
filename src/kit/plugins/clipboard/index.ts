@@ -2,10 +2,10 @@
 // (1 is the newest), and its completions list the copies with their first line and size. With
 // nothing copied yet it says so; a copy pasted goes to the front of the history again.
 
-lightcode.plugin({
+harness.plugin({
   id: "clipboard",
   activate(api) {
-    const u = lightcode.util;
+    const u = harness.util;
 
     /** The first line of `text`, whitespace collapsed and clipped, for a completion's label. */
     const label = (text: string): string => u.clip((text.split("\n")[0] ?? "").replace(/\s+/g, " ").trim(), 60);

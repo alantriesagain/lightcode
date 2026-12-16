@@ -3,7 +3,7 @@
 // keeps the user's own note under the "user" tag. Both go through api.records.note, false when the
 // session is not journaled (records off, as with --ephemeral).
 
-const { str } = lightcode.util;
+const { str } = harness.util;
 
 const AGENT_TAGS = ["decision", "finding", "outcome", "blocker", "remember"];
 
@@ -16,7 +16,7 @@ const INPUT = {
   required: ["tag", "text"],
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "note",
   activate(api) {
     api.tools.add({

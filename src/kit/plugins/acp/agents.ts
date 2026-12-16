@@ -74,7 +74,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
 };
 
 /** `words` with `{lightcode}` made the running binary's path (the light agent's commands). */
-export const resolved = (api: lightcode.Api, words: string[]): string[] => words.map((w) => (w === "{lightcode}" ? api.fs.executable() : w));
+export const resolved = (api: harness.Api, words: string[]): string[] => words.map((w) => (w === "{lightcode}" ? api.fs.executable() : w));
 
 /** The ids config.json names in the section's `agents`, which win over a generated worker entry. */
 export const configIdsOf = (section: unknown): string[] => {

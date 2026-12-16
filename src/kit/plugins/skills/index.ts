@@ -16,9 +16,9 @@
 // by a slash is a command here too, so the strip above the composer completes it with its
 // description as "/" is typed; /skills shows the tab.
 
-type Node = lightcode.PanelNode;
+type Node = harness.PanelNode;
 
-const T = lightcode.theme;
+const T = harness.theme;
 const DIM = T.dim;
 const MARKS: Record<string, string> = { running: T.warn, done: T.ok, failed: T.bad, stopped: T.dim };
 /** The list is read again at most this often as the conversation changes. */
@@ -32,10 +32,10 @@ type Usage = { name: string; runs: number; typed: number; failed: number; lastMs
 
 const sourceRank = (source: string): number => SOURCE_RANK[source] ?? 2;
 
-lightcode.plugin({
+harness.plugin({
   id: "skills",
   activate(api) {
-    const u = lightcode.util;
+    const u = harness.util;
     let skills: Skill[] = [];
     let runs: SkillRun[] = [];
     let known = false;

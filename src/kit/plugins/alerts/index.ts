@@ -44,7 +44,7 @@ const quote = (text: string): string => "'" + text.replace(/'/g, "'\\''") + "'";
 const OSASCRIPT = ["osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run"];
 
 /** Whether `program` is a file in one of PATH's folders. */
-const onPath = (api: lightcode.Api, program: string): boolean => api.fs.env("PATH").split(":").some((dir) => dir.length > 0 && api.fs.stat(dir + "/" + program) !== null);
+const onPath = (api: harness.Api, program: string): boolean => api.fs.env("PATH").split(":").some((dir) => dir.length > 0 && api.fs.stat(dir + "/" + program) !== null);
 
 const stringsOf = (value: unknown, fallback: string[]): string[] => {
   if (!Array.isArray(value)) return fallback;
@@ -53,7 +53,7 @@ const stringsOf = (value: unknown, fallback: string[]): string[] => {
   return out.length > 0 ? out : fallback;
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "alerts",
   defaults: () => ({ bell: true, notify: true, on: ["permission", "question"], onClick: "", expireSeconds: 600, via: "auto", terminalProtocol: "auto", whenFocused: false }),
   activate(api) {

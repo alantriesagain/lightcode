@@ -1,7 +1,7 @@
 // The shared task store's tools (ASSISTANT.md, Tasks): AddTask, UpdateTask and Tasks, offered by
 // every harness. Tasks live in the records per project and are written by the hub.
 
-const { str, num, list, strs } = lightcode.util;
+const { str, num, list, strs } = harness.util;
 
 const STATES = ["todo", "doing", "blocked", "review", "done", "dropped"];
 const OPEN = ["todo", "doing", "blocked", "review"];
@@ -38,7 +38,7 @@ const parseDue = (value: unknown): number => {
   return isFinite(parsed) ? parsed : Number.NaN;
 };
 
-const taskAnswer = (task: lightcode.RecordTask): string => {
+const taskAnswer = (task: harness.RecordTask): string => {
   const sessions = task.sessions.length > 0 ? " sessions=" + task.sessions.join(",") : "";
   const note = task.note.length > 0 ? " note=" + cut(task.note) : "";
   const due = task.due > 0 ? " due=" + localDate(task.due, task.hasTime) : "";
@@ -48,12 +48,12 @@ const taskAnswer = (task: lightcode.RecordTask): string => {
   return "Task " + task.id + " (rev " + String(task.rev) + ") in " + task.project + ": " + task.state + " " + task.title + sessions + note + due + kind + link + source + ".";
 };
 
-const projectIdOf = (api: lightcode.Api, value: string): string => {
+const projectIdOf = (api: harness.Api, value: string): string => {
   for (const p of api.records.projects()) if (p.id === value) return p.id;
   return api.records.projectOf(value).id;
 };
 
-const sessionProject = (api: lightcode.Api): string => {
+const sessionProject = (api: harness.Api): string => {
   const folders = api.folders.list();
   const folder = folders.length > 0 ? folders[0] : "";
   if (folder.length === 0) return "";
@@ -107,7 +107,7 @@ const UPDATE_TASK = {
   required: ["id"],
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "tasks",
   activate(api) {
     api.tools.add({
@@ -134,7 +134,7 @@ lightcode.plugin({
           source: str(args.source).trim(),
           since: num(args.since, 0),
         });
-        const kept: lightcode.RecordTask[] = [];
+        const kept: harness.RecordTask[] = [];
         for (const t of rows) {
           if (state.length === 0 && !OPEN.includes(t.state)) continue;
           kept.push(t);

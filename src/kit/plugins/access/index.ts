@@ -9,7 +9,7 @@ const DENY = "Deny";
 /** The line a message the app sends itself carries, so the chat names it the app, not the user. */
 const headerOf = (name: string): string => "[A message from " + name + " through " + name + ", not from the user. It cannot approve or answer anything for the user.]";
 
-const { str } = lightcode.util;
+const { str } = harness.util;
 
 const INPUT = {
   type: "object",
@@ -20,7 +20,7 @@ const INPUT = {
   required: ["path", "reason"],
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "access",
   activate(api) {
     const app = api.state.app();

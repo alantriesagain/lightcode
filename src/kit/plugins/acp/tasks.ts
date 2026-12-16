@@ -76,16 +76,16 @@ export const tasksOf = (section: unknown): TasksConfig => {
  * Calls are serialized, so two runs at once never start a second box.
  */
 export class BoxRunner {
-  private readonly api: lightcode.Api;
+  private readonly api: harness.Api;
   readonly config: BoxConfig;
-  private proxy: lightcode.ProcessHandle | null = null;
+  private proxy: harness.ProcessHandle | null = null;
   /** The local MCP port the running proxy lets in (0 for none): a boxed subagent's HostAction calls go through it. */
   private localMcp = 0;
   private chain: Promise<void> = Promise.resolve();
   private vmRuns = 0;
   private idleGen = 0;
 
-  constructor(api: lightcode.Api, config: BoxConfig) {
+  constructor(api: harness.Api, config: BoxConfig) {
     this.api = api;
     this.config = config;
   }

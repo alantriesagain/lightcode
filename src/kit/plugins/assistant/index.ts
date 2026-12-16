@@ -3,7 +3,7 @@
 // on only where config.json's assistant section says { "enabled": true }, which lightcode --assistant
 // writes into its own folder, so no other lightcode offers these tools.
 
-const { str, num, obj, strs } = lightcode.util;
+const { str, num, obj, strs } = harness.util;
 
 const COST_TAGS = ["project", "day", "session"];
 
@@ -49,7 +49,7 @@ const parseSince = (value: unknown): number => {
 };
 
 /** The project names by id, for the rows that name only an id. */
-const projectNames = (api: lightcode.Api): Map<string, string> => {
+const projectNames = (api: harness.Api): Map<string, string> => {
   const names = new Map<string, string>();
   for (const p of api.records.projects()) names.set(p.id, p.name);
   return names;
@@ -60,7 +60,7 @@ const nameOf = (names: Map<string, string>, id: string): string => {
   return name !== undefined && name.length > 0 ? name : id;
 };
 
-const eventLine = (event: lightcode.RecordEvent): string => {
+const eventLine = (event: harness.RecordEvent): string => {
   const f = event.fields;
   const parts: string[] = [localTime(event.at), event.kind];
   if (event.kind === "turn.end") {
@@ -163,7 +163,7 @@ const DISPATCH = {
   required: ["folder", "prompt"],
 };
 
-lightcode.plugin({
+harness.plugin({
   id: "assistant",
   defaults: () => ({ enabled: false }),
   activate(api) {

@@ -98,7 +98,7 @@ function attempt(work: () => void): void {
 }
 
 /** End a process, killing it when stopping it throws. */
-function end(proc: lightcode.ProcessHandle, ms: number): void {
+function end(proc: harness.ProcessHandle, ms: number): void {
   try {
     proc.stop(ms);
   } catch {
@@ -123,7 +123,7 @@ class Waiter {
  * and dies with it.
  */
 class SubagentRun {
-  private readonly api: lightcode.Api;
+  private readonly api: harness.Api;
   private readonly entry: Entry;
   private readonly target: TaskTarget;
   private readonly box: BoxRunner | null;
@@ -139,7 +139,7 @@ class SubagentRun {
   private readonly timeoutMs: number;
   private readonly onDone: () => void;
   private readonly onIdle: (idle: boolean) => void;
-  private proc: lightcode.ProcessHandle | null = null;
+  private proc: harness.ProcessHandle | null = null;
   /** The MCP server port lightcode's HostAction is served on (0 for none), its headers, and the URL this run's agent gets for it. */
   private mcpPort = 0;
   private mcpHeaders: { name: string; value: string }[] = [];
@@ -190,7 +190,7 @@ class SubagentRun {
   private reject: (error: Error) => void = () => {};
   readonly promise: Promise<string>;
 
-  constructor(api: lightcode.Api, entry: Entry, target: TaskTarget, box: BoxRunner | null, boxFolder: string, cwd: string, worktree: string, model: string, effort: string, callId: string, description: string, synthetic: boolean, background: boolean, timeoutMs: number, onDone: () => void, onIdle: (idle: boolean) => void) {
+  constructor(api: harness.Api, entry: Entry, target: TaskTarget, box: BoxRunner | null, boxFolder: string, cwd: string, worktree: string, model: string, effort: string, callId: string, description: string, synthetic: boolean, background: boolean, timeoutMs: number, onDone: () => void, onIdle: (idle: boolean) => void) {
     this.api = api;
     this.entry = entry;
     this.target = target;
@@ -243,7 +243,7 @@ class SubagentRun {
     const batch = this.out;
     this.out = [];
     for (const e of batch) this.keep(e as Ev);
-    this.api.conversation.subagent(this.callId, batch as lightcode.ConversationEvent[]);
+    this.api.conversation.subagent(this.callId, batch as harness.ConversationEvent[]);
   }
 
   /** Keep this run's events under the project, so a later run can read its steps back. */
@@ -459,7 +459,7 @@ class SubagentRun {
       return this.promise;
     }
     this.proc = p;
-    this.rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: this.api.state.app().name, version: String(lightcode.version) } }, (_result, error) => {
+    this.rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: this.api.state.app().name, version: String(harness.version) } }, (_result, error) => {
       if (error.length > 0) {
         this.fail(error);
         return;
@@ -827,7 +827,7 @@ class SubagentRun {
     const input = obj(u.rawInput);
     const locations = list(u.locations).map((l) => str(obj(l)?.path)).filter((p) => p.length > 0);
     const summary = input !== null && kind === "execute" && str(input.command).length > 0 ? str(input.command).split("\n")[0] : title;
-    const facts: lightcode.CallFacts = { category: CATEGORY[kind] ?? "other", summary, ...(locations.length > 0 && kind !== "execute" ? { paths: locations } : {}), ...(input !== null && typeof input.command === "string" ? { command: input.command } : {}) };
+    const facts: harness.CallFacts = { category: CATEGORY[kind] ?? "other", summary, ...(locations.length > 0 && kind !== "execute" ? { paths: locations } : {}), ...(input !== null && typeof input.command === "string" ? { command: input.command } : {}) };
     if (input !== null && typeof input.subagent_type === "string") {
       facts.category = "agent";
       facts.agentType = str(input.subagent_type);
@@ -954,7 +954,7 @@ let boxRunner: BoxRunner | null = null;
 /** The live Task runs, by id, so deactivation stops every process they started. */
 let liveRuns: Map<string, SubagentRun> = new Map();
 
-lightcode.plugin({
+harness.plugin({
   id: "acp",
   defaults: () => ({ agents: DEFAULT_AGENTS }),
   activate(api) {
@@ -1005,13 +1005,13 @@ lightcode.plugin({
       name: "targets",
       draw: () => {
         if (tasks.targets.length === 0) return [];
-        const runs: { text: string; fg: string }[] = [{ text: "targets ", fg: lightcode.theme.dim }];
+        const runs: { text: string; fg: string }[] = [{ text: "targets ", fg: harness.theme.dim }];
         tasks.targets.forEach((t, i) => {
           const e = targetEffective(t);
-          if (i > 0) runs.push({ text: " · ", fg: lightcode.theme.dim });
-          runs.push({ text: t.name, fg: lightcode.theme.link });
-          if (e.model.length > 0) runs.push({ text: " " + e.model, fg: lightcode.theme.dim });
-          if (e.effort.length > 0) runs.push({ text: " " + e.effort, fg: lightcode.theme.think });
+          if (i > 0) runs.push({ text: " · ", fg: harness.theme.dim });
+          runs.push({ text: t.name, fg: harness.theme.link });
+          if (e.model.length > 0) runs.push({ text: " " + e.model, fg: harness.theme.dim });
+          if (e.effort.length > 0) runs.push({ text: " " + e.effort, fg: harness.theme.think });
         });
         return runs;
       },
@@ -1048,14 +1048,14 @@ lightcode.plugin({
       name: "box",
       draw: () => {
         if (tasks.targets.length === 0) return [];
-        if (tasks.box === null || tasks.targets.some((t) => t.box.length === 0)) return [{ text: "unboxed", fg: lightcode.theme.warn }];
+        if (tasks.box === null || tasks.targets.some((t) => t.box.length === 0)) return [{ text: "unboxed", fg: harness.theme.warn }];
         let bwrap = false;
         let vm = false;
         for (const t of tasks.targets) {
           if (t.box === "vm") vm = true;
           else bwrap = true;
         }
-        return [{ text: bwrap && vm ? "boxed: mixed" : vm ? "boxed: vm" : "boxed: bwrap", fg: lightcode.theme.ok }];
+        return [{ text: bwrap && vm ? "boxed: mixed" : vm ? "boxed: vm" : "boxed: bwrap", fg: harness.theme.ok }];
       },
     });
     /** The ACP main's calls of lightcode's Task tool that are in flight, which the Task tool runs under. */
@@ -1070,7 +1070,7 @@ lightcode.plugin({
       api.agents.register(acpAgent(api, id, entry, taskCalls));
     };
     const sameEntry = (a: Entry, b: Entry): boolean => a.name === b.name && a.device === b.device && a.serves === b.serves && a.offline === b.offline;
-    const applyWorkers = (workers: lightcode.Worker[]): void => {
+    const applyWorkers = (workers: harness.Worker[]): void => {
       const wanted = generatedOf(workers, configIds);
       const current = api.agent.info().id;
       for (const id of Object.keys(generated)) {
@@ -1106,7 +1106,7 @@ lightcode.plugin({
       syncingWorkers = true;
       void api.hub
         .workers()
-        .then((workers: lightcode.Worker[]) => applyWorkers(workers))
+        .then((workers: harness.Worker[]) => applyWorkers(workers))
         .catch(() => {})
         .then(() => {
           syncingWorkers = false;
