@@ -9,15 +9,15 @@ import { realPath } from "@lightstart/lib/fs.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { runRecords } from "../src/modes/records.ts";
-import { ProjectRecord } from "../src/services/projects.ts";
-import { Records } from "../src/services/records.ts";
+import { ProjectRecord } from "../src/kit/services/projects.ts";
+import { Records } from "../src/kit/services/records.ts";
 import {
   ProjectInfo,
   TaskCount,
   TaskFilter,
   listProjects,
   listTasks,
-} from "../src/services/records-query.ts";
+} from "../src/kit/services/records-query.ts";
 
 const taskFieldsOf = (t: TaskRecord): string =>
   [String(t.due), String(t.hasTime), t.kind, t.link, t.source].join("|");

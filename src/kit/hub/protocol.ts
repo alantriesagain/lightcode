@@ -70,7 +70,7 @@
 import { join } from "node:path";
 import { listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "../identity.ts";
 
 /** Where the hub keeps its files under the store. */
 export class HubPaths {

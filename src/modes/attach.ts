@@ -5,9 +5,9 @@
 // lightcode's renderer turns on.
 import { request } from "node:http";
 import { ALT_SCREEN_OFF, CURSOR_SHOW, FOCUS_OFF, MOUSE_OFF, PASTE_OFF } from "@lightstart/light/native/tui/ansi.ts";
-import { hubAnswers, readHubState } from "../hub/control.ts";
-import { HubState } from "../hub/protocol.ts";
-import { Store } from "../services/store.ts";
+import { hubAnswers, readHubState } from "../kit/hub/control.ts";
+import { HubState } from "../kit/hub/protocol.ts";
+import { Store } from "../kit/services/store.ts";
 
 const DETACH = 0x1d;
 

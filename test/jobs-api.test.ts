@@ -7,7 +7,7 @@ import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
-import { Store } from "../src/services/store.ts";
+import { Store } from "../src/kit/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { WorkerCheck } from "./check.ts";
-import { identity } from "../../kit/identity.ts";
+import { identity } from "../../identity.ts";
 
 /** The agents the user may want on a worker; both are the default. */
 export const AGENTS: string[] = ["claude", "opencode"];

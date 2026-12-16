@@ -14,7 +14,7 @@ import { agentsOf } from "@lightstart/harness/conversation/agents.ts";
 import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
-import { Store } from "../src/services/store.ts";
+import { Store } from "../src/kit/services/store.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 

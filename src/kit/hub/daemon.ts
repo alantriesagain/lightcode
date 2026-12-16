@@ -5,23 +5,20 @@
 // of each project's tasks file (src/hub/tasks.ts). A second start that finds this one answering
 // refuses, as the peers daemon does; stop removes the state file only when it is still this hub's.
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { writeAtomic } from "@lightstart/lib/fs.ts";
 import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
-import { newToken } from "../peers/identity.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
-import { bearerOf, json, plain, RequestUrl } from "../peers/git-http.ts";
-import { processAlive } from "../peers/daemon.ts";
-import { BUILD_ID } from "../build.ts";
+import { bearerOf, json, listenOn, newToken, plain, processAlive, RequestUrl, writeStateFile } from "../http/http.ts";
+import { BUILD_ID } from "../../build.ts";
 import { AccessAnswer, DispatchAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
 import { WorkerInfo, workerLabel, workerRuns } from "./protocol.ts";
 import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { TaskBook } from "./tasks.ts";
 import { HubChildren } from "./children.ts";
 import { Workers, WORKERS_INTERVAL_MS } from "./workers.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "../identity.ts";
 
 const MAX_BODY = 1048576;
 /** How long one session gets to answer with its open requests; past it, that session is skipped. */
@@ -55,21 +52,6 @@ export const hubAnswers = async (state: HubState): Promise<boolean> => {
     return false;
   }
 };
-
-const listenOn = (server: Server): Promise<number> =>
-  new Promise((resolve) => {
-    let settled = false;
-    const done = (p: number): void => {
-      if (settled) return;
-      settled = true;
-      resolve(p);
-    };
-    server.on("error", () => done(0));
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      done(address !== null && typeof address === "object" ? address.port : 0);
-    });
-  });
 
 const readBody = (req: IncomingMessage): Promise<string> =>
   new Promise((resolve) => {
@@ -118,13 +100,11 @@ export class Hub {
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       void this.request(req, res);
     });
-    const port = await listenOn(server);
+    const port = await listenOn(server, 0, "127.0.0.1");
     if (port === 0) return "cannot listen on the loopback";
     this.server = server;
     this.port = port;
-    mkdirSync(this.paths.dir, { recursive: true, mode: 0o700 });
-    writeAtomic(this.paths.state, JSON.stringify(new HubState(process.pid, port, this.token, this.startedMs, this.build).toJson(), null, 2) + "\n");
-    chmodSync(this.paths.state, 0o600);
+    writeStateFile(this.paths.state, JSON.stringify(new HubState(process.pid, port, this.token, this.startedMs, this.build).toJson(), null, 2) + "\n");
     this.stateWritten = true;
     this.children.start();
     this.workers.start();

@@ -3,7 +3,7 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { Scope, scopeSettingOf } from "../../services/scope.ts";
+import { Scope, scopeSettingOf } from "../services/scope.ts";
 import { answer } from "./values.ts";
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */

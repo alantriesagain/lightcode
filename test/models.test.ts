@@ -13,7 +13,7 @@ import type { Lightcode } from "../src/compose.ts";
 import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { modelName, StatusInfo } from "@lightstart/harness/conversation/status-info.ts";
-import { Store } from "../src/services/store.ts";
+import { Store } from "../src/kit/services/store.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 

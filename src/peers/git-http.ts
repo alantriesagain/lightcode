@@ -11,30 +11,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createGunzip } from "node:zlib";
 import { ProcessRun, SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { Peer, Registry, SharedRepo } from "./registry.ts";
+import { RequestUrl, json, plain } from "../kit/http/http.ts";
 
 export const SERVICES = ["git-upload-pack", "git-receive-pack"];
 export const ALWAYS_HIDDEN = ["refs/remotes", "refs/stash", "refs/notes"];
 
 /** `s` as a pkt-line: four hex digits of the total length, then the text. */
 export const pktLine = (s: string): string => (s.length + 4).toString(16).padStart(4, "0") + s;
-
-/** Whether `address` is on a private network (or the machine itself); IPv4-mapped IPv6 counts as its IPv4. */
-export const isPrivateAddress = (address: string): boolean => {
-  let a = address;
-  if (a.startsWith("::ffff:")) a = a.slice(7);
-  if (a === "::1" || a === "::") return true;
-  if (a.includes(":")) {
-    const low = a.toLowerCase();
-    return low.startsWith("fe80:") || low.startsWith("fc") || low.startsWith("fd");
-  }
-  const parts = a.split(".").map((p: string) => Number(p));
-  if (parts.length !== 4 || parts.some((n: number) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  if (parts[0] === 10 || parts[0] === 127) return true;
-  if (parts[0] === 192 && parts[1] === 168) return true;
-  if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
-  if (parts[0] === 169 && parts[1] === 254) return true;
-  return false;
-};
 
 /** The `-c transfer.hideRefs=…` arguments that keep `repo` to its branches (all of them when it has no filter), its tags, and nothing else. */
 export const hideRefsArgs = (repo: SharedRepo): string[] => {
@@ -46,27 +29,6 @@ export const hideRefsArgs = (repo: SharedRepo): string[] => {
   }
   return out;
 };
-
-/** The path and the query of a request URL. */
-export class RequestUrl {
-  readonly path: string;
-  readonly query: string;
-
-  constructor(url: string) {
-    const at = url.indexOf("?");
-    this.path = at < 0 ? url : url.slice(0, at);
-    this.query = at < 0 ? "" : url.slice(at + 1);
-  }
-
-  param(name: string): string {
-    for (const pair of this.query.split("&")) {
-      const eq = pair.indexOf("=");
-      const key = eq < 0 ? pair : pair.slice(0, eq);
-      if (key === name) return decodeURIComponent(eq < 0 ? "" : pair.slice(eq + 1));
-    }
-    return "";
-  }
-}
 
 /** A `/r/<id>/<rest>` or `/h/<name>/<rest>` path taken apart: the share's key and what is asked of it. */
 export class RepoRoute {
@@ -92,16 +54,6 @@ const headerText = (req: IncomingMessage, name: string): string => {
   if (typeof v === "string") return v;
   if (Array.isArray(v) && v.length > 0) return v[0];
   return "";
-};
-
-export const plain = (res: ServerResponse, status: number, text: string): void => {
-  res.writeHead(status, { "content-type": "text/plain", "cache-control": "no-cache" });
-  res.end(text + "\n");
-};
-
-export const json = (res: ServerResponse, status: number, value: unknown): void => {
-  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-cache" });
-  res.end(JSON.stringify(value));
 };
 
 /** The command line of `service` over `repo`: `env` carries the protocol, then git with its hidden refs. */
@@ -295,21 +247,3 @@ export class GitServer {
     json(res, 200, { repos: out });
   }
 }
-
-/** The bearer token of `req`, "" when it carries none. */
-export const bearerOf = (req: IncomingMessage): string => {
-  const auth = headerText(req, "authorization");
-  return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-};
-
-/** `address` as a peer is recorded: an IPv4 mapped into IPv6 (`::ffff:1.2.3.4`) as its IPv4. */
-export const plainAddress = (address: string): string => (address.startsWith("::ffff:") ? address.slice(7) : address);
-
-/** `address` as a URL names it: an IPv6 address in brackets. */
-export const urlHost = (address: string): string => (address.includes(":") ? "[" + address + "]" : address);
-
-/** The address a request came from (an IPv4 mapped into IPv6 as its IPv4), "" when the runtime does not say. */
-export const remoteAddressOf = (req: IncomingMessage): string => {
-  const a = req.socket.remoteAddress;
-  return typeof a === "string" ? plainAddress(a) : "";
-};

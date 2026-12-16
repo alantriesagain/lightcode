@@ -11,7 +11,7 @@ import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
 import { BUILD } from "../build.ts";
 import { ClaudeAcpOptions, findClaude, serveClaude } from "../bridge/claude-acp.ts";
 import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
-import { Store } from "../services/store.ts";
+import { Store } from "../kit/services/store.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import * as lightAgentMode from "./light-agent.ts";
 

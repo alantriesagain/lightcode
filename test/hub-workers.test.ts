@@ -11,11 +11,11 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
-import { DeviceInfo, DeviceResult } from "../src/services/devices.ts";
-import { HubClient } from "../src/hub/client.ts";
-import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { WorkerInfo } from "../src/hub/protocol.ts";
-import { Workers } from "../src/hub/workers.ts";
+import { DeviceInfo, DeviceResult } from "../src/kit/services/devices.ts";
+import { HubClient } from "../src/kit/hub/client.ts";
+import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
+import { WorkerInfo } from "../src/kit/hub/protocol.ts";
+import { Workers } from "../src/kit/hub/workers.ts";
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {

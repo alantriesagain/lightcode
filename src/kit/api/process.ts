@@ -4,7 +4,7 @@ import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { parseJson, recordOf, listOf } from "@lightstart/lib/json.ts";
-import { Forward } from "../../services/vm/ssh.ts";
+import { Forward } from "../services/vm/ssh.ts";
 import { str, num, strs, answer } from "./values.ts";
 
 /** The reverse forwards a plugin named as JSON: `{ remotePort, localPort, localHost? }` each. */

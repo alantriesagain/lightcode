@@ -6,7 +6,7 @@
 import { join, resolve } from "node:path";
 import { defineApp } from "@lightstart/app";
 import { projectFolder } from "./services/rename.ts";
-import { Store } from "./services/store.ts";
+import { Store } from "./kit/services/store.ts";
 import { identity } from "./kit/identity.ts";
 
 export default defineApp({

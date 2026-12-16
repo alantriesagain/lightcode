@@ -10,8 +10,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { Scope, ScopeConfig, defaultWritable, lockOf, profileText, scopeSettingOf } from "../src/services/scope.ts";
-import { Store } from "../src/services/store.ts";
+import { Scope, ScopeConfig, defaultWritable, lockOf, profileText, scopeSettingOf } from "../src/kit/services/scope.ts";
+import { Store } from "../src/kit/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import type { Lightcode } from "../src/compose.ts";
 

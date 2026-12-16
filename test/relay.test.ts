@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Auth } from "@lightstart/harness/light-agent/auth.ts";
 import { ModelRegistry, OPENAI_API, Provider } from "@lightstart/harness/light-agent/model/registry.ts";
-import { Relay, RelayOptions, RelayRoute, isLoopback } from "../src/services/relay.ts";
+import { Relay, RelayOptions, RelayRoute, isLoopback } from "../src/kit/services/relay.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 /** The upstream's view of a request. */

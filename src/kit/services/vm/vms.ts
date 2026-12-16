@@ -21,7 +21,7 @@ import {
   VmPaths,
   VmSpec,
 } from "./plan.ts";
-import { identity } from "../../kit/identity.ts";
+import { identity } from "../../identity.ts";
 
 /** A VM as its vm.json holds it, and whether its pid answers. */
 export class VmInfo {

@@ -3,7 +3,7 @@
 // can put in place: the OS and architecture, lightcode and its built-in plugins, the node, git,
 // ripgrep, the agents and their logins, and the light agent providers with keys.
 import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
-import { identity } from "../../kit/identity.ts";
+import { identity } from "../../identity.ts";
 
 /** What the check found on the worker. */
 export class WorkerCheck {

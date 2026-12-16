@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signal } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { SessionRecords, SkillUsage } from "../src/services/sessions.ts";
-import { Records } from "../src/services/records.ts";
+import { SessionRecords, SkillUsage } from "../src/kit/services/sessions.ts";
+import { Records } from "../src/kit/services/records.ts";
 import type { SessionsRow } from "../.light/models.ts";
 import { SkillsRow } from "../.light/models.ts";
-import { Store } from "../src/services/store.ts";
+import { Store } from "../src/kit/services/store.ts";
 
 const usage = (u: SkillUsage[]): string =>
   u.map((x: SkillUsage): string => x.name + ":" + String(x.runs) + ":" + String(x.typed) + ":" + String(x.failed) + ":" + String(x.lastMs)).join(" ");

@@ -8,11 +8,11 @@ import { Controller } from "@lightstart/light/controller/class.ts";
 import app from "../app.ts";
 import { Carry, Run } from "../run.ts";
 import { prepareAssistant } from "../services/assistant.ts";
-import { Records } from "../services/records.ts";
+import { Records } from "../kit/services/records.ts";
 import { harnessNamed, harnessNames } from "../harnesses/index.ts";
 import { projectFolder } from "../services/rename.ts";
-import { Store, harnessAt } from "../services/store.ts";
-import { TrustStore } from "../services/trust.ts";
+import { Store, harnessAt } from "../kit/services/store.ts";
+import { TrustStore } from "../kit/services/trust.ts";
 import { current } from "../kit/current.ts";
 
 export class RunController extends Controller {

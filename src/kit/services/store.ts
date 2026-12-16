@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { StateFile } from "@lightstart/kernel/settings.ts";
 import { LimitsStore } from "./limits.ts";
 import { TrustStore } from "./trust.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "../identity.ts";
 
 /** A plugin's section as a new config.json gets it. */
 export class PluginDefault {

@@ -6,8 +6,8 @@
 import { AnalyticsView } from "../home/analytics-view.ts";
 import { Analytics } from "../home/analytics.ts";
 import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
-import { Records } from "../services/records.ts";
-import { HubClient } from "../hub/client.ts";
+import { Records } from "../kit/services/records.ts";
+import { HubClient } from "../kit/hub/client.ts";
 import { Column } from "@lightstart/harness/screen/contributions.ts";
 import { MenuEntry } from "@lightstart/harness/screen/contributions.ts";
 import { current } from "../kit/current.ts";

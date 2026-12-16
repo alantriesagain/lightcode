@@ -16,7 +16,7 @@ import { AgentHeld, IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL
 import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "../identity.ts";
 
 /** How long a miss in the agent session index waits before the store is read again (ms). */
 const REINDEX_MS = 5000;

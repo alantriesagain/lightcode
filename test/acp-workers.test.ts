@@ -9,9 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
-import { DeviceInfo, DeviceResult } from "../src/services/devices.ts";
-import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { Workers } from "../src/hub/workers.ts";
+import { DeviceInfo, DeviceResult } from "../src/kit/services/devices.ts";
+import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
+import { Workers } from "../src/kit/hub/workers.ts";
 import { generatedOf } from "../src/kit/plugins/acp/workers.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 

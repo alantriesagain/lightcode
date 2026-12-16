@@ -11,7 +11,7 @@ import { errorMessage } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
 import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { Store } from "../../services/store.ts";
+import { Store } from "../services/store.ts";
 import { answer, answerText, json, listText, num, objectText, str, strs } from "./values.ts";
 
 /** The most of a file `text` reads. */

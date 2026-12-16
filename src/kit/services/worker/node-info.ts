@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { arch, cpus, homedir, hostname, loadavg, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { listOf, parseJson, recordOf } from "@lightstart/lib/json.ts";
-import { BUILD } from "../../build.ts";
+import { BUILD } from "../../../build.ts";
 import { Auth } from "@lightstart/harness/light-agent/auth.ts";
 import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
 import { ModelRegistry } from "@lightstart/harness/light-agent/model/registry.ts";

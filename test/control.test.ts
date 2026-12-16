@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { EventBatch, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, UserMessage, fromHeader } from "../src/hub/protocol.ts";
+import { EventBatch, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, UserMessage, fromHeader } from "../src/kit/hub/protocol.ts";
 import { EventRing } from "@lightstart/harness/conversation/event-ring.ts";
 import { Choice, Question, Reply, replyText } from "@lightstart/harness/conversation/requests.ts";
 import { Agent } from "@lightstart/harness/conversation/agent.ts";

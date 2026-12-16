@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Store } from "../src/services/store.ts";
+import { Store } from "../src/kit/services/store.ts";
 import settings from "../src/controllers/settings.ts";
 import sessionHolder from "../src/controllers/session.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
@@ -15,7 +15,7 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 import { buildHandoffNote } from "@lightstart/harness/conversation/handoff-note.ts";
 import { messageSender } from "@lightstart/harness/conversation/render.ts";
-import { fromHeader } from "../src/hub/protocol.ts";
+import { fromHeader } from "../src/kit/hub/protocol.ts";
 import type { Lightcode } from "../src/compose.ts";
 
 const fixtures = join(process.cwd(), "test", "fixtures");

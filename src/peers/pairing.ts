@@ -5,8 +5,8 @@
 // spent by the first join that holds.
 import { createHmac, randomInt } from "node:crypto";
 import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-import { Identity, newToken, peerIdOf } from "./identity.ts";
-import { urlHost } from "./git-http.ts";
+import { Identity, peerIdOf } from "./identity.ts";
+import { newToken, urlHost } from "../kit/http/http.ts";
 import { peerRequest } from "./peer-request.ts";
 import { Peer, Registry, sameSecret } from "./registry.ts";
 

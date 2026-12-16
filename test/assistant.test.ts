@@ -10,11 +10,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
 import { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import { HubClient } from "../src/hub/client.ts";
-import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { HubPaths, HubState, LiveLightcode } from "../src/hub/protocol.ts";
-import { Records } from "../src/services/records.ts";
-import { Store } from "../src/services/store.ts";
+import { HubClient } from "../src/kit/hub/client.ts";
+import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
+import { HubPaths, HubState, LiveLightcode } from "../src/kit/hub/protocol.ts";
+import { Records } from "../src/kit/services/records.ts";
+import { Store } from "../src/kit/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 

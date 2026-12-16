@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
-import { DeviceInfo, Devices } from "../src/services/devices.ts";
-import { forwardAddArgv, forwardCancelArgv, forwardSpec, forwardStartArgv } from "../src/services/vm/ssh.ts";
+import { DeviceInfo, Devices } from "../src/kit/services/devices.ts";
+import { forwardAddArgv, forwardCancelArgv, forwardSpec, forwardStartArgv } from "../src/kit/services/vm/ssh.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 

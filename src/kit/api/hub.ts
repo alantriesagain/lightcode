@@ -9,10 +9,10 @@ import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import type { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { current } from "../current.ts";
-import { HubClient } from "../../hub/client.ts";
-import type { HubStatus } from "../../hub/client.ts";
+import { HubClient } from "../hub/client.ts";
+import type { HubStatus } from "../hub/client.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange, WorkerAgent, WorkerInfo } from "../../hub/protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange, WorkerAgent, WorkerInfo } from "../hub/protocol.ts";
 import { str, json, listText, objectText } from "./values.ts";
 
 const clients = new Map<string, HubClient>();

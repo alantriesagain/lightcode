@@ -7,7 +7,7 @@ import { current } from "./kit/current.ts";
 import { JsRuntime } from "./runtime/runtime.ts";
 import { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
-import { PluginDefault } from "./services/store.ts";
+import { PluginDefault } from "./kit/services/store.ts";
 import { ChatWidget } from "./views/chat-widget.ts";
 import { CodeWidget } from "./views/code-widget.ts";
 import { ToolsWidget } from "./views/tools-widget.ts";

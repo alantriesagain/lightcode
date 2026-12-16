@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Controller } from "@lightstart/light/controller/class.ts";
 import app from "../app.ts";
 import { moveOldStore } from "../services/rename.ts";
-import { Config, PluginDefault, Store } from "../services/store.ts";
+import { Config, PluginDefault, Store } from "../kit/services/store.ts";
 import log from "./log.ts";
 import run from "./run.ts";
 import { identity } from "../kit/identity.ts";

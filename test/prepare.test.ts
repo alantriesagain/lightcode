@@ -5,10 +5,10 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DeviceInfo, Devices } from "../src/services/devices.ts";
-import { CHECK_MARK, CHECK_SCRIPT, parseCheck, WorkerCheck } from "../src/services/worker/check.ts";
-import { findBinary, isReady, loginRemote, PlanOptions, planSteps, targetFor } from "../src/services/worker/steps.ts";
-import { WorkerProcess, WorkerResult } from "../src/services/worker/transport.ts";
+import { DeviceInfo, Devices } from "../src/kit/services/devices.ts";
+import { CHECK_MARK, CHECK_SCRIPT, parseCheck, WorkerCheck } from "../src/kit/services/worker/check.ts";
+import { findBinary, isReady, loginRemote, PlanOptions, planSteps, targetFor } from "../src/kit/services/worker/steps.ts";
+import { WorkerProcess, WorkerResult } from "../src/kit/services/worker/transport.ts";
 import { runPrepare, type PrepareRunner } from "../src/modes/prepare.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 

@@ -18,7 +18,7 @@ import type { Conversation } from "@lightstart/harness/conversation/conversation
 import { BandPart, Column, TabColumnDecl } from "@lightstart/harness/screen/contributions.ts";
 import type { LayoutColumn } from "../harnesses/layout.ts";
 import { columnOrderOf } from "@lightstart/harness/screen/screen.ts";
-import { mergeColumns } from "../services/project-folder.ts";
+import { mergeColumns } from "../kit/services/project-folder.ts";
 import { Action, Binder } from "@lightstart/kernel/actions.ts";
 import { joinLabels } from "@lightstart/kernel/keys.ts";
 import { type CustomEvent, KeyEvent, type MouseEvent, type Screen, TBox, TElement, TNode, View, html, signal, key, tabAt, tabSpanAt } from "@lightstart/light/native/tui";

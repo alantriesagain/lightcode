@@ -21,7 +21,7 @@ import { Roles } from "./roles.ts";
 import { buildHooks, hookOf, replayHook, type NamedHook } from "./hooks.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { FileChange } from "@lightstart/workspace/changes.ts";
-import { ProjectFolder } from "../services/project-folder.ts";
+import { ProjectFolder } from "../kit/services/project-folder.ts";
 import type { Workspace } from "@lightstart/workspace/workspace.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
 import { ScreenController } from "@lightstart/harness/screen/screen.ts";

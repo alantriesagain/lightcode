@@ -4,8 +4,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DeviceInfo, Devices } from "../src/services/devices.ts";
-import { Forward, parseAllocatedPort } from "../src/services/vm/ssh.ts";
+import { DeviceInfo, Devices } from "../src/kit/services/devices.ts";
+import { Forward, parseAllocatedPort } from "../src/kit/services/vm/ssh.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 
 const device = (id: string, kind: string, address: string, via: string, port: number): DeviceInfo => {

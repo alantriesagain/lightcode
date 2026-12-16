@@ -9,11 +9,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { HubClient } from "../src/hub/client.ts";
-import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { DispatchAnswer, DispatchRequest, LiveLightcode } from "../src/hub/protocol.ts";
-import { DeviceInfo, DeviceResult } from "../src/services/devices.ts";
-import { Workers } from "../src/hub/workers.ts";
+import { HubClient } from "../src/kit/hub/client.ts";
+import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
+import { DispatchAnswer, DispatchRequest, LiveLightcode } from "../src/kit/hub/protocol.ts";
+import { DeviceInfo, DeviceResult } from "../src/kit/services/devices.ts";
+import { Workers } from "../src/kit/hub/workers.ts";
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {

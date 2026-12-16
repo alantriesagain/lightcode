@@ -8,7 +8,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Store } from "../src/services/store.ts";
+import { Store } from "../src/kit/services/store.ts";
 import settings from "../src/controllers/settings.ts";
 import sessionHolder from "../src/controllers/session.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

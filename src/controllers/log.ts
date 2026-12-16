@@ -13,7 +13,7 @@ import { Command } from "@lightstart/kernel/commands.ts";
 import type { Kernel } from "@lightstart/kernel/kernel.ts";
 import app from "../app.ts";
 import { BUILD } from "../build.ts";
-import type { Config, Store } from "../services/store.ts";
+import type { Config, Store } from "../kit/services/store.ts";
 import screen from "./screen.ts";
 import run from "./run.ts";
 import { identity } from "../kit/identity.ts";

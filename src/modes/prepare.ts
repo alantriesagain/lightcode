@@ -3,8 +3,8 @@
 // worker"). Logins are never typed here: `--login` opens a terminal on the worker instead.
 import { spawn } from "node:child_process";
 import { errorMessage } from "@lightstart/lib/json.ts";
-import { DeviceInfo, Devices } from "../services/devices.ts";
-import { CHECK_SCRIPT, parseCheck, WorkerCheck } from "../services/worker/check.ts";
+import { DeviceInfo, Devices } from "../kit/services/devices.ts";
+import { CHECK_SCRIPT, parseCheck, WorkerCheck } from "../kit/services/worker/check.ts";
 import {
   AGENTS,
   findBinary,
@@ -18,10 +18,10 @@ import {
   planSteps,
   pluginsDirFor,
   PrepareStep,
-} from "../services/worker/steps.ts";
-import { WorkerProcess, WorkerResult, WorkerTransport } from "../services/worker/transport.ts";
+} from "../kit/services/worker/steps.ts";
+import { WorkerProcess, WorkerResult, WorkerTransport } from "../kit/services/worker/transport.ts";
 import { BUILD_ID } from "../build.ts";
-import { Store } from "../services/store.ts";
+import { Store } from "../kit/services/store.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { identity } from "../kit/identity.ts";
 

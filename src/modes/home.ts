@@ -5,7 +5,7 @@
 import { Renderer, TRoot, Terminal, frames, mount } from "@lightstart/light/native/tui";
 import { HomeModel, HomeOptions } from "../home/model.ts";
 import { HomeScreen, HomeInput, VtPane } from "../home/screen.ts";
-import { Store } from "../services/store.ts";
+import { Store } from "../kit/services/store.ts";
 import { identity } from "../kit/identity.ts";
 
 export const matches = (argv: readonly string[]): boolean => argv.includes("--home");

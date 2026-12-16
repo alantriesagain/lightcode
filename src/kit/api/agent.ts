@@ -16,7 +16,7 @@ import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, list, json, answer, answerText, objectText, listText } from "./values.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { deliverAgentPart } from "./agent-part.ts";
-import { noteDeviceAgent } from "../../services/default-agent.ts";
+import { noteDeviceAgent } from "../services/default-agent.ts";
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {

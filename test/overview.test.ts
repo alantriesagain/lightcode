@@ -16,10 +16,10 @@ import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import { LiveLightcode } from "../src/hub/protocol.ts";
-import { Records } from "../src/services/records.ts";
-import { HubClient } from "../src/hub/client.ts";
-import { HubOptions, startHub } from "../src/hub/daemon.ts";
+import { LiveLightcode } from "../src/kit/hub/protocol.ts";
+import { Records } from "../src/kit/services/records.ts";
+import { HubClient } from "../src/kit/hub/client.ts";
+import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
 import { OverviewHost } from "../src/views/overview-tabs.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 

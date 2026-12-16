@@ -12,8 +12,9 @@ import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
-import { fixedPrompt, mergePlugins } from "../src/services/project-folder.ts";
-import { Store } from "../src/services/store.ts";
+import { fixedPrompt, mergePlugins } from "../src/kit/services/project-folder.ts";
+import { coding } from "../src/harnesses/coding.ts";
+import { Store } from "../src/kit/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Caret, Clip, DEFAULT_STYLE, Screen, TRoot, frames, layout, mount, paint, KeyEvent } from "@lightstart/light/native/tui";
@@ -136,10 +137,10 @@ const main = async (): Promise<void> => {
   eq("the project's sections over the user's, per id", JSON.stringify(mergePlugins({ a: { x: 1 }, b: false, d: true }, { b: { y: 2 }, c: true })), '{"a":{"x":1},"b":{"y":2},"d":true,"c":true}');
   eq("one side alone is the other", JSON.stringify([mergePlugins(null, { a: 1 }), mergePlugins({ a: 1 }, null), mergePlugins(null, null)]), "[{\"a\":1},{\"a\":1},null]");
 
-  const withTask = fixedPrompt(["Task", "screen"], true);
+  const withTask = fixedPrompt(["Task", "screen"], true, coding.role);
   ok("the fixed paragraph names lightcode an orchestrator and the lead agent", withTask.startsWith("You are running inside lightcode") && withTask.includes("agent orchestrator"));
   ok("with Task, it says the Task tool starts subagents on other models in sandboxes", withTask.includes("Task tool starts subagents"));
-  const withoutTask = fixedPrompt(["screen"], true);
+  const withoutTask = fixedPrompt(["screen"], true, coding.role);
   ok("a tool list without Task: the orchestrator paragraph, no Task tool", withoutTask.startsWith("You are running inside lightcode") && withoutTask.includes("agent orchestrator") && !withoutTask.includes("Task tool"));
 
   // The harness plugin's tools, called as Claude Code calls them (with its token), over a painted screen.
@@ -246,7 +247,7 @@ const main = async (): Promise<void> => {
       await w4.host.session.useStore(null);
     },
   });
-  ok("no store: no user prompt, only the trusted folder's", w4.host.projectFolder.userPromptPath === "" && !w4.host.projectFolder.systemPrompt([]).includes("Be kind.") && w4.host.projectFolder.systemPrompt([]).endsWith("Be terse. Prefer lists."));
+  ok("no store: no user prompt, only the trusted folder's", w4.host.projectFolder.userPromptPath === "" && !w4.host.projectFolder.systemPrompt([], w4.host.harness.role).includes("Be kind.") && w4.host.projectFolder.systemPrompt([], w4.host.harness.role).endsWith("Be terse. Prefer lists."));
 
   // /harness and /harness init on a folder of its own, trusted from the start.
   const folder3 = mkdtempSync(join(tmpdir(), "lightcode-harness-init-"));

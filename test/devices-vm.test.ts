@@ -5,11 +5,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { VmHost, VmRunResult } from "../src/services/vm/host.ts";
+import { VmHost, VmRunResult } from "../src/kit/services/vm/host.ts";
 import { makeManager, runVm } from "../src/modes/vm.ts";
 import type { VmRunner } from "../src/modes/vm.ts";
-import { VmManager } from "../src/services/vm/vms.ts";
-import { DeviceInfo, Devices, VmCommand } from "../src/services/devices.ts";
+import { VmManager } from "../src/kit/services/vm/vms.ts";
+import { DeviceInfo, Devices, VmCommand } from "../src/kit/services/devices.ts";
 import { recordOf, str, num } from "@lightstart/lib/json.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 

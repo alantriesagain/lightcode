@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { Auth } from "@lightstart/harness/light-agent/auth.ts";
 import { Provider } from "@lightstart/harness/light-agent/model/registry.ts";
 import { bashBoxRefusal, bashWrap } from "../src/kit/api/toolset.ts";
-import { agentRefusal, chooseAgent } from "../src/services/default-agent.ts";
-import { Store } from "../src/services/store.ts";
+import { agentRefusal, chooseAgent } from "../src/kit/services/default-agent.ts";
+import { Store } from "../src/kit/services/store.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const ENV = ["DEEPSEEK_API_KEY"];

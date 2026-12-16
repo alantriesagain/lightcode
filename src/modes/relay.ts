@@ -7,8 +7,8 @@ import { Auth } from "@lightstart/harness/light-agent/auth.ts";
 import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
 import { ModelRegistry } from "@lightstart/harness/light-agent/model/registry.ts";
 import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
-import { Relay, RelayOptions } from "../services/relay.ts";
-import { Store } from "../services/store.ts";
+import { Relay, RelayOptions } from "../kit/services/relay.ts";
+import { Store } from "../kit/services/store.ts";
 
 export const matches = (argv: readonly string[]): boolean => argv.includes("--relay");
 

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { AgentHeld, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
-import { Records } from "../src/services/records.ts";
+import { Records } from "../src/kit/services/records.ts";
 
 const heldOf = (agent: string, session: string, machine: string, fromTurn: number, toTurn: number, startedMs: number, endedMs: number): AgentHeld => {
   const h = new AgentHeld();

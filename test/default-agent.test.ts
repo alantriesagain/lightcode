@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Auth } from "@lightstart/harness/light-agent/auth.ts";
-import { chooseAgent } from "../src/services/default-agent.ts";
+import { chooseAgent } from "../src/kit/services/default-agent.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const ENV = ["ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "OPENCODE_API_KEY"];

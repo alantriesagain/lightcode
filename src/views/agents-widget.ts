@@ -7,8 +7,8 @@
 // once a second.
 import { Analytics, type BoardRow, type SessionRow } from "../home/analytics.ts";
 import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
-import { Records } from "../services/records.ts";
-import { HubClient } from "../hub/client.ts";
+import { Records } from "../kit/services/records.ts";
+import { HubClient } from "../kit/hub/client.ts";
 import { Column, MenuEntry } from "@lightstart/harness/screen/contributions.ts";
 import { current } from "../kit/current.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";

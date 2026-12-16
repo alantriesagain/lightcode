@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProviderCompleter, CompleterOptions } from "../src/services/completer.ts";
+import { ProviderCompleter, CompleterOptions } from "../src/kit/services/completer.ts";
 import { Auth } from "@lightstart/harness/light-agent/auth.ts";
 import { registryFor } from "@lightstart/harness/light-agent/cli.ts";
 import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";

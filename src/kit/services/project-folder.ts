@@ -3,13 +3,12 @@
 // fixed paragraph that tells the agent it runs inside lightcode and what it can reach) and
 // `config.json` (plugin sections, column widths and tool permissions, over the user's). The folder
 // is watched: a change says which part moved, and the app applies it. Nothing here reaches light.
-import { coding } from "../harnesses/coding.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { errorMessage, isRecord, recordOf } from "@lightstart/lib/json.ts";
 import { stampOf } from "@lightstart/lib/fs.ts";
 import { dirname, join } from "node:path";
 import { Closer, Latest } from "@lightstart/lib/timing.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "../identity.ts";
 
 const WATCH_MS = 300;
 
@@ -115,7 +114,7 @@ export class ProjectConfig {
  * The paragraph the agent always gets: where it runs, what the project folder holds, the tools it
  * has (as Claude Code names them), and that the folder waits for /trust when it does.
  */
-export const fixedPrompt = (tools: string[], trusted: boolean, role: string = coding.role): string => {
+export const fixedPrompt = (tools: string[], trusted: boolean, role: string): string => {
   const name = identity.name;
   const mcp = mcpPrefix();
   return (
@@ -267,7 +266,7 @@ export class ProjectFolder {
    * What the agent's system prompt gets appended: the fixed paragraph (opening with the harness's
    * `role`), then the user's `prompt.md`, then the folder's when trusted.
    */
-  systemPrompt(tools: string[], role: string = coding.role): string {
+  systemPrompt(tools: string[], role: string): string {
     const mine = this.userPrompt();
     const own = this.prompt();
     return fixedPrompt(tools, this.trusted, role) + (mine.length > 0 ? "\n\n" + mine : "") + (own.length > 0 ? "\n\n" + own : "");

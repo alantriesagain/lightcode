@@ -9,10 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
-import { HubClient } from "../src/hub/client.ts";
-import { HubOptions, startHub } from "../src/hub/daemon.ts";
+import { HubClient } from "../src/kit/hub/client.ts";
+import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
 import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
+import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../src/kit/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 
 const wait = (ms: number): Promise<void> =>

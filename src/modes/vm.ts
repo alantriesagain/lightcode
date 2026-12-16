@@ -5,11 +5,11 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { errorMessage } from "@lightstart/lib/json.ts";
-import { shellQuote, VmSpec } from "../services/vm/plan.ts";
-import { isRemote, makeManager, sshArgs } from "../services/vm/ssh.ts";
-import { VmInfo, VmManager } from "../services/vm/vms.ts";
-import { DeviceInfo, Devices } from "../services/devices.ts";
-import { Store } from "../services/store.ts";
+import { shellQuote, VmSpec } from "../kit/services/vm/plan.ts";
+import { isRemote, makeManager, sshArgs } from "../kit/services/vm/ssh.ts";
+import { VmInfo, VmManager } from "../kit/services/vm/vms.ts";
+import { DeviceInfo, Devices } from "../kit/services/devices.ts";
+import { Store } from "../kit/services/store.ts";
 
 export { makeManager };
 

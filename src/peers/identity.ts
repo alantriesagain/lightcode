@@ -1,15 +1,10 @@
 // A machine's identity on the bridge: an ed25519 keypair made once and kept in the store, the peer
 // id (its public key's SHA-256) and the name it announces (the hostname until renamed). Tokens are
 // 32 random bytes as base64url. Nothing is signed yet: the keypair is what a later version pins.
-import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-
-/** `b` as base64url (no padding), without relying on the runtime naming the encoding. */
-export const base64url = (b: Buffer): string => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-export const newToken = (): string => base64url(randomBytes(32));
 
 /** The peer id of a public key: the SHA-256 of its base64 body, as hex. */
 export const peerIdOf = (publicKeyPem: string): string => createHash("sha256").update(publicKeyPem.replace(/-----[A-Z ]+-----/g, "").replace(/\s/g, "")).digest("hex");

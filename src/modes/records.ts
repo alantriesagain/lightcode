@@ -15,8 +15,8 @@ import {
   listTasks,
   outcomes,
   sessionTimeline,
-} from "../services/records-query.ts";
-import { Records } from "../services/records.ts";
+} from "../kit/services/records-query.ts";
+import { Records } from "../kit/services/records.ts";
 import type { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 
 const USAGE = [

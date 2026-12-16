@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { log } from "@lightstart/lib/log.ts";
 import { VmHost } from "./host.ts";
 import { VmInfo, VmManager } from "./vms.ts";
-import { identity } from "../../kit/identity.ts";
+import { identity } from "../../identity.ts";
 
 export const isRemote = (host: string): boolean => host.length > 0 && host !== "local";
 

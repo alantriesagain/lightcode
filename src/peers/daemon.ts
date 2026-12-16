@@ -4,14 +4,15 @@
 // file). It keeps the identity and the registry, computes a repository's id (its oldest root
 // commit) when one is shared, and goes away when its state file is removed or on SIGTERM.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { hostname, networkInterfaces } from "node:os";
 import { basename, join } from "node:path";
-import { realPath, writeAtomic } from "@lightstart/lib/fs.ts";
+import { realPath } from "@lightstart/lib/fs.ts";
 import { errorMessage, listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { ProcessRun, SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
-import { GitServer, bearerOf, isPrivateAddress, json, plain, remoteAddressOf, RequestUrl, urlHost } from "./git-http.ts";
-import { Identity, loadOrCreateIdentity, newToken, saveIdentity } from "./identity.ts";
+import { GitServer } from "./git-http.ts";
+import { Identity, loadOrCreateIdentity, saveIdentity } from "./identity.ts";
+import { bearerOf, isPrivateAddress, json, listenOn, newToken, plain, processAlive, remoteAddressOf, RequestUrl, urlHost, writeStateFile } from "../kit/http/http.ts";
 import { JoinRequest, PairOffer, acceptJoin, joinPeer, newPairCode } from "./pairing.ts";
 import { Peer, Registry, SharedRepo } from "./registry.ts";
 import { Advertiser, Browser, Seen } from "./discovery.ts";
@@ -101,16 +102,6 @@ export const daemonAnswers = async (state: DaemonState): Promise<boolean> => {
   }
 };
 
-/** Whether the process a state file names is alive. */
-export const processAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 /** The machine's private IPv4 addresses, for the pairing screen. */
 export const lanAddresses = (): string[] => {
   const out: string[] = [];
@@ -122,21 +113,6 @@ export const lanAddresses = (): string[] => {
   }
   return out;
 };
-
-const listenOn = (server: Server, port: number, host: string): Promise<number> =>
-  new Promise((resolve) => {
-    let settled = false;
-    const done = (p: number): void => {
-      if (settled) return;
-      settled = true;
-      resolve(p);
-    };
-    server.on("error", () => done(0));
-    server.listen(port, host, () => {
-      const address = server.address();
-      done(address !== null && typeof address === "object" ? address.port : 0);
-    });
-  });
 
 const readBody = (req: IncomingMessage): Promise<string> =>
   new Promise((resolve) => {
@@ -218,9 +194,7 @@ export class Daemon {
     }
     this.local = local;
     this.localPort = localPort;
-    mkdirSync(this.paths.dir, { recursive: true, mode: 0o700 });
-    writeAtomic(this.paths.state, JSON.stringify(new DaemonState(process.pid, port, localPort, this.localToken, this.startedMs).toJson(), null, 2) + "\n");
-    chmodSync(this.paths.state, 0o600);
+    writeStateFile(this.paths.state, JSON.stringify(new DaemonState(process.pid, port, localPort, this.localToken, this.startedMs).toJson(), null, 2) + "\n");
     this.stateWritten = true;
     this.note("listening on " + o.bind + ":" + String(port) + ", control on 127.0.0.1:" + String(localPort) + ", id " + this.identity.id.slice(0, 8) + " " + this.identity.name);
     if (o.discovery) {

@@ -3,7 +3,7 @@
 // argv. Pure, so a test checks both a Linux x86_64 host and a macOS aarch64 one.
 import { join } from "node:path";
 import { HostFacts } from "./probe.ts";
-import { identity } from "../../kit/identity.ts";
+import { identity } from "../../identity.ts";
 
 /** A shell word, quoted for `sh`. */
 export const shellQuote = (value: string): string => "'" + value.replace(/'/g, "'\\''") + "'";

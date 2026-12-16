@@ -11,7 +11,8 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { errorMessage, parseJson, recordOf, str, num, listOf } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
-import { AddressLookup, Registry } from "../peers/index.ts";
+import { AddressLookup } from "./address-lookup.ts";
+import { PairedPeers } from "./paired-peers.ts";
 import {
   controlCheck,
   controlExit as controlExitFor,
@@ -394,9 +395,8 @@ export class Devices {
       d.address = host;
       out.push(d);
     }
-    const peers = new Registry(join(this.root, "peers", "peers.json"));
-    peers.load();
-    for (const p of peers.peers) {
+    const peers = new PairedPeers(this.root);
+    for (const p of peers.list()) {
       const id = "peer-" + p.id;
       if (seen.has(id)) continue;
       seen.add(id);
@@ -569,28 +569,19 @@ export class Devices {
     return out;
   }
 
-  /** The paired peer `d` stands for, as its registry holds it, or null for any other device. */
-  private peerOf(d: DeviceInfo): { registry: Registry; id: string } | null {
-    if (!d.id.startsWith("peer-")) return null;
-    const registry = new Registry(join(this.root, "peers", "peers.json"));
-    registry.load();
-    const id = d.id.slice(5);
-    return registry.peerById(id) !== null ? { registry: registry, id: id } : null;
-  }
-
   /** Look a peer up on the LAN and save what it answers; the address to retry at, "" when nothing was found. */
   private async refreshPeer(d: DeviceInfo): Promise<string> {
-    const found = this.peerOf(d);
-    if (found === null) return "";
-    const peer = found.registry.peerById(found.id);
+    if (!d.id.startsWith("peer-")) return "";
+    const id = d.id.slice(5);
+    const peers = new PairedPeers(this.root);
+    const peer = peers.find(id);
     if (peer === null) return "";
     const address = await this.lookup.find(peer.host, peer.name);
     if (address === null) return "";
-    peer.address = address.address;
-    if (address.host.length > 0) peer.host = address.host;
-    found.registry.save();
-    d.host = peer.host;
-    d.address = peer.host.length > 0 ? peer.host : peer.address;
+    const nextHost = address.host.length > 0 ? address.host : peer.host;
+    peers.update(id, address.address, nextHost);
+    d.host = nextHost;
+    d.address = nextHost.length > 0 ? nextHost : address.address;
     return d.address;
   }
 

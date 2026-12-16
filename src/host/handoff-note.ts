@@ -2,7 +2,7 @@
 // summary and its recent turns, sent as the first message from lightcode.
 import type { SessionController } from "./session.ts";
 import { buildHandoffNote } from "@lightstart/harness/conversation/handoff-note.ts";
-import { fromHeader } from "../hub/protocol.ts";
+import { fromHeader } from "../kit/hub/protocol.ts";
 import { identity } from "../kit/identity.ts";
 
 /** Send agent `to` the handoff note for session `s`, handed over from agent `from`. */

@@ -10,8 +10,8 @@ import { assistant } from "../src/harnesses/assistant.ts";
 import { CODING_PLUGINS, coding } from "../src/harnesses/coding.ts";
 import { harnessNamed, harnessNames } from "../src/harnesses/index.ts";
 import { jobs } from "../src/harnesses/jobs.ts";
-import { fixedPrompt } from "../src/services/project-folder.ts";
-import { TrustStore } from "../src/services/trust.ts";
+import { fixedPrompt } from "../src/kit/services/project-folder.ts";
+import { TrustStore } from "../src/kit/services/trust.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
@@ -54,7 +54,7 @@ try {
   eq("its columns: the chat, what needs you, the pipeline, the code", jobs.layout.map((c) => c.id).join(","), "chat,now,pipeline,code");
   ok("the assistant loads none of the coding ones", CODING_PLUGINS.every((id) => !assistant.loads(id)) && assistant.loads("chat") && assistant.loads("assistant"));
 
-  ok("the prompt opens with the harness's sentence", fixedPrompt([], true).startsWith(coding.role) && fixedPrompt([], true, assistant.role).startsWith(assistant.role));
+  ok("the prompt opens with the harness's sentence", fixedPrompt([], true, coding.role).startsWith(coding.role) && fixedPrompt([], true, assistant.role).startsWith(assistant.role));
 
   const app = join(root, "app");
   mkdirSync(app);

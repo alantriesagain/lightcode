@@ -15,7 +15,7 @@ import { Journal } from "@lightstart/harness/conversation/journal.ts";
 import { JournalSink, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import type { Item } from "@lightstart/harness/conversation/model.ts";
 import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
-import { Devices } from "../src/services/devices.ts";
+import { Devices } from "../src/kit/services/devices.ts";
 import { AddressLookup, FoundAddress } from "../src/peers/index.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

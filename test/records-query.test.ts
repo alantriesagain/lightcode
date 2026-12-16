@@ -9,7 +9,7 @@ import { realPath } from "@lightstart/lib/fs.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { runRecords } from "../src/modes/records.ts";
-import { Records } from "../src/services/records.ts";
+import { Records } from "../src/kit/services/records.ts";
 import {
   CostRow,
   OutcomeCount,
@@ -22,7 +22,7 @@ import {
   listSessions,
   outcomes,
   sessionTimeline,
-} from "../src/services/records-query.ts";
+} from "../src/kit/services/records-query.ts";
 
 const idsOf = (metas: SessionRecordMeta[]): string => {
   const ids: string[] = [];

@@ -6,7 +6,7 @@ import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../../runtime/runtime.ts";
 import { PLUGIN_GUIDE, PLUGIN_TYPES } from "../../runtime/docs.ts";
 import { HostAnswer, HostHandler, JsEngine, OK } from "@lightstart/plugins/engine.ts";
-import { mergeColumns, mergePlugins } from "../../services/project-folder.ts";
+import { mergeColumns, mergePlugins } from "../services/project-folder.ts";
 import { str, strs, json, answer, answerText, objectText, refuse, listText } from "./values.ts";
 
 /** How a checked file's calls are answered: its registrations recorded, every other call refused (nothing runs). */
