@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLightcode } from "../src/compose.ts";
 import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
-import { JsPanel } from "../src/kit/runtime/views.ts";
+import { JsPanel } from "@lightstart/harness/runtime/views.ts";
 import { DaemonOptions, startDaemon } from "../src/peers/index.ts";
 import { TRoot, mount, unmount } from "@lightstart/light/native/tui";
 import { openWorkspace } from "@lightstart/workspace/workspace.ts";
@@ -13,7 +13,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const root = mkdtempSync(join(tmpdir(), "lightcode-peers-preview-"));
 const storeA = join(root, "a"), storeB = join(root, "b"), repo = join(root, "repo"), repoB = join(root, "repo-b");
 mkdirSync(storeA); mkdirSync(storeB); mkdirSync(repo);
-// The app identity's storeEnv (src/kit/identity.ts); a node preview script cannot import the compiled TypeScript.
+// The app identity's storeEnv (@lightstart/harness/identity.ts); a node preview script cannot import the compiled TypeScript.
 process.env.LIGHTCODE_HOME = storeA;
 const sh = (c) => spawnSync("sh", ["-c", c], { encoding: "utf8" });
 sh(`git init -q -b main ${repo} && echo one > ${repo}/a.txt && git -C ${repo} add . && git -C ${repo} -c user.email=t@t -c user.name=t commit -qm first`);

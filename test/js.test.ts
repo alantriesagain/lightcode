@@ -16,7 +16,7 @@ import { meterRuns, segmentRuns } from "@lightstart/tui/meter.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 import { PluginSource, sourcesIn } from "@lightstart/plugins/sources.ts";
 import { NoStateFile } from "@lightstart/kernel/settings.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";

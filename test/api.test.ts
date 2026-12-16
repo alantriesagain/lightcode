@@ -1,16 +1,16 @@
-// node-only: the test walks the repository (src/api/*.ts, src/kit/api/*.ts, src/kit/runtime/runtime.ts, src/kit/harness.d.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
+// node-only: the test walks the repository (src/api/*.ts, node_modules/@lightstart/harness/api/*.ts, node_modules/@lightstart/harness/runtime/runtime.ts, node_modules/@lightstart/harness/harness.d.ts, lightcode.d.ts, PLUGINS.md) to compare the API's three sides.
 // The plugin API's three sides agree: every call the prelude makes (its built text, `call` and
-// `later`) has an answer in the runtime (a `case` in src/kit/runtime/runtime.ts, src/api/*.ts or
-// src/kit/api/*.ts), every answer has a call, and every call's member is typed (the core's in
-// src/kit/harness.d.ts, lightcode's in lightcode.d.ts, in its namespace's block of the Api or as a
+// `later`) has an answer in the runtime (a `case` in node_modules/@lightstart/harness/runtime/runtime.ts, src/api/*.ts or
+// node_modules/@lightstart/harness/api/*.ts), every answer has a call, and every call's member is typed (the core's in
+// node_modules/@lightstart/harness/harness.d.ts, lightcode's in lightcode.d.ts, in its namespace's block of the Api or as a
 // method of what it returns, a handle's).
 import { EXT_PRELUDE } from "@lightstart/harness/light-agent/ext/prelude.ts";
 import { PRELUDE } from "../src/runtime/prelude.ts";
 import { API_ANSWERS, LIGHTCODE_NAMESPACES } from "../src/runtime/namespaces.ts";
-import { CORE_NAMESPACES } from "../src/kit/api/namespaces.ts";
-import { NAMESPACE_AGENTS } from "../src/kit/api/agent.ts";
-import { NAMESPACE_UI } from "../src/kit/api/ui.ts";
-import { AGENT_SLOTS, PANEL_SLOTS } from "../src/kit/runtime/slots.ts";
+import { CORE_NAMESPACES } from "@lightstart/harness/api/namespaces.ts";
+import { NAMESPACE_AGENTS } from "@lightstart/harness/api/agent.ts";
+import { NAMESPACE_UI } from "@lightstart/harness/api/ui.ts";
+import { AGENT_SLOTS, PANEL_SLOTS } from "@lightstart/harness/runtime/slots.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
@@ -50,7 +50,7 @@ const casesIn = (dir: string): string => {
   if (existsSync(join(root, dir))) for (const f of readdirSync(join(root, dir)).sort()) if (f.endsWith(".ts")) text += read(dir + "/" + f);
   return text;
 };
-const answering = read("src/kit/runtime/runtime.ts") + read("src/kit/runtime/router.ts") + casesIn("src/api") + casesIn("src/kit/api");
+const answering = read("node_modules/@lightstart/harness/runtime/runtime.ts") + read("node_modules/@lightstart/harness/runtime/router.ts") + casesIn("src/api") + casesIn("node_modules/@lightstart/harness/api");
 const cases = namesIn(answering, /case "([a-zA-Z]+(?:\.[a-zA-Z]+)?)":/g);
 
 ok("the prelude makes calls, the runtime answers some", calls.length > 50 && cases.length > 50);
@@ -66,22 +66,22 @@ for (const name of cases) {
 }
 eq("every namespace with an answer is routed", prefixes.filter((p: string) => !routed.includes(p)).join(", "), "");
 
-// Each namespace is answered under its side's folder: the core's under src/kit/api, lightcode's under src/api.
+// Each namespace is answered under its side's folder: the core's under node_modules/@lightstart/harness/api, lightcode's under src/api.
 const answeredIn = (text: string): string[] => namesIn(text, /case "([a-zA-Z]+)\.[a-zA-Z]+":/g);
-const kitAnswered = answeredIn(casesIn("src/kit/api"));
+const kitAnswered = answeredIn(casesIn("node_modules/@lightstart/harness/api"));
 const appAnswered = answeredIn(casesIn("src/api"));
 const namesOf = (groups: { names: string[] }[]): string[] => {
   const out: string[] = [];
   for (const group of groups) for (const name of group.names) if (!out.includes(name)) out.push(name);
   return out.sort();
 };
-eq("every core namespace is answered under src/kit/api", namesOf(CORE_NAMESPACES).filter((n: string) => !kitAnswered.includes(n)).join(", "), "");
+eq("every core namespace is answered under node_modules/@lightstart/harness/api", namesOf(CORE_NAMESPACES).filter((n: string) => !kitAnswered.includes(n)).join(", "), "");
 eq("every lightcode namespace is answered under src/api", namesOf(LIGHTCODE_NAMESPACES).filter((n: string) => !appAnswered.includes(n)).join(", "), "");
 
-// The Api's namespaces in the two type files: the core's in src/kit/harness.d.ts, and lightcode's
+// The Api's namespaces in the two type files: the core's in node_modules/@lightstart/harness/harness.d.ts, and lightcode's
 // (jobs, code, languages, files, git, peers) merged into the same namespace in lightcode.d.ts; and
 // its members typed anywhere (a handle's methods).
-const kitDts = read("src/kit/harness.d.ts");
+const kitDts = read("node_modules/@lightstart/harness/harness.d.ts");
 const appDts = read("lightcode.d.ts");
 const apiOf = (text: string): string => {
   const at = text.indexOf("interface Api {");
@@ -122,7 +122,7 @@ eq("every call's namespace is typed in its file", misplaced.join(", "), "");
 eq("every call's member is typed", untyped.join(", "), "");
 
 // The hooks: the host's table of them, harness.d.ts's Hook union and PLUGINS.md's `on(hook, run)` row name the same ones.
-const hostSource = read("src/kit/host/hooks.ts");
+const hostSource = read("node_modules/@lightstart/harness/host/hooks.ts");
 const hooks = namesIn(hostSource, /new NamedHook\("([a-zA-Z]+)"/g);
 const hookUnion = /type Hook = ([^;]*);/.exec(kitDts);
 const typedHooks = hookUnion !== null ? namesIn(hookUnion[1], /"([a-zA-Z]+)"/g) : [];
@@ -133,7 +133,7 @@ eq("harness.d.ts types them", typedHooks.join(","), hooks.join(","));
 eq("PLUGINS.md documents them", documented.join(","), hooks.join(","));
 // Each hook a built-in plugin listens to is one of them.
 const listened: string[] = [];
-for (const dir of ["src/kit/plugins", "plugins"]) {
+for (const dir of ["node_modules/@lightstart/harness/plugins", "plugins"]) {
   for (const id of readdirSync(join(root, dir)).sort()) {
     const file = join(dir, id, "index.ts");
     if (!existsSync(join(root, file))) continue;

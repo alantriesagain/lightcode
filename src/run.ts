@@ -4,9 +4,9 @@ import { NoStateFile } from "@lightstart/kernel/settings.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
 import type { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { Lightcode } from "./compose.ts";
-import { RunState } from "./kit/current.ts";
+import { RunState } from "@lightstart/harness/current.ts";
 
-export { CHANGES_MS } from "./kit/current.ts";
+export { CHANGES_MS } from "@lightstart/harness/current.ts";
 
 /**
  * How one start of the app goes: the real app's (`real`, the rest read from the flags), or a test's,

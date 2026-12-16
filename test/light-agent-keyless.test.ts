@@ -13,7 +13,7 @@ import { AnthropicClient } from "@lightstart/harness/light-agent/model/anthropic
 import { OpenAiClient } from "@lightstart/harness/light-agent/model/openai.ts";
 import { Message, textPart } from "@lightstart/harness/light-agent/model/message.ts";
 import { ModelInfo, ModelRegistry, OPENAI_API, Provider } from "@lightstart/harness/light-agent/model/registry.ts";
-import { Relay, RelayOptions } from "../src/kit/services/relay.ts";
+import { Relay, RelayOptions } from "@lightstart/harness/services/relay.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const listen = (server: Server): Promise<number> =>

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent } from "@lightstart/harness/conversation/agent.ts";
 import { SessionMeta } from "@lightstart/harness/conversation/session-store.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

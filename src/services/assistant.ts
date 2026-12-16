@@ -5,8 +5,8 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf } from "@lightstart/lib/json.ts";
-import { TrustStore } from "../kit/services/trust.ts";
-import { identity } from "../kit/identity.ts";
+import { TrustStore } from "@lightstart/harness/services/trust.ts";
+import { identity } from "@lightstart/harness/identity.ts";
 
 const promptText = (): string => `You are lightcode's assistant: the one session the user talks to about all their projects. Every
 other lightcode session, in any folder, records what it does under ~/${identity.storeFolder}/records: its state,

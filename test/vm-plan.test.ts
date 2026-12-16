@@ -1,7 +1,7 @@
 // The VM plan (src/services/vm/plan.ts): the Debian image, the paths, the cloud-init seed, the ISO
 // command, the overlay and the QEMU argv for a Linux x86_64 host with KVM and a macOS arm64 host
 // with hvf, and the port after the highest one in use.
-import { HostFacts } from "../src/kit/services/vm/probe.ts";
+import { HostFacts } from "@lightstart/harness/services/vm/probe.ts";
 import {
   cloudImageFor,
   isoCommand,
@@ -14,7 +14,7 @@ import {
   userData,
   VmPaths,
   VmSpec,
-} from "../src/kit/services/vm/plan.ts";
+} from "@lightstart/harness/services/vm/plan.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 
 const linuxFacts = (): HostFacts => {

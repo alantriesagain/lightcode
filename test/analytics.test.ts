@@ -9,8 +9,8 @@ import { realPath } from "@lightstart/lib/fs.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { Limits } from "@lightstart/harness/conversation/session-store.ts";
-import { LiveLightcode } from "../src/kit/hub/protocol.ts";
-import { Records } from "../src/kit/services/records.ts";
+import { LiveLightcode } from "@lightstart/harness/hub/protocol.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
 import { Analytics, ProjectRow, SessionRow, Tile } from "../src/home/analytics.ts";
 
 const seriesText = (values: number[]): string => {

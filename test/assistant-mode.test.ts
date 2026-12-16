@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { ImageBlock } from "@lightstart/harness/conversation/agent.ts";
 import { Agent } from "@lightstart/harness/conversation/agent.ts";
 import { prepareAssistant } from "../src/services/assistant.ts";
-import { TrustStore } from "../src/kit/services/trust.ts";
+import { TrustStore } from "@lightstart/harness/services/trust.ts";
 import run from "../src/controllers/run.ts";
 import { openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";

@@ -17,8 +17,8 @@ import { CallSource } from "../code/call-source.ts";
 import { CodePane } from "../code/code-view.ts";
 import { CodeFile, loadCode, loadCommitFile } from "../code/diff.ts";
 import { CodeTab, CodeTabHost } from "../code/tabs.ts";
-import { afterChange } from "../kit/host/after-change.ts";
-import { current } from "../kit/current.ts";
+import { afterChange } from "@lightstart/harness/host/after-change.ts";
+import { current } from "@lightstart/harness/current.ts";
 import { computed } from "@lightstart/light/signals";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
@@ -121,6 +121,10 @@ export class CodeWidget extends CodeTarget {
 
   override activeTab(): { id: string; kind: "code" | "agent" | "call"; title: string } {
     return this.tabs.activeTab();
+  }
+
+  override toTop(): void {
+    this.shownPane().view.toTop();
   }
 
   override openView(source: LineSource, title: string, onPress: ((row: number) => void) | null): void {

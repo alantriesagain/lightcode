@@ -7,12 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signal } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { SessionRecords } from "../src/kit/services/sessions.ts";
+import { SessionRecords } from "@lightstart/harness/services/sessions.ts";
 import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { Records } from "../src/kit/services/records.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
 import type { SessionsRow, SkillsRow } from "../.light/models.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 
 const home = mkdtempSync(join(tmpdir(), "lightcode-records-home-"));
 const root = mkdtempSync(join(tmpdir(), "lightcode-records-root-"));

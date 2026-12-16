@@ -135,8 +135,8 @@ const main = async (): Promise<void> => {
   rmSync(args, { force: true });
   c.send("go", []);
   ok("the next start carries --add-dir for each folder after the first", await until(() => c.started && readFileSafe(args).length > 0, 10000) && allFlags(argvOf(args), "--add-dir").join("|") === realPath(second) + "|" + realPath(third));
-  ok("Claude Code's process is started scoped", readFileSync(join(process.cwd(), "src", "kit", "plugins", "claude", "index.ts"), "utf8").includes("scoped: true"));
-  ok("an ACP agent's process is started scoped too", readFileSync(join(process.cwd(), "src", "kit", "plugins", "acp", "acp-agent.ts"), "utf8").includes("scoped: true"));
+  ok("Claude Code's process is started scoped", readFileSync(join(process.cwd(), "node_modules", "@lightstart", "harness", "plugins", "claude", "index.ts"), "utf8").includes("scoped: true"));
+  ok("an ACP agent's process is started scoped too", readFileSync(join(process.cwd(), "node_modules", "@lightstart", "harness", "plugins", "acp", "acp-agent.ts"), "utf8").includes("scoped: true"));
 
   // A resumed session gets its folders back from its record.
   const record = new SessionRecordMeta();

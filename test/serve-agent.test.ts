@@ -5,7 +5,7 @@
 // an unknown agent refused with exit 2, as a worker with no `claude` is. Each run is a child of
 // this same program (the compiled test natively, node under node), so the mode's own spawn and
 // pipes run where they are built.
-import { matches as lightAgentMatches } from "../src/kit/modes/light-agent.ts";
+import { matches as lightAgentMatches } from "@lightstart/harness/modes/light-agent.ts";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

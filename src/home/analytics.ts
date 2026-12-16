@@ -25,9 +25,9 @@ import {
 } from "@lightstart/harness/conversation/journal-types.ts";
 import type { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
-import type { LiveLightcode } from "../kit/hub/protocol.ts";
-import type { Records } from "../kit/services/records.ts";
-import { TaskFilter, listTasks } from "../kit/services/records-query.ts";
+import type { LiveLightcode } from "@lightstart/harness/hub/protocol.ts";
+import type { Records } from "@lightstart/harness/services/records.ts";
+import { TaskFilter, listTasks } from "@lightstart/harness/services/records-query.ts";
 
 /** The most marks `live` keeps, newest last. */
 export const LIVE_MARKS = 200;

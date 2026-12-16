@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request, type IncomingMessage } from "node:http";
 import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
-import { Records } from "../src/kit/services/records.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { HubOptions, startHub } from "@lightstart/harness/hub/daemon.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, ok } from "@lightstart/test/assert.ts";
 

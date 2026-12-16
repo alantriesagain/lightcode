@@ -4,6 +4,6 @@
 import { buildPrelude, namespacesOf } from "@lightstart/plugins/prelude.ts";
 import { themeJson } from "../theme.ts";
 import { PARTS } from "./namespaces.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "@lightstart/harness/identity.ts";
 
 export const PRELUDE: string = buildPrelude(identity.pluginGlobal, themeJson(), namespacesOf(PARTS), ["harness"]);

@@ -12,10 +12,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Limits } from "@lightstart/harness/conversation/session-store.ts";
-import { SessionRecords } from "../src/kit/services/sessions.ts";
-import { Records } from "../src/kit/services/records.ts";
+import { SessionRecords } from "@lightstart/harness/services/sessions.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
 import type { SessionsRow, SkillsRow } from "../.light/models.ts";
-import { PluginDefault, Store } from "../src/kit/services/store.ts";
+import { PluginDefault, Store } from "@lightstart/harness/services/store.ts";
 import { signal } from "@lightstart/light/native/tui";
 import { cleanTitle, shownTitle, TITLE_SYSTEM, Titler } from "@lightstart/harness/agent/titles.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

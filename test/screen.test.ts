@@ -10,12 +10,12 @@ import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
 import { KeyEvent, MouseEvent, hitTest, insertText } from "@lightstart/light/native/tui";
 import { projectDir } from "./support/claude-records.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import { FakeCompleter } from "./support/fake-completer.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { currentLightcode, openLightcode } from "./support/app.ts";
-import { openFolder } from "../src/kit/host/actions.ts";
+import { openFolder } from "@lightstart/harness/host/actions.ts";
 
 const W = 200;
 const H = 25;

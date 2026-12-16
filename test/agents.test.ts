@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { agentsOf, agentStatus } from "@lightstart/harness/conversation/agents.ts";
 import { THINKING } from "@lightstart/harness/conversation/model.ts";
 import { itemLines, RenderContext } from "@lightstart/harness/conversation/render.ts";
-import { JsPanel } from "../src/kit/runtime/views.ts";
+import { JsPanel } from "@lightstart/harness/runtime/views.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { closeLightcode, openLightcode } from "./support/app.ts";

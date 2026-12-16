@@ -11,7 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createGunzip } from "node:zlib";
 import { ProcessRun, SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { Peer, Registry, SharedRepo } from "./registry.ts";
-import { RequestUrl, json, plain } from "../kit/http/http.ts";
+import { RequestUrl, json, plain } from "@lightstart/harness/http/http.ts";
 
 export const SERVICES = ["git-upload-pack", "git-receive-pack"];
 export const ALWAYS_HIDDEN = ["refs/remotes", "refs/stash", "refs/notes"];

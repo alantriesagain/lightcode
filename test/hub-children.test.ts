@@ -8,9 +8,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
-import { HubClient } from "../src/kit/hub/client.ts";
-import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
-import { DispatchRequest } from "../src/kit/hub/protocol.ts";
+import { HubClient } from "@lightstart/harness/hub/client.ts";
+import { HubOptions, startHub } from "@lightstart/harness/hub/daemon.ts";
+import { DispatchRequest } from "@lightstart/harness/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 
 const standIn = (globalThis as unknown as { ptyNodeStandIn?: boolean }).ptyNodeStandIn === true;

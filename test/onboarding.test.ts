@@ -9,8 +9,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkSource } from "../src/kit/api/plugins.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { checkSource } from "@lightstart/harness/api/plugins.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import { AgentChoice, ProjectFile, Onboarding, folderCarries, runOnboarding, welcome, welcomeText } from "../src/views/onboarding.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Run } from "@lightstart/tui/line-view.ts";

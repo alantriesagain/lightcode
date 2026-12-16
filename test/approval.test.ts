@@ -5,10 +5,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approve, pathsOf } from "../src/kit/plugins/acp/approval.ts";
+import { approve, pathsOf } from "@lightstart/harness/plugins/acp/approval.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import type { Lightcode } from "../src/compose.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import { NOTICE } from "@lightstart/harness/conversation/model.ts";
 import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

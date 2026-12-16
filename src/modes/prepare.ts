@@ -2,7 +2,7 @@
 // missing as steps with their commands, and run them once the user agrees (REMOTE.md, "Preparing a
 // worker"). Logins are never typed here: `--login` opens a terminal on the worker instead.
 import { BUILD_ID } from "../build.ts";
-import { matches, main as kitMain } from "../kit/modes/prepare.ts";
+import { matches, main as kitMain } from "@lightstart/harness/modes/prepare.ts";
 
 export { matches };
 

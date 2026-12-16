@@ -2,15 +2,15 @@
 // plugins the plugins controller (controllers/plugins.ts) built. It holds nothing of its own and
 // does nothing: every member is a getter or a one-line delegation to where the work now is. It is
 // what src/run.ts, src/selftest.ts and the tests read; the app itself reaches the controllers.
-import { Host } from "./kit/host/host.ts";
+import { Host } from "@lightstart/harness/host/host.ts";
 import { appState } from "./app-state.ts";
-import { JsRuntime } from "./kit/runtime/runtime.ts";
+import { JsRuntime } from "@lightstart/harness/runtime/runtime.ts";
 import { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
-import { PluginDefault } from "./kit/services/store.ts";
-import { ChatWidget } from "./kit/views/chat-widget.ts";
+import { PluginDefault } from "@lightstart/harness/services/store.ts";
+import { ChatWidget } from "@lightstart/harness/views/chat-widget.ts";
 import { CodeWidget } from "./views/code-widget.ts";
-import { ToolsWidget } from "./kit/views/tools-widget.ts";
+import { ToolsWidget } from "@lightstart/harness/views/tools-widget.ts";
 import { Screen } from "@lightstart/light/native/tui";
 import { Shell } from "./views/shell.ts";
 

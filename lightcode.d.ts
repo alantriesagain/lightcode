@@ -1,5 +1,5 @@
 // lightcode's own part of its JS plugins' API: its namespaces (jobs, code, languages, files, git,
-// peers) and the types only they use, added to the kit's `harness` namespace (src/kit/harness.d.ts)
+// peers) and the types only they use, added to the kit's `harness` namespace (@lightstart/harness/harness.d.ts)
 // by declaration merging. The old name is an alias, so `lightcode.plugin(...)`, `lightcode.util`,
 // `lightcode.Row` and `lightcode.Api` still work. A plugin is a .js file in ~/.lightcode/plugins
 // (or a trusted project's .lightcode/plugins) that calls `lightcode.plugin(...)` or
@@ -8,7 +8,7 @@
 //   // @ts-check
 // Values cross into the core as JSON, so what a plugin passes and keeps is plain data.
 
-/// <reference path="./src/kit/harness.d.ts" />
+/// <reference path="./node_modules/@lightstart/harness/harness.d.ts" />
 import lightcode = harness;
 
 declare namespace harness {

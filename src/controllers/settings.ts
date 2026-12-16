@@ -6,9 +6,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import app from "../app.ts";
 import { moveOldStore } from "../services/rename.ts";
-import { Store } from "../kit/services/store.ts";
-import type { Config } from "../kit/services/store.ts";
-import { SettingsController } from "../kit/controllers/settings.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
+import type { Config } from "@lightstart/harness/services/store.ts";
+import { SettingsController } from "@lightstart/harness/controllers/settings.ts";
 import log from "./log.ts";
 
 export class LightcodeSettingsController extends SettingsController {

@@ -15,7 +15,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JsBand } from "../src/kit/runtime/views.ts";
+import { JsBand } from "@lightstart/harness/runtime/views.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Line, Run } from "@lightstart/light/native/tui/lines.ts";

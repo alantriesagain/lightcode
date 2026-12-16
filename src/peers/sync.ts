@@ -5,7 +5,7 @@
 // the commits that are new over there listed. A repository the peer offers that this machine has
 // no share of is listed as such, with the URL to clone it from.
 import { ProcessRun, SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
-import { urlHost } from "../kit/http/http.ts";
+import { urlHost } from "@lightstart/harness/http/http.ts";
 import { Peer, SharedRepo } from "./registry.ts";
 
 export const FRESH_MAX = 30;

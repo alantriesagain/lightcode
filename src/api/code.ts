@@ -1,10 +1,10 @@
 // The plugin API's `code` calls (and mounting the code column through `widgets.code`), answered
 // for the runtime (runtime.ts dispatches by namespace): the code column's pages and views.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../kit/runtime/runtime.ts";
+import type { JsRuntime } from "@lightstart/harness/runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { str, num, json, answer, answerText, objectText, refuse, commitOf } from "../kit/api/values.ts";
-import { JsRows, MarkdownRows } from "../kit/runtime/views.ts";
+import { str, num, json, answer, answerText, objectText, refuse, commitOf } from "@lightstart/harness/api/values.ts";
+import { JsRows, MarkdownRows } from "@lightstart/harness/runtime/views.ts";
 import { CodeWidget } from "../views/code-widget.ts";
 
 /** The code widget the runtime holds, when the app's code column is mounted (null for none). */

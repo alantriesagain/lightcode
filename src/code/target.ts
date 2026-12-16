@@ -2,7 +2,7 @@
 // it overrides (an app holds one, replaced when that plugin goes). It extends the kit's code role
 // with what only lightcode's code column has: its loaded file.
 import { CodeFile } from "./diff.ts";
-import { CodeRole } from "../kit/host/code-role.ts";
+import { CodeRole } from "@lightstart/harness/host/code-role.ts";
 
 /** The code column, as other plugins use it. */
 export class CodeTarget extends CodeRole {

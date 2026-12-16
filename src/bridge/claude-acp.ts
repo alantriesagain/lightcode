@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { listOf, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
 import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
 import { ClaudeEnd, ClaudeStream, kindOfTool } from "./stream-json.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "@lightstart/harness/identity.ts";
 
 /** What the bridge starts, and the arguments a test puts after them. */
 export class ClaudeAcpOptions {

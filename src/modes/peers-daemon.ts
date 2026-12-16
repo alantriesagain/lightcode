@@ -2,6 +2,6 @@
 // nothing with the app below: no terminal, no folder, its own log.
 import { BUILD } from "../build.ts";
 import { peersDaemonMain } from "../peers/cli.ts";
-import { Store } from "../kit/services/store.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 
 export const main = (argv: readonly string[]): Promise<number> => peersDaemonMain(Store.defaultRoot(), argv.slice(), BUILD);

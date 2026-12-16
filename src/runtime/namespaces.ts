@@ -2,7 +2,7 @@
 // (git, peers, files, languages, code, jobs), each beside its answers (src/api/<namespace>.ts).
 // @lightstart/plugins builds the prelude around them.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import { ApiNamespace, CORE_NAMESPACES, CORE_PARTS, NAMESPACE_ACTIONS } from "../kit/api/namespaces.ts";
+import { ApiNamespace, CORE_NAMESPACES, CORE_PARTS, NAMESPACE_ACTIONS } from "@lightstart/harness/api/namespaces.ts";
 import { NAMESPACE_JOBS, answerJobs } from "../api/jobs.ts";
 import { NAMESPACE_GIT, answerGit } from "../api/git.ts";
 import { NAMESPACE_PEERS, answerPeers } from "../api/peers.ts";

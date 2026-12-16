@@ -18,10 +18,10 @@ import { realPath } from "@lightstart/lib/fs.ts";
 import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { AgentsWidget } from "../src/views/agents-widget.ts";
-import { HubState, LiveLightcode, RequestAnswer, UserMessage } from "../src/kit/hub/protocol.ts";
-import { Records } from "../src/kit/services/records.ts";
-import { HubClient } from "../src/kit/hub/client.ts";
-import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
+import { HubState, LiveLightcode, RequestAnswer, UserMessage } from "@lightstart/harness/hub/protocol.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
+import { HubClient } from "@lightstart/harness/hub/client.ts";
+import { HubOptions, startHub } from "@lightstart/harness/hub/daemon.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 

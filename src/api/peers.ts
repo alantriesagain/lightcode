@@ -4,13 +4,13 @@
 // peer's offer cloned beside this folder, and the peers whose remote (the daemon's doing, their
 // token in the checkout's git config and never in a URL or in the plugin's hands) is in this folder.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../kit/runtime/runtime.ts";
+import type { JsRuntime } from "@lightstart/harness/runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { dirname, join } from "node:path";
 import { DaemonClient, Registry, remoteNameOf } from "../peers/index.ts";
-import { Store } from "../kit/services/store.ts";
-import { str, num, json, objectText, listText } from "../kit/api/values.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
+import { str, num, json, objectText, listText } from "@lightstart/harness/api/values.ts";
 
 const clients = new Map<string, DaemonClient>();
 

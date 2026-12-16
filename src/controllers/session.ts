@@ -10,7 +10,7 @@ import app from "../app.ts";
 import type { Conversation } from "@lightstart/harness/conversation/conversation.ts";
 import type { CommitSource } from "@lightstart/harness/conversation/commits.ts";
 import { GitCommitSource } from "../services/git-commits.ts";
-import { SessionHolder } from "../kit/controllers/session.ts";
+import { SessionHolder } from "@lightstart/harness/controllers/session.ts";
 
 export class LightcodeSessionHolder extends SessionHolder {
   override configureConversation(conversation: Conversation): void {

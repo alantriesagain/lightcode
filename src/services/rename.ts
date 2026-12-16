@@ -4,7 +4,7 @@
 import { existsSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { identity } from "../kit/identity.ts";
+import { identity } from "@lightstart/harness/identity.ts";
 
 /** The store's and a project's folder name before the rename. */
 const OLD = ".widecode";

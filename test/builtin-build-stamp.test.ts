@@ -14,8 +14,6 @@ const main = async (): Promise<void> => {
   const root = process.cwd();
   const folder = mkdtempSync(join(tmpdir(), "lightcode-build-stamp-"));
   for (const name of ["plugins", "node_modules", "PLUGINS.md", "lightcode.d.ts", "package.json"]) symlinkSync(join(root, name), join(folder, name));
-  mkdirSync(join(folder, "src", "kit"), { recursive: true });
-  symlinkSync(join(root, "src", "kit", "plugins"), join(folder, "src", "kit", "plugins"));
   mkdirSync(join(folder, "src", "runtime"), { recursive: true });
   execFileSync(process.execPath, [join(root, "scripts", "builtin-plugins.mjs")], { cwd: folder, env: { ...process.env, LIGHT_NATIVE_COMMAND: "test" }, stdio: "ignore" });
   const tree = join(folder, "dist", "plugins-test");

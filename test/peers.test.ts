@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
-import { JsPanel } from "../src/kit/runtime/views.ts";
+import { JsPanel } from "@lightstart/harness/runtime/views.ts";
 import { DaemonOptions, startDaemon } from "../src/peers/index.ts";
 import { KeyEvent, TRoot, mount, unmount } from "@lightstart/light/native/tui";
 import { SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";

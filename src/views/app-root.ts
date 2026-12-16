@@ -2,7 +2,7 @@
 // to the shell; mounted passes the renderer to the controller, which does what the old entry did
 // with it (focus, clipboard, resize, load, resume, a selftest).
 import { type KeyEvent, type Renderer, View } from "@lightstart/light/native/tui";
-import { current } from "../kit/current.ts";
+import { current } from "@lightstart/harness/current.ts";
 import { appState } from "../app-state.ts";
 
 export default class AppRoot extends View {

@@ -4,7 +4,7 @@
 // pure and tested on recorded output; the processes are kept small and short-lived.
 import { spawn, type ChildProcess } from "node:child_process";
 import { SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
-import { addressScore, better, parseDscacheutil } from "../kit/services/address-lookup.ts";
+import { addressScore, better, parseDscacheutil } from "@lightstart/harness/services/address-lookup.ts";
 
 export const SERVICE_TYPE = "_lightcode._tcp";
 

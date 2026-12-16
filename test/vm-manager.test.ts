@@ -4,9 +4,9 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { VmHost, VmRunResult } from "../src/kit/services/vm/host.ts";
-import { VmSpec } from "../src/kit/services/vm/plan.ts";
-import { VmManager } from "../src/kit/services/vm/vms.ts";
+import { VmHost, VmRunResult } from "@lightstart/harness/services/vm/host.ts";
+import { VmSpec } from "@lightstart/harness/services/vm/plan.ts";
+import { VmManager } from "@lightstart/harness/services/vm/vms.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 
 const probeOut = [

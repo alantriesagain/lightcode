@@ -1,10 +1,10 @@
 // The plugin API's `git` calls, answered for the runtime (runtime.ts dispatches by namespace): git
 // read as promises (branches, the log, a commit's files, the bases), each settled for the plugin.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
-import type { JsRuntime } from "../kit/runtime/runtime.ts";
+import type { JsRuntime } from "@lightstart/harness/runtime/runtime.ts";
 import { AheadBehind, Branch, Commit, CommitFile, LOG_MAX, RemoteBranch, readAheadBehind, readBranches, readCommitAt, readCommitFiles, readDefaultBranch, readHeadCommit, readLog, readMergeBase, readRemoteBranches, readRootCommit } from "@lightstart/workspace/git-log.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { str, num, json, refuse, commitOf, commitText, branchText, fileText, listText, objectText } from "../kit/api/values.ts";
+import { str, num, json, refuse, commitOf, commitText, branchText, fileText, listText, objectText } from "@lightstart/harness/api/values.ts";
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerGit = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {

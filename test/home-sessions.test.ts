@@ -11,11 +11,11 @@ import { KeyEvent, TRoot, mount } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
-import { HubAnswer, HubClient } from "../src/kit/hub/client.ts";
-import { HubOptions, startHub } from "../src/kit/hub/daemon.ts";
-import { LiveLightcode } from "../src/kit/hub/protocol.ts";
-import { DeviceInfo, DeviceResult } from "../src/kit/services/devices.ts";
-import { Workers } from "../src/kit/hub/workers.ts";
+import { HubAnswer, HubClient } from "@lightstart/harness/hub/client.ts";
+import { HubOptions, startHub } from "@lightstart/harness/hub/daemon.ts";
+import { LiveLightcode } from "@lightstart/harness/hub/protocol.ts";
+import { DeviceInfo, DeviceResult } from "@lightstart/harness/services/devices.ts";
+import { Workers } from "@lightstart/harness/hub/workers.ts";
 import type { MenuEntry } from "@lightstart/harness/screen/contributions.ts";
 
 const wait = (ms: number): Promise<void> =>

@@ -1,22 +1,22 @@
 // One start's JS plugins: the runtime over the start's host, the built-in, user and project plugins
 // it loads, their defaults and their start, and the project's plugin folder. Made fresh each start
 // by the plugins controller (controllers/plugins.ts) and reached through it.
-import { Host } from "./kit/host/host.ts";
-import { ChatWidget } from "./kit/views/chat-widget.ts";
-import { ToolsWidget } from "./kit/views/tools-widget.ts";
+import { Host } from "@lightstart/harness/host/host.ts";
+import { ChatWidget } from "@lightstart/harness/views/chat-widget.ts";
+import { ToolsWidget } from "@lightstart/harness/views/tools-widget.ts";
 import { CodeWidget } from "./views/code-widget.ts";
 import { PRELUDE } from "./runtime/prelude.ts";
 import { API_ANSWERS } from "./runtime/namespaces.ts";
 import { PLUGIN_GUIDE, PLUGIN_TYPES, RECORDS_GUIDE } from "./runtime/docs.ts";
-import { PluginDocs } from "./kit/runtime/guides.ts";
+import { PluginDocs } from "@lightstart/harness/runtime/guides.ts";
 import { LightcodeBuild } from "./build.ts";
-import { ProjectBrief } from "./kit/host/session.ts";
-import { JsRuntime } from "./kit/runtime/runtime.ts";
+import { ProjectBrief } from "@lightstart/harness/host/session.ts";
+import { JsRuntime } from "@lightstart/harness/runtime/runtime.ts";
 import { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
-import { mergeColumns, mergePlugins } from "./kit/services/project-folder.ts";
+import { mergeColumns, mergePlugins } from "@lightstart/harness/services/project-folder.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
-import { PluginDefault } from "./kit/services/store.ts";
+import { PluginDefault } from "@lightstart/harness/services/store.ts";
 
 export class Plugins {
   readonly host: Host;

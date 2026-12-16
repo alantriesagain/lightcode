@@ -12,7 +12,7 @@ import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { Journal } from "@lightstart/harness/conversation/journal.ts";
 import { applyEvents } from "@lightstart/harness/conversation/events.ts";
 import { TOOL } from "@lightstart/harness/conversation/model.ts";
-import { Records } from "../src/kit/services/records.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 

@@ -6,7 +6,7 @@
 import { createHmac, randomInt } from "node:crypto";
 import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { Identity, peerIdOf } from "./identity.ts";
-import { newToken, urlHost } from "../kit/http/http.ts";
+import { newToken, urlHost } from "@lightstart/harness/http/http.ts";
 import { peerRequest } from "./peer-request.ts";
 import { Peer, Registry, sameSecret } from "./registry.ts";
 

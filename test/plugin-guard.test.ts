@@ -10,7 +10,7 @@ import { PluginSource } from "@lightstart/plugins/sources.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { openLightcode } from "./support/app.ts";
-import { afterChange } from "../src/kit/host/after-change.ts";
+import { afterChange } from "@lightstart/harness/host/after-change.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "lightcode-guard-"));
 

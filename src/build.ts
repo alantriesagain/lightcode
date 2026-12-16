@@ -3,7 +3,7 @@
 // and the build info the kit's plugin runtime checks built-in plugin stamps against.
 import { BUILD_TIME, BUILD_VERSION } from "./runtime/build-info.ts";
 import { stampedBuild } from "./runtime/build-stamp.ts";
-import { BuildInfo, runningBuild } from "./kit/runtime/build.ts";
+import { BuildInfo, runningBuild } from "@lightstart/harness/runtime/build.ts";
 
 export const BUILD_ID = BUILD_VERSION + " built " + BUILD_TIME;
 export const BUILD = "lightcode " + BUILD_ID;

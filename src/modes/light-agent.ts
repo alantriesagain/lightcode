@@ -3,7 +3,7 @@
 // built-in plugins are the ones beside the binary (a development build's dist/plugins), else the
 // ones `light install` wrote into the user's plugin folder, which it reads anyway.
 import { BUILD } from "../build.ts";
-import { matches, main as kitMain } from "../kit/modes/light-agent.ts";
+import { matches, main as kitMain } from "@lightstart/harness/modes/light-agent.ts";
 
 export { matches };
 

@@ -1,6 +1,6 @@
 // The VM host probe (src/services/vm/probe.ts): its parser reads a Linux x86_64 host with KVM and a
 // macOS arm64 host with hvf, the architecture names normalize, and a missing answer keeps its default.
-import { normalizeArch, parseHostFacts } from "../src/kit/services/vm/probe.ts";
+import { normalizeArch, parseHostFacts } from "@lightstart/harness/services/vm/probe.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const linux = [

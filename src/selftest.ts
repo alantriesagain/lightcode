@@ -29,11 +29,11 @@ import { join, resolve } from "node:path";
 import { triggerCrash } from "@lightstart/lib/crash.ts";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { Lightcode } from "./compose.ts";
-import { afterChange } from "./kit/host/after-change.ts";
+import { afterChange } from "@lightstart/harness/host/after-change.ts";
 import { AGENT, Item, NOTICE, RUN, TEXT, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { CodeFile } from "./code/diff.ts";
-import { openFolder, quit } from "./kit/host/actions.ts";
+import { openFolder, quit } from "@lightstart/harness/host/actions.ts";
 
 /** The turn's last text item, "" when none. */
 const lastText = (turn: Turn): string => {

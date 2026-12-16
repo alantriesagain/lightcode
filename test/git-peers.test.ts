@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JsPanel } from "../src/kit/runtime/views.ts";
+import { JsPanel } from "@lightstart/harness/runtime/views.ts";
 import { DaemonPaths, Peer, Registry } from "../src/peers/index.ts";
 import { KeyEvent, TRoot, mount, unmount } from "@lightstart/light/native/tui";
 import { openLightcode } from "./support/app.ts";

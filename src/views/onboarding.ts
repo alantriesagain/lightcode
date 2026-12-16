@@ -11,8 +11,8 @@ import { join } from "node:path";
 import type { Kernel } from "@lightstart/kernel/kernel.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
 import { Ask } from "@lightstart/harness/conversation/requests.ts";
-import { current } from "../kit/current.ts";
-import { identity } from "../kit/identity.ts";
+import { current } from "@lightstart/harness/current.ts";
+import { identity } from "@lightstart/harness/identity.ts";
 
 /** A plugin file of a project folder as the trust question lists it: its path from the folder, the ids it registers, why it does not load ("" when it does). */
 export class ProjectFile {

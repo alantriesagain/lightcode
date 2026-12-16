@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 import { currentLightcode, openLightcode } from "./support/app.ts";
-import { openFolder } from "../src/kit/host/actions.ts";
+import { openFolder } from "@lightstart/harness/host/actions.ts";
 
 const plugin = (name: string): string => `lightcode.plugin({
   id: "agent-x",

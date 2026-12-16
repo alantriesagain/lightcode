@@ -1,6 +1,6 @@
 export { Identity, loadOrCreateIdentity, newIdentity, peerIdOf, saveIdentity, shortId } from "./identity.ts";
-export { base64url, bearerOf, isPrivateAddress, newToken, plainAddress, processAlive, remoteAddressOf, urlHost } from "../kit/http/http.ts";
-export { AddressLookup, FoundAddress, SshService, nameKey, parseDscacheutil, parseSshAvahi } from "../kit/services/address-lookup.ts";
+export { base64url, bearerOf, isPrivateAddress, newToken, plainAddress, processAlive, remoteAddressOf, urlHost } from "@lightstart/harness/http/http.ts";
+export { AddressLookup, FoundAddress, SshService, nameKey, parseDscacheutil, parseSshAvahi } from "@lightstart/harness/services/address-lookup.ts";
 export { Peer, Registry, SharedRepo, sameSecret } from "./registry.ts";
 export { JoinAnswer, JoinRequest, PAIR_CODE_LIFE_MS, PairOffer, acceptJoin, joinPeer, newPairCode, proofHolds, proofOf, recordHost } from "./pairing.ts";
 export { ALWAYS_HIDDEN, GitServer, RepoRoute, SERVICES, allowedService, hideRefsArgs, pktLine, serviceCommand } from "./git-http.ts";

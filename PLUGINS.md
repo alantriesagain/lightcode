@@ -10,11 +10,11 @@ and the agents: Claude Code, and the ones that speak ACP (opencode, the DeepSeek
 
 ```
 
-  src/kit/plugins/  the shared built-in plugins every harness loads, a folder each: <id>/index.ts
+  light/packages/harness/plugins/  the shared built-in plugins every harness loads, a folder each: <id>/index.ts
   plugins/        lightcode's own built-in plugins, the same layout: <id>/index.ts
-  src/kit/harness.d.ts  the kit's plugin API (the `harness` global), for type checking and editors
+  light/packages/harness/harness.d.ts  the kit's plugin API (the `harness` global), for type checking and editors
   lightcode.d.ts   lightcode's own namespaces and types added to the kit's, and the `lightcode` alias, for type checking and editors
-  src/kit/api/    the kit's answers to the plugins' calls, a file per namespace
+  light/packages/harness/api/    the kit's answers to the plugins' calls, a file per namespace
   scripts/        builtin-plugins.mjs: the plugins as files in dist/plugins and the docs into the binary (a prepare step);
                   install-plugins.mjs: the plugins into ~/.lightcode/plugins (light install's step)
   src/
@@ -40,7 +40,7 @@ packages/         what the core builds on: @lightstart/kernel, @lightstart/plugi
 
 ## Where plugins come from
 
-1. The built-in plugins, the shared ones every harness loads in `src/kit/plugins/<id>/` and lightcode's own in `plugins/<id>/` in lightcode's repository, normal files once built: the
+1. The built-in plugins, the shared ones every harness loads in `light/packages/harness/plugins/<id>/` and lightcode's own in `plugins/<id>/` in lightcode's repository, normal files once built: the
    prepare step strips their types (`scripts/builtin-plugins.mjs`, node's `stripTypeScriptTypes`)
    into `dist/plugins/<id>/`, and `light install` writes them into `~/.lightcode/plugins/`, each
    folder with `.lightcode-installed` (what was written): an install replaces a folder it wrote
@@ -68,12 +68,12 @@ plugin, the agent included, evaluates the sources again in a fresh context and s
 fires the hooks so they catch up; the conversation keeps its session, which the agent resumes on
 the next message.
 
-The plugin API has two type files: `src/kit/harness.d.ts` types the kit's core namespaces under
+The plugin API has two type files: `light/packages/harness/harness.d.ts` types the kit's core namespaces under
 `harness`, and `lightcode.d.ts` adds lightcode's own namespaces and types to the same namespace and
 aliases the old name `lightcode` to `harness`. A plugin may call `harness.plugin(...)`, `harness.util`
 and `harness.theme` (the kit's plugins do) or `lightcode.plugin(...)`, `lightcode.util` and
 `lightcode.theme` (lightcode's own plugins and the user's do); both names are the same global. For
-editor checking, start a plugin with `lightcode.d.ts` (it references `src/kit/harness.d.ts`):
+editor checking, start a plugin with `lightcode.d.ts` (it references `light/packages/harness/harness.d.ts`):
 
 ```js
 /// <reference path="/path/to/lightcode/lightcode.d.ts" />
@@ -126,7 +126,7 @@ budget is switched off for the daemon's life.
 
 The API follows pi's extension API (badlogic/pi-mono): pi's event names, what a handler may answer
 and the tool shape, under lightcode's names. pi's own extensions do not load here, since they import
-Node and npm modules; pi itself runs as an agent through `src/kit/plugins/pi/index.ts` (Agents, above).
+Node and npm modules; pi itself runs as an agent through `light/packages/harness/plugins/pi/index.ts` (Agents, above).
 
 ### The agent object
 
@@ -250,7 +250,7 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 
 ## The API
 
-`src/kit/harness.d.ts` and `lightcode.d.ts` together type all of it; this is the map.
+`light/packages/harness/harness.d.ts` and `lightcode.d.ts` together type all of it; this is the map.
 
 | Part | What it gives |
 |---|---|
@@ -271,7 +271,7 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `tools` | `add({ name, description, input, call(args) })` one of lightcode's own tools, which agents call over MCP; `server()` where lightcode's MCP server listens, for an agent's plugin to offer it, and `serverFor(names)` the same limited to the tools named (see lightcode's own tools below) |
 | `toolset` | the light agent's file and shell tools run in the session's folder for a plugin: `list()` (Read, Write, Edit, Bash, BashOutput, BashStop, Grep, Glob and LS, each with its name, description and input schema) and `run(name, input)` (a promise of `{ text, isError }`, and when it edited a file `path`, `oldText`, `newText`, `patch`); the tools follow the light agent's own rules (Edit reads first, Bash keeps its background jobs) and put no request to the user, which the plugin serving them to an agent does |
 | `records` | the session's journal and the records store: `note(tag, text, by)` keeps a note (`tag` one of `decision`, `finding`, `outcome`, `blocker`, `remember` or `user`, `by` `agent` or `user`; trimmed and cut to 2000 characters, an empty text or unknown tag refused, false when the session is not journaled); `sessions(filter)` newest first by project, folder, state, agent or updated since; `session(key, since, limit)` one session's meta and its latest events (`limit` 100, at most 200); `cost(by, since)` by project, day or session; `outcomes(since, project)`; `projects()`; `tasks(filter)` at their latest revision; `projectOf(folder)`; `guide()` (`RECORDS.md`'s text). Lists answer at most 200 rows; with no records (no store, or `--ephemeral`) they are empty |
-| `plugins` | the plugins as the runtime holds them, for the harness plugin: `list()` (every registration with its file and state, running, failed, off, replaced or stopped, and the last errors), `reload(file)` (a plugin folder's file evaluated again once the call returns; "" for every plugin), `check(code, file)` (a source evaluated in a context of its own, nothing registered: its plugins, errors and warnings), `api()` (PLUGINS.md, src/kit/harness.d.ts and lightcode.d.ts as the binary carries them) |
+| `plugins` | the plugins as the runtime holds them, for the harness plugin: `list()` (every registration with its file and state, running, failed, off, replaced or stopped, and the last errors), `reload(file)` (a plugin folder's file evaluated again once the call returns; "" for every plugin), `check(code, file)` (a source evaluated in a context of its own, nothing registered: its plugins, errors and warnings), `api()` (PLUGINS.md, light/packages/harness/harness.d.ts and lightcode.d.ts as the binary carries them) |
 | `harness` | `info()`: the project's `.lightcode/` as it stands (present, trusted, its plugin files, its prompt, its config beside the user's and the result of one over the other, the tools the agent sees) |
 | `sessions`, `store`, `titles` | the folder's sessions with the agent (their titles, first and last prompts, folder, model, time and size) and `rev()`, which moves when the agent's list changed; lightcode's record of a session; the skill runs the folder keeps (`saveSkillRun`, `skillUsage`: each skill's runs across sessions, typed, failed, the last); short titles Claude writes for Claude Code's sessions |
 | `git` | reads, as promises: `branches`, `log`, `commitFiles`, `defaultBranch`, `mergeBase`, `head`, `commitAt`, `aheadBehind(a, b)`, `rootCommit`, `remoteBranches(remote)` |
@@ -376,7 +376,7 @@ activate and on the `keymapChanged` hook: `"keymap": "vi"` in config.json choose
 `/keymap <name>` switches and keeps the choice in state.json, which comes first on the next start;
 emacs is in use when neither says.
 
-The vi keymap (`src/kit/plugins/vi/index.ts`) shows how a mode is made: a layer with `{ input: { "*":
+The vi keymap (`light/packages/harness/plugins/vi/index.ts`) shows how a mode is made: a layer with `{ input: { "*":
 "vi.normal" } }` turned on in normal mode, whose action keeps the count, the operator and the
 register in the plugin and edits the composer through `api.composer`; a layer on while the keymap
 is in use, with Esc in the chat scope chained after the suggestion strip's and the request panel's
@@ -389,7 +389,7 @@ code columns), a segment, or data the core holds.
 
 ## Agents
 
-The conversation talks to one agent, which a plugin brings: Claude Code's (`src/kit/plugins/claude/index.ts`,
+The conversation talks to one agent, which a plugin brings: Claude Code's (`light/packages/harness/plugins/claude/index.ts`,
 the default) or another. `"agent"` in config.json or `--agent <id>` picks it by id; a plugin's agent
 is taken up when the plugin registers it, and an id no plugin registered is reported with the ids
 there are.
@@ -420,11 +420,11 @@ process's state (`process`: `running`, `ended`). A call's facts are what the vie
 (`category`: read, edit, run, search, fetch, agent, todo, skill, other), its line (`summary`; a skill
 call's is the skill's name, which the Skills tab follows), the files it
 touches (`paths`), a command whole, a todo list, the tool it is of when its name is another
-(`tool`, so the Available tab counts it). `src/kit/harness.d.ts` lists every event and its fields.
+(`tool`, so the Available tab counts it). `light/packages/harness/harness.d.ts` lists every event and its fields.
 A batch happens when it is applied, unless an `at` event says when. Events from an agent the
 conversation no longer talks to are dropped.
 
-`src/kit/plugins/acp/index.ts` is the one built in: an agent per entry of its section, each spoken to over ACP,
+`light/packages/harness/plugins/acp/index.ts` is the one built in: an agent per entry of its section, each spoken to over ACP,
 the Agent Client Protocol (JSON-RPC on the agent's stdin and stdout). Another ACP agent is one more
 entry, with the command that starts it in ACP mode:
 
@@ -517,7 +517,7 @@ title and `set_editor_text` (`text`) the composer's text. The segments and strip
 the session ends or the agent stops. A Task run on an ACP target answers its dialogs cancelled and
 ignores the rest.
 
-`src/kit/plugins/pi/index.ts` brings pi (`@earendil-works/pi-coding-agent`), the coding agent the light agent follows,
+`light/packages/harness/plugins/pi/index.ts` brings pi (`@earendil-works/pi-coding-agent`), the coding agent the light agent follows,
 over its own RPC mode: `pi --mode rpc` in the session's folder, one process per session, JSONL on
 its stdin and stdout. It registers the agent `pi` only when the program is on PATH, and never
 bundles it. Its section names the command when it is another:
@@ -539,7 +539,7 @@ in the request panel (a cancelled answer or an aborted turn answers `cancelled: 
 withdraws it); `notify` a status message or a notice; `setStatus` a segment keyed by `statusKey`
 (no text clears it); `setWidget` a band strip keyed by `widgetKey`; `setTitle` the session's title;
 and `set_editor_text` the composer's text. An `extension_error` is logged and shown as a notice.
-pi takes MCP servers only through an extension, so lightcode's own tools (`src/kit/plugins/ask/index.ts`) do not
+pi takes MCP servers only through an extension, so lightcode's own tools (`light/packages/harness/plugins/ask/index.ts`) do not
 reach it.
 
 The section's `tasks` makes Claude Code's subagents run on an ACP agent and model. It adds a
@@ -654,15 +654,15 @@ request panel shows it as it shows an agent's, and the promise settles with the 
 Which agent sees a tool is decided where the tool is, by one rule: an agent keeps its own tool for a
 need, and gets lightcode's where it has none. The ask plugin's two carry `except: ["claude"]`, since
 Claude Code has AskUserQuestion and ExitPlanMode; every other tool reaches every agent.
-`src/kit/plugins/claude/index.ts` passes the server's config file with `--mcp-config` when its agent sees a tool,
+`light/packages/harness/plugins/claude/index.ts` passes the server's config file with `--mcp-config` when its agent sees a tool,
 and a tool added or dropped while the CLI runs (a plugin saved, a reload) is picked up at the end of
 the turn, when the CLI stops and the next message starts it again on the same session (Claude Code
-reads the tool list once, at start). `src/kit/plugins/acp/index.ts` offers the server to an ACP agent that takes
+reads the tool list once, at start). `light/packages/harness/plugins/acp/index.ts` offers the server to an ACP agent that takes
 MCP servers over HTTP (`mcpCapabilities.http`), in `session/new` and `session/load`, and draws a
 call of a question or plan tool as its request rather than as a call (in the Tools tab, Ask with
 its first question, Plan with its plan's first line).
 
-`src/kit/plugins/ask/index.ts` brings two: `AskUser` (questions with 2 to 4 choices each, as AskUserQuestion
+`light/packages/harness/plugins/ask/index.ts` brings two: `AskUser` (questions with 2 to 4 choices each, as AskUserQuestion
 takes them; the user picks or answers in their own words) and `PresentPlan` (a plan in markdown;
 approved while the agent is in plan mode, the agent is switched to its first other mode and a
 message asks it to carry the plan out once its turn ends, since an ACP agent's mode holds from its
@@ -674,7 +674,7 @@ answers first, as for an ACP agent: `full` allows, `plan` denies with "plan mode
 the request panel with its usual options (once, for the session, a folder, all, deny). Each answer the
 mode gives is logged with `api.note`.
 
-`src/kit/plugins/box/index.ts` brings `HostAction`: an agent asks the host to run one of the commands a project
+`light/packages/harness/plugins/box/index.ts` brings `HostAction`: an agent asks the host to run one of the commands a project
 configures, the request panel shows the command and the agent's reason under the call, and the user
 approves each run unless the action is read-only and marked so. Only the user's or a trusted
 project's `config.json` defines them, so an agent cannot add one, and the agent's reason is shown,
@@ -705,7 +705,7 @@ with the code, trusted as one with `/trust` (`src/services/project-folder.ts`). 
   paragraph: that the agent runs inside lightcode, what `.lightcode/` holds, the tools the server
   `lightcode` offers it (by their names for that agent, `mcp__lightcode__<name>` for Claude Code) and,
   while the folder is not trusted, that its parts wait for `/trust`. An agent plugin gets the text
-  as `AgentStart.systemPrompt`; `src/kit/plugins/claude/index.ts` passes it with `--append-system-prompt` and
+  as `AgentStart.systemPrompt`; `light/packages/harness/plugins/claude/index.ts` passes it with `--append-system-prompt` and
   `--system-prompt-snapshot off` (Claude Code records the prompt once per session and a resumed
   session would keep the first; off, the prompt the CLI starts with is the one in use).
 - `config.json`: the same shape as the user's `~/.lightcode/config.json` (`plugins`, `columns`,
@@ -737,7 +737,7 @@ turn's end, if no message was written during the turn, and the next message star
 same session with the new prompt. So an agent asked to change the project folder writes the files with its
 own tools and sees each take effect while its turn runs, the prompt from its next turn.
 
-The harness plugin (`src/kit/plugins/harness/index.ts`) gives the agent seven tools over lightcode's MCP server,
+The harness plugin (`light/packages/harness/plugins/harness/index.ts`) gives the agent seven tools over lightcode's MCP server,
 `mcp__lightcode__<name>` for Claude Code, `lightcode_<name>` for opencode: `screen` (the screen as
 drawn, every column but the chat unless named, since the chat holds the agent's own text), `state`
 (the columns, the tabs, every plugin with its state, the last plugin errors, the project folder),
@@ -748,7 +748,7 @@ again, answering what it defined and the errors it raised) and `config` (the con
 and where each part came from). The fixed paragraph names them. An agent asked to change lightcode
 reads `api`, checks and writes the file, and reads `log` and `screen` to see the effect; the core
 calls behind the tools are `plugins`, `harness` and `state` in the API table, and
-`scripts/builtin-plugins.mjs` embeds PLUGINS.md, `src/kit/harness.d.ts` and `lightcode.d.ts` into `src/runtime/docs.ts` for `api`,
+`scripts/builtin-plugins.mjs` embeds PLUGINS.md, `light/packages/harness/harness.d.ts` and `lightcode.d.ts` into `src/runtime/docs.ts` for `api`,
 since the installed binary ships without the repository.
 
 ### Tool permissions
@@ -909,7 +909,7 @@ line of the status section.
 
 ## Writing a built-in plugin
 
-A built-in plugin is `<dir>/<id>/index.ts`, with `<dir>` `src/kit/plugins` for the shared ones and `plugins` for lightcode's own, ending with `export {};`. The shared plugins are typed against `src/kit/harness.d.ts` and call `harness.plugin(...)`; lightcode's own are typed against `lightcode.d.ts` and call `lightcode.plugin(...)` (`light check`). What it needs from the core is a call in the prelude (`src/runtime/prelude.ts`), its answer in its namespace's `src/kit/api/<file>.ts` for the core's namespaces or `src/api/<file>.ts` for lightcode's, and its type in `src/kit/harness.d.ts` or `lightcode.d.ts` (`test/api.test.ts` checks the three agree across both files). Its tests
+A built-in plugin is `<dir>/<id>/index.ts`, with `<dir>` `light/packages/harness/plugins` for the shared ones and `plugins` for lightcode's own, ending with `export {};`. The shared plugins are typed against `light/packages/harness/harness.d.ts` and call `harness.plugin(...)`; lightcode's own are typed against `lightcode.d.ts` and call `lightcode.plugin(...)` (`light check`). What it needs from the core is a call in the prelude (`src/runtime/prelude.ts`), its answer in its namespace's `light/packages/harness/api/<file>.ts` for the core's namespaces or `src/api/<file>.ts` for lightcode's, and its type in `light/packages/harness/harness.d.ts` or `lightcode.d.ts` (`test/api.test.ts` checks the three agree across both files). Its tests
 drive it through the app (`createLightcode`) and carry `// ffi: @lightstart/plugins/native/ffi.json` on
 their first line, so they run natively with QuickJS and under node with the stand-in. A plugin's
 agent part is tested through the light agent (`test/light-agent-extensions.test.ts`).

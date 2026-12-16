@@ -8,8 +8,8 @@ import { appState } from "../app-state.ts";
 import host from "./host.ts";
 import run from "./run.ts";
 import settings from "./settings.ts";
-import { PluginsHolder } from "../kit/controllers/plugins.ts";
-import type { PluginBundle } from "../kit/controllers/plugins.ts";
+import { PluginsHolder } from "@lightstart/harness/controllers/plugins.ts";
+import type { PluginBundle } from "@lightstart/harness/controllers/plugins.ts";
 
 export class LightcodePluginsHolder extends PluginsHolder {
   override createBundle(): PluginBundle {

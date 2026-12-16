@@ -10,8 +10,8 @@ import { assistant } from "../src/harnesses/assistant.ts";
 import { CODING_PLUGINS, coding } from "../src/harnesses/coding.ts";
 import { harnessNamed, harnessNames } from "../src/harnesses/index.ts";
 import { jobs } from "../src/harnesses/jobs.ts";
-import { fixedPrompt } from "../src/kit/services/project-folder.ts";
-import { TrustStore } from "../src/kit/services/trust.ts";
+import { fixedPrompt } from "@lightstart/harness/services/project-folder.ts";
+import { TrustStore } from "@lightstart/harness/services/trust.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
@@ -42,7 +42,7 @@ try {
   ok("an unknown name is none", harnessNamed("nope") === null && harnessNamed("assistant") === assistant);
 
   // Every built-in plugin folder loads in some harness, so none is left out by accident.
-  const builtins = ["src/kit/plugins", "plugins"].flatMap((dir) =>
+  const builtins = ["node_modules/@lightstart/harness/plugins", "plugins"].flatMap((dir) =>
     readdirSync(dir)
       .filter((name) => statSync(join(dir, name)).isDirectory())
       .map((name) => name),

@@ -10,10 +10,10 @@ import { signal } from "@lightstart/light/signals";
 import { trail } from "@lightstart/lib/log.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-import { HubClient, AttachHandle, HubStatus } from "../kit/hub/client.ts";
-import { DispatchRequest, HubChild, LiveLightcode, WorkerInfo } from "../kit/hub/protocol.ts";
+import { HubClient, AttachHandle, HubStatus } from "@lightstart/harness/hub/client.ts";
+import { DispatchRequest, HubChild, LiveLightcode, WorkerInfo } from "@lightstart/harness/hub/protocol.ts";
 import { BUILD_ID } from "../build.ts";
-import { Records } from "../kit/services/records.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
 import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { prepareAssistant } from "../services/assistant.ts";
 

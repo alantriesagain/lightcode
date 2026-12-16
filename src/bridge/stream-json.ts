@@ -7,7 +7,7 @@
 // id is kept here for a later resume.
 import { listOf, num, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
 import { chunkUpdate, DiffBlock, toolCallEnd, toolCallUpdate, usageUpdate } from "@lightstart/harness/light-agent/acp/updates.ts";
-import { identity } from "../kit/identity.ts";
+import { identity } from "@lightstart/harness/identity.ts";
 
 /** A block streaming under one parent (empty for the main conversation). */
 class StreamState {

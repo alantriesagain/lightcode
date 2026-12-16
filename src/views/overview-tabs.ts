@@ -15,11 +15,11 @@ import { glyphs } from "@lightstart/tui/glyphs.ts";
 import { levelColor, segmentRuns } from "@lightstart/tui/meter.ts";
 import { clipText } from "@lightstart/tui/text.ts";
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../kit/hub/protocol.ts";
-import { HubClient } from "../kit/hub/client.ts";
+import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "@lightstart/harness/hub/protocol.ts";
+import { HubClient } from "@lightstart/harness/hub/client.ts";
 import { TASK_STATES, TASK_TODO } from "@lightstart/harness/conversation/journal-types.ts";
 import { DaemonClient } from "../peers/client.ts";
-import { DeviceInfo, Devices } from "../kit/services/devices.ts";
+import { DeviceInfo, Devices } from "@lightstart/harness/services/devices.ts";
 import { OptionList, choiceItems, drawOptionRow, planItems, questionItems } from "@lightstart/harness/chat/option-list.ts";
 import { SelectItem } from "@lightstart/tui/select.ts";
 

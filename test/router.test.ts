@@ -2,7 +2,7 @@
 // for a long one its first and last 200 characters, so the log names the call without carrying it.
 // The Settings instance is what gives the native build of the router's import graph a concrete
 // state file; without it scriptc refuses the API's virtual call through the abstract StateFile.
-import { argsExcerpt } from "../src/kit/runtime/router.ts";
+import { argsExcerpt } from "@lightstart/harness/runtime/router.ts";
 import { Settings } from "@lightstart/kernel/settings.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 

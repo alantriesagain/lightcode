@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Auth } from "@lightstart/harness/light-agent/auth.ts";
 import { Provider } from "@lightstart/harness/light-agent/model/registry.ts";
-import { bashBoxRefusal, bashWrap } from "../src/kit/api/toolset.ts";
-import { agentRefusal, chooseAgent } from "../src/kit/services/default-agent.ts";
-import { Store } from "../src/kit/services/store.ts";
+import { bashBoxRefusal, bashWrap } from "@lightstart/harness/api/toolset.ts";
+import { agentRefusal, chooseAgent } from "@lightstart/harness/services/default-agent.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const ENV = ["DEEPSEEK_API_KEY"];

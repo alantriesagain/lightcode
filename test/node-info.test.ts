@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listOf, num, recordOf, str } from "@lightstart/lib/json.ts";
-import { gatherNodeInfo, type NodeInfoOptions } from "../src/kit/services/worker/node-info.ts";
+import { gatherNodeInfo, type NodeInfoOptions } from "@lightstart/harness/services/worker/node-info.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 
 const script = (path: string, text: string): void => {

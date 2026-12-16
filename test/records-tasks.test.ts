@@ -8,16 +8,16 @@ import { join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import { runRecords } from "../src/kit/modes/records.ts";
-import { ProjectRecord } from "../src/kit/services/projects.ts";
-import { Records } from "../src/kit/services/records.ts";
+import { runRecords } from "@lightstart/harness/modes/records.ts";
+import { ProjectRecord } from "@lightstart/harness/services/projects.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
 import {
   ProjectInfo,
   TaskCount,
   TaskFilter,
   listProjects,
   listTasks,
-} from "../src/kit/services/records-query.ts";
+} from "@lightstart/harness/services/records-query.ts";
 
 const taskFieldsOf = (t: TaskRecord): string =>
   [String(t.due), String(t.hasTime), t.kind, t.link, t.source].join("|");

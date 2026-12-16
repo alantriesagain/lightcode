@@ -6,11 +6,11 @@
 import { AnalyticsView } from "../home/analytics-view.ts";
 import { Analytics } from "../home/analytics.ts";
 import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
-import { Records } from "../kit/services/records.ts";
-import { HubClient } from "../kit/hub/client.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
+import { HubClient } from "@lightstart/harness/hub/client.ts";
 import { Column } from "@lightstart/harness/screen/contributions.ts";
 import { MenuEntry } from "@lightstart/harness/screen/contributions.ts";
-import { current } from "../kit/current.ts";
+import { current } from "@lightstart/harness/current.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
 import { palette } from "@lightstart/tui/palette.ts";

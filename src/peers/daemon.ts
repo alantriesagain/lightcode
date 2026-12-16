@@ -12,7 +12,7 @@ import { errorMessage, listOf, num, parseJson, recordOf, str, strs } from "@ligh
 import { ProcessRun, SpawnOptions, spawnCapped } from "@lightstart/lib/process.ts";
 import { GitServer } from "./git-http.ts";
 import { Identity, loadOrCreateIdentity, saveIdentity } from "./identity.ts";
-import { bearerOf, isPrivateAddress, json, listenOn, newToken, plain, processAlive, remoteAddressOf, RequestUrl, urlHost, writeStateFile } from "../kit/http/http.ts";
+import { bearerOf, isPrivateAddress, json, listenOn, newToken, plain, processAlive, remoteAddressOf, RequestUrl, urlHost, writeStateFile } from "@lightstart/harness/http/http.ts";
 import { JoinRequest, PairOffer, acceptJoin, joinPeer, newPairCode } from "./pairing.ts";
 import { Peer, Registry, SharedRepo } from "./registry.ts";
 import { Advertiser, Browser, Seen } from "./discovery.ts";

@@ -13,7 +13,7 @@ import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
-import { Records } from "../src/kit/services/records.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
 import { OverviewHost } from "../src/views/overview-tabs.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 
