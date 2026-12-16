@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import { runRecords } from "../src/modes/records.ts";
+import { runRecords } from "../src/kit/modes/records.ts";
 import { ProjectRecord } from "../src/kit/services/projects.ts";
 import { Records } from "../src/kit/services/records.ts";
 import {

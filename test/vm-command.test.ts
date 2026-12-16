@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VmHost, VmRunResult } from "../src/kit/services/vm/host.ts";
-import { makeManager, parseVmArgs, runVm } from "../src/modes/vm.ts";
-import type { VmRunner } from "../src/modes/vm.ts";
+import { makeManager, parseVmArgs, runVm } from "../src/kit/modes/vm.ts";
+import type { VmRunner } from "../src/kit/modes/vm.ts";
 import { VmManager } from "../src/kit/services/vm/vms.ts";
 import { done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 

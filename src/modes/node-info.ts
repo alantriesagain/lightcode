@@ -2,12 +2,8 @@
 // object on stdout. A client reads it over SSH to learn the agents here, their logins, the light agent's
 // keys, whether a box is available and what the hub serves. Nothing of the interface starts.
 import "../build.ts";
-import { defaultNodeInfoOptions, gatherNodeInfo } from "../kit/services/worker/node-info.ts";
+import { matches, main as kitMain } from "../kit/modes/node-info.ts";
 
-export const matches = (argv: readonly string[]): boolean => argv.includes("--node-info");
+export { matches };
 
-export const main = async (_argv: readonly string[]): Promise<number> => {
-  const info = await gatherNodeInfo(defaultNodeInfoOptions());
-  console.log(JSON.stringify(info.toJson()));
-  return 0;
-};
+export const main = (argv: readonly string[]): Promise<number> => kitMain(argv);

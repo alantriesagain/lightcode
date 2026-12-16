@@ -4,19 +4,20 @@
 // that replaced this one) ends it. `lightcode --hub-stop` asks a running hub to stop instead.
 import { join } from "node:path";
 import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
+import { identity } from "../identity.ts";
 import { Hub, HubOptions, startHub } from "./daemon.ts";
 import { HubClient } from "./client.ts";
 
 /** Run the hub over the store at `storeRoot`, or stop the one running there; settles with the exit code. */
 export const hubMain = (storeRoot: string, args: string[], build: string): Promise<number> => {
-  nameLog("lightcode-hub");
+  nameLog(identity.name + "-hub");
   openLogIn(join(storeRoot, "logs"), 5);
   log(build + " hub");
   if (args.includes("--hub-stop") || args.includes("stop")) {
     return new HubClient(storeRoot).stop().then((stopped: boolean) => {
       if (!stopped) {
         log("no hub to stop");
-        console.error("lightcode hub: no hub is running");
+        console.error(identity.name + " hub: no hub is running");
         return 1;
       }
       log("stopped");
@@ -28,7 +29,7 @@ export const hubMain = (storeRoot: string, args: string[], build: string): Promi
     void startHub(storeRoot, o).then((r: Hub | string) => {
       if (typeof r === "string") {
         log("not started: " + r);
-        console.error("lightcode hub: " + r);
+        console.error(identity.name + " hub: " + r);
         resolve(1);
         return;
       }
