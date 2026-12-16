@@ -26,6 +26,7 @@ import { Ask } from "../conversation/requests.ts";
 import { Chooser } from "../screen/chooser.ts";
 import { SelectItem } from "@lightstart/tui/select.ts";
 import { str, num, strs, list, json, answer, answerText, objectText, refuse, listText } from "./values.ts";
+import { agendaText, lanesText, tableText } from "./rows.ts";
 
 /** A suggestion as a plugin answers one: a string, or { value, label, detail }; every field `unknown`. */
 interface Suggested {
@@ -202,6 +203,12 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       if (p.tree !== null) k.actions.add(new Action(owner + ":panel:" + p.id, p.id, "", ["*"], owner, (key: KeyEvent) => p.key(key)));
       return answer(null);
     }
+    case "ui.table":
+      return answerText(tableText(a[0], a[1], num(a[2]), str(a[3])));
+    case "ui.agenda":
+      return answerText(agendaText(a[0], num(a[1]), num(a[2]), str(a[3])));
+    case "ui.lanes":
+      return answerText(lanesText(a[0], num(a[1]), str(a[2])));
     case "ui.column": {
       // A tab column of the plugin's own, beside the harness's; its tabs are panels naming it.
       h.screen.declareTabColumn(str(a[0]), new TabColumnDecl(str(a[1]), str(a[2]), num(a[3])));
@@ -515,6 +522,9 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
             setGuides: (on) => call("ui.setGuides", id, pid, on === true),
           });
         },
+        table: (columns, rows, width, selected) => call("ui.table", Array.from(columns ?? []), Array.from(rows ?? []), Number(width), String(selected ?? "")),
+        agenda: (items, width, now, selected) => call("ui.agenda", Array.from(items ?? []), Number(width), Number(now ?? Date.now()), String(selected ?? "")),
+        lanes: (lanes, width, selected) => call("ui.lanes", Array.from(lanes ?? []), Number(width), String(selected ?? "")),
         column: (c) => call("ui.column", id, String(c.id), String(c.title ?? c.id), Number(c.order ?? 1.5)),
         band: (b) => {
           const bid = String(b.id);

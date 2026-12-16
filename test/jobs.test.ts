@@ -69,18 +69,19 @@ const main = async (): Promise<void> => {
     ok("today.md's newest summary, its items", now.includes("Do this first") && now.includes("Send the Acme application") && now.includes("Check Globex replies") && !now.includes("Review new postings"));
 
     const pipeline = text(["pipeline"]);
-    ok("the pipeline by stage, offer first", pipeline.indexOf("Offer") >= 0 && pipeline.indexOf("Offer") < pipeline.indexOf("Interview") && pipeline.indexOf("Interview") < pipeline.indexOf("Rejected"));
-    ok("its postings, with company and title", pipeline.includes("Globex · Site Reliability Engineer") && pipeline.includes("Initech · DevOps Engineer"));
+    ok("the pipeline is a table: stage, company, role, place", /Stage +Company +Role +Place/.test(pipeline));
+    ok("by stage, offer first", pipeline.indexOf("Offer") >= 0 && pipeline.indexOf("Offer") < pipeline.indexOf("Interview") && pipeline.indexOf("Interview") < pipeline.indexOf("Rejected"));
+    ok("its postings, with company and role", /Offer +Globex +Site Reliabili/.test(pipeline) && /Interview +Initech +DevOps Engineer/.test(pipeline));
     ok("new and skipped postings stay out", !pipeline.includes("Frontend Engineer") && !pipeline.includes("Backend Engineer"));
-    ok("a status the stages do not name shows under Other", pipeline.includes("Other") && pipeline.includes("(followup)"));
+    ok("a status the stages do not name shows last, by its name", /followup +Globex +Support/.test(pipeline) && pipeline.indexOf("followup") > pipeline.indexOf("Rejected"));
 
     // A press on a posting opens its page, with its application's notes, in the code column.
     const panel = w.host.screen.findPanel("jobs-pipeline");
     const lines = pipeline.split("\n");
-    const at = lines.findIndex((l) => l.includes("Acme · Platform Engineer"));
+    const at = lines.findIndex((l) => /Acme +Platform/.test(l));
     ok("the shortlisted Acme posting is listed", at > 0);
-    // The panel's first row is the Offer heading.
-    const first = lines.findIndex((l) => l.includes("Offer"));
+    // The panel's first row is the table's header.
+    const first = lines.findIndex((l) => /Stage +Company/.test(l));
     panel?.press(at - first, 4);
     await until(() => w.code.pane.agent.peek().includes("Platform Engineer"), 2000);
     eq("its page in the code column, titled with the company and the title", w.code.pane.agent.peek(), "Acme · Platform Engineer");

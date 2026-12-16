@@ -57,31 +57,31 @@ lightcode.plugin({
       today = api.jobs.today(f);
     };
 
-    /** The pipeline's lines at `width`: each stage's heading and its postings, newest first. */
+    /** The pipeline at `width` as light's Table: a posting a row, by stage (then newest first), its stage colored. */
     const pipelineLines = (width: number): Line[] => {
-      const out: Line[] = [];
-      for (const stage of STAGES) {
-        const rows = pipeline.filter((r) => r.status === stage.status);
-        if (rows.length === 0) continue;
-        out.push({ runs: [{ text: " " + stage.title + " ", fg: stage.fg, bold: true }, { text: String(rows.length), fg: T.dim }], open: "", heading: true });
-        for (const r of rows) {
-          const what = r.company + " · " + r.title;
-          const where = [r.place, r.pay].filter((x) => x.length > 0).join(" · ");
-          const left = "   " + u.clip(what, Math.max(8, width - 4));
-          const room = width - u.width(left) - 2;
-          const runs: lightcode.Run[] = [{ text: left, fg: stage.status === "rejected" ? T.dim : "" }];
-          if (where.length > 0 && room > 8) runs.push({ text: "  " + u.clip(where, room), fg: T.dim });
-          out.push({ runs, open: r.id, heading: false });
-        }
-      }
-      // A status the stages do not name still shows, at the end.
-      const named = new Set(STAGES.map((s) => s.status));
-      const other = pipeline.filter((r) => !named.has(r.status));
-      if (other.length > 0) {
-        out.push({ runs: [{ text: " Other ", fg: T.dim, bold: true }, { text: String(other.length), fg: T.dim }], open: "", heading: true });
-        for (const r of other) out.push({ runs: [{ text: "   " + u.clip(r.company + " · " + r.title + " (" + r.status + ")", Math.max(8, width - 4)), fg: "" }], open: r.id, heading: false });
-      }
-      return out;
+      const order = STAGES.map((st) => st.status);
+      const rank = (status: string): number => (order.includes(status) ? order.indexOf(status) : order.length);
+      const sorted = pipeline.slice().sort((a, b) => rank(a.status) - rank(b.status));
+      const titleOf = (status: string): string => STAGES.find((st) => st.status === status)?.title ?? status;
+      const fgOf = (status: string): string => STAGES.find((st) => st.status === status)?.fg ?? T.dim;
+      const table = api.ui.table(
+        [
+          { title: "Stage", width: 12, min: 6 },
+          { title: "Company", width: 0.3, min: 8 },
+          { title: "Role", width: 0, min: 10 },
+          { title: "Place", width: 0.2, min: 6 },
+        ],
+        sorted.map((r) => ({ id: r.id, cells: [titleOf(r.status), r.company, r.title, r.place], fg: r.status === "rejected" ? T.dim : "", bold: false, dim: r.status === "rejected" })),
+        width,
+      );
+      return table.rows.map((row, i) => {
+        const runs = typeof row === "string" ? [{ text: row }] : row.runs;
+        const id = table.ids[i] ?? "";
+        // The stage's cell in its stage's color.
+        const r = pipeline.find((p) => p.id === id);
+        if (r !== undefined && runs.length > 0 && r.status !== "rejected") runs[0] = { ...runs[0], fg: fgOf(r.status) };
+        return { runs, open: id, heading: id.length === 0 };
+      });
     };
 
     /** What waits for the user at `width`: today.md's newest summary, then the questions, each item wrapped. */

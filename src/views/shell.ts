@@ -84,6 +84,8 @@ export class Shell extends View {
   private lastCtrlC = 0;
   /** The columns' widths: config.json's, a drag's; `resized` moves when a drag changes one. */
   readonly sizes = new ColumnWidths();
+  /** The harness's column widths, config.json's shape (null for none): the user's and the project's go over them. */
+  private harnessColumns: unknown = null;
   private readonly resized = signal(0);
   /** The menu entries, the keymap and the actions last built into the bar. */
   private menuSignature = "";
@@ -114,15 +116,15 @@ export class Shell extends View {
     this.lastPress = { x: e.x, y: e.y, at: Date.now() };
   }
 
-  /** The columns' widths as `sizes` a plugin sets them; answers what could not be used. */
+  /** The columns' widths as `sizes` a plugin sets them, over the harness's; answers what could not be used. */
   configureSizes(columns: unknown): string {
-    return this.sizes.configure(columns);
+    return this.sizes.configure(mergeColumns(this.harnessColumns, columns));
   }
 
-  /** The columns' widths: the user's config with the project's over it; answers what could not be used. */
+  /** The columns' widths: the harness's, the user's config over them, the project's over both; answers what could not be used. */
   configureColumns(columns: unknown): string {
     sessionController.current.userColumns = columns;
-    const note = this.sizes.configure(mergeColumns(columns, sessionController.current.projectFolder.config().columns));
+    const note = this.sizes.configure(mergeColumns(this.harnessColumns, mergeColumns(columns, sessionController.current.projectFolder.config().columns)));
     this.screen.layout.value = this.screen.layout.peek() + 1;
     return note;
   }
@@ -192,9 +194,12 @@ export class Shell extends View {
 
   /**
    * The harness's columns (src/harnesses/layout.ts): its tab columns declared on the screen, and the
-   * function key that makes each column active.
+   * function key that makes each column active; `columns` are its widths in config.json's shape,
+   * under the user's and the project's.
    */
-  useLayout(layout: LayoutColumn[]): void {
+  useLayout(layout: LayoutColumn[], columns: unknown = null): void {
+    this.harnessColumns = columns;
+    if (columns !== null) this.sizes.configure(columns);
     for (const c of layout) {
       if (c.tabs) this.screen.declareTabColumn(LAYOUT_OWNER, new TabColumnDecl(c.id, c.title, c.order));
       if (c.key.length > 0) this.focusKey(c.id, c.key);

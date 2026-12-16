@@ -204,7 +204,7 @@ export class LightcodeController extends Controller {
     w.host.harness = h;
     w.js.builtinIds = h.plugins;
     w.shell.menuBar.brand.value = h.brand;
-    w.shell.useLayout(h.layout);
+    w.shell.useLayout(h.layout, h.columns);
   }
 
   /** A test's start: the folder composed, its `before`, the plugins as it says, the folder read if it asks. */

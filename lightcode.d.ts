@@ -920,6 +920,22 @@ declare namespace lightcode {
        * `order` places it among the columns (the chat 0, the tools 0.5, the files 1, the code 2).
        */
       column(column: { id: string; title?: string; order?: number }): void;
+      /**
+       * Light's Table laid out at `width`: its header row, then a row per item (`selected` the id
+       * drawn filled). `ids` holds the id each row stands for ("" for the header), so a panel's
+       * `press(row)` finds its item. A column's `width` is cells (1 and up), a share of what is left
+       * (under 1), or 0 for an equal share; `min` its least cells.
+       */
+      table(columns: { title: string; width?: number; min?: number; align?: "left" | "right"; fg?: string }[], rows: { id: string; cells: string[]; fg?: string; dim?: boolean; bold?: boolean }[], width: number, selected?: string): { rows: Row[]; ids: string[] };
+      /**
+       * Light's Agenda laid out at `width`: overdue items first, then Today, Tomorrow, each later
+       * day, and done items of past days under Earlier. `due` is epoch ms, `hasTime` shows its time
+       * (a date without one is due all that day), `now` the moment it is (now by default). A
+       * heading's id is "".
+       */
+      agenda(items: { id: string; title: string; due: number; hasTime?: boolean; detail?: string; done?: boolean }[], width: number, now?: number, selected?: string): { rows: Row[]; ids: string[] };
+      /** Light's Lanes laid out at `width`: lanes side by side, each card a title and a detail line. Its rows' ids are "": a row crosses every lane. */
+      lanes(lanes: { title: string; cards: { id: string; title: string; detail?: string; fg?: string }[] }[], width: number, selected?: string): { rows: Row[]; ids: string[] };
       band(band: Band): Drawn;
       segment(segment: Segment): void;
       /** A row of the menu bar, running its action as the key bound to it would (label "-" is a separator). */

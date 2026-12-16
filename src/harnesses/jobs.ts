@@ -4,6 +4,7 @@
 import { SHARED_PLUGINS } from "./coding.ts";
 import { Harness } from "./harness.ts";
 import { LayoutColumn } from "./layout.ts";
+import { LightAgentSpec } from "./light-agent-spec.ts";
 
 export const jobs = new Harness(
   "jobs",
@@ -20,3 +21,15 @@ jobs.layout = [
   new LayoutColumn("pipeline", "Pipeline", 1, true, "f3"),
   new LayoutColumn("code", "", 2, false, "f6"),
 ];
+
+// The chat narrower than coding's, so a posting's page has room beside the two lists.
+jobs.columns = { chat: "30%" };
+
+jobs.lightAgent = new LightAgentSpec(
+  "You are the light agent, running the user's job search from this folder: its tracker.json, applications/, questions.json and today.md, and the scripts its AGENTS.md names. " +
+    "Follow the folder's AGENTS.md and README.md: they say what the user wants and how the search runs. " +
+    "Never state a fact about the user that the folder's files do not hold, never send an application, a message or a follow-up without the user's word, and stop at a captcha or a login. " +
+    "Answer in terse markdown, and never claim to have done what you did not do.",
+  [],
+  [],
+);
