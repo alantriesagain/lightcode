@@ -28,7 +28,7 @@ export default defineApp({
     "fake-fixture": { description: "The fixture the fake CLI replays" },
     ephemeral: { flag: true, description: "Sessions are not saved (--no-session-persistence)" },
     trust: { flag: true, description: "Trust the folder for this run" },
-    harness: { description: "The kind of work: coding (default) or assistant; else the trusted folder's or the user's config.json \"harness\"" },
+    harness: { description: "The kind of work: coding (default), assistant or jobs; else the trusted folder's or the user's config.json \"harness\"" },
     assistant: { flag: true, description: "Open lightcode as the assistant, in its own folder (~/.lightcode/assistant)" },
   },
   stores: {

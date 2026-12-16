@@ -9,6 +9,7 @@ import { chooseHarness } from "../src/controllers/run.ts";
 import { assistant } from "../src/harnesses/assistant.ts";
 import { CODING_PLUGINS, coding } from "../src/harnesses/coding.ts";
 import { harnessNamed, harnessNames } from "../src/harnesses/index.ts";
+import { jobs } from "../src/harnesses/jobs.ts";
 import { fixedPrompt } from "../src/services/project-folder.ts";
 import { TrustStore } from "../src/services/trust.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
@@ -37,14 +38,16 @@ try {
   writeFileSync(mine, JSON.stringify({ harness: { model: "anthropic/claude-sonnet-5" } }));
   eq("an object under \"harness\" is the light agent's old settings, not a name", chooseHarness("", false, folder, store, false), "coding");
 
-  eq("the harnesses, by name", harnessNames().join(","), "coding,assistant");
+  eq("the harnesses, by name", harnessNames().join(","), "coding,assistant,jobs");
   ok("an unknown name is none", harnessNamed("nope") === null && harnessNamed("assistant") === assistant);
 
   // Every built-in plugin folder loads in some harness, so none is left out by accident.
   const builtins = readdirSync("plugins").filter((name) => statSync(join("plugins", name)).isDirectory());
-  const loose = builtins.filter((id) => !coding.loads(id) && !assistant.loads(id));
+  const loose = builtins.filter((id) => !coding.loads(id) && !assistant.loads(id) && !jobs.loads(id));
   eq("every built-in plugin is some harness's", loose.join(","), "");
-  ok("coding loads every built-in", builtins.every((id) => coding.loads(id)));
+  ok("coding loads every built-in but the jobs harness's own", builtins.every((id) => coding.loads(id) || id === "jobs"));
+  ok("the jobs harness loads its plugin and the code column, not git or the files", jobs.loads("jobs") && jobs.loads("code") && !jobs.loads("git") && !jobs.loads("files"));
+  eq("its columns: the chat, what needs you, the pipeline, the code", jobs.layout.map((c) => c.id).join(","), "chat,now,pipeline,code");
   ok("the assistant loads none of the coding ones", CODING_PLUGINS.every((id) => !assistant.loads(id)) && assistant.loads("chat") && assistant.loads("assistant"));
 
   ok("the prompt opens with the harness's sentence", fixedPrompt([], true).startsWith(coding.role) && fixedPrompt([], true, assistant.role).startsWith(assistant.role));

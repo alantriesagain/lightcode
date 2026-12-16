@@ -2,8 +2,9 @@
 import { assistant } from "./assistant.ts";
 import { coding } from "./coding.ts";
 import { Harness } from "./harness.ts";
+import { jobs } from "./jobs.ts";
 
-const HARNESSES: Harness[] = [coding, assistant];
+const HARNESSES: Harness[] = [coding, assistant, jobs];
 
 /** The harness named `name`, null when there is none. */
 export const harnessNamed = (name: string): Harness | null => {
