@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { moduleFilesOf } from "@lightstart/plugins/sources.ts";
 import { HostAnswer, HostHandler, JsEngine, OK } from "@lightstart/plugins/engine.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { EXT_PRELUDE } from "../src/light-agent/ext/prelude.ts";
+import { EXT_PRELUDE } from "@lightstart/harness/light-agent/ext/prelude.ts";
 
 class Quiet extends HostHandler {
   override answer(name: string, args: string): HostAnswer {

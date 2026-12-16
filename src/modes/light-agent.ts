@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sourcesIn } from "@lightstart/plugins/sources.ts";
 import { BUILD } from "../build.ts";
-import { lightAgentMain, isLightAgentArgs } from "../light-agent/cli.ts";
+import { lightAgentMain, isLightAgentArgs } from "@lightstart/harness/light-agent/cli.ts";
 import { Store } from "../services/store.ts";
 
 // --serve-agent light-agent passes the light agent's own options through (--light-agent-fake, a model): that run is

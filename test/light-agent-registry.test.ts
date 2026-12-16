@@ -5,9 +5,9 @@
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Auth } from "../src/light-agent/auth.ts";
-import { LightAgentConfig } from "../src/light-agent/config.ts";
-import { ModelInfo, ModelRegistry, Provider, budgetFor, costUsd } from "../src/light-agent/model/registry.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { ModelInfo, ModelRegistry, Provider, budgetFor, costUsd } from "@lightstart/harness/light-agent/model/registry.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const r = ModelRegistry.builtIn();

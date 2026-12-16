@@ -24,7 +24,7 @@ import { chooseAgent } from "../services/default-agent.ts";
 import { LimitsStore } from "../services/limits.ts";
 import { OverviewWidget } from "../views/overview-widget.ts";
 import { AgentsWidget } from "../views/agents-widget.ts";
-import { Column } from "../screen/contributions.ts";
+import { Column } from "@lightstart/harness/screen/contributions.ts";
 import type { Config } from "../services/store.ts";
 import { ControlServer, HubRegistrar } from "../hub/control.ts";
 import { Controller } from "@lightstart/light/controller/class.ts";

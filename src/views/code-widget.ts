@@ -3,11 +3,11 @@
 // (agent-source.ts) or a tool call whole (call-source.ts), live while they run. It plays the host's code role once
 // a plugin mounts it as a column; the plugin decides what to open and when (following Claude's
 // edits, reloading when the folder or the base changes) and binds the keys.
-import { agentDescription, agentStatus, agentType, findAgent } from "../conversation/agents.ts";
-import { findCall } from "../conversation/calls.ts";
-import { toolSummary, RenderContext } from "../conversation/render.ts";
-import { AGENT, Item } from "../conversation/model.ts";
-import { Column } from "../screen/contributions.ts";
+import { agentDescription, agentStatus, agentType, findAgent } from "@lightstart/harness/conversation/agents.ts";
+import { findCall } from "@lightstart/harness/conversation/calls.ts";
+import { toolSummary, RenderContext } from "@lightstart/harness/conversation/render.ts";
+import { AGENT, Item } from "@lightstart/harness/conversation/model.ts";
+import { Column } from "@lightstart/harness/screen/contributions.ts";
 import { CodeTarget } from "../code/target.ts";
 import { Latest } from "@lightstart/lib/timing.ts";
 import { Commit } from "@lightstart/workspace/git-log.ts";

@@ -4,10 +4,10 @@
 // neutral events (api.conversation.apply, conversation/events.ts). A `process` event says when the
 // agent's process ran and ended, so the screen knows whether it runs, and whether it has said
 // anything since it started.
-import type { Conversation } from "../conversation/conversation.ts";
-import { Agent, Choices, ImageBlock, Option } from "../conversation/agent.ts";
-import { Item } from "../conversation/model.ts";
-import { Reply, replyText } from "../conversation/requests.ts";
+import type { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { Agent, Choices, ImageBlock, Option } from "@lightstart/harness/conversation/agent.ts";
+import { Item } from "@lightstart/harness/conversation/model.ts";
+import { Reply, replyText } from "@lightstart/harness/conversation/requests.ts";
 import { Bridge, OK } from "@lightstart/plugins/engine.ts";
 import { AGENT_SLOTS, slotOf } from "./slots.ts";
 

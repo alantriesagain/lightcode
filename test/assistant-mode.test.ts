@@ -4,8 +4,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ImageBlock } from "../src/conversation/agent.ts";
-import { Agent } from "../src/conversation/agent.ts";
+import { ImageBlock } from "@lightstart/harness/conversation/agent.ts";
+import { Agent } from "@lightstart/harness/conversation/agent.ts";
 import { prepareAssistant } from "../src/services/assistant.ts";
 import { TrustStore } from "../src/services/trust.ts";
 import run from "../src/controllers/run.ts";

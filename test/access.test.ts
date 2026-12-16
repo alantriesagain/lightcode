@@ -11,10 +11,10 @@ import { createServer, request, type IncomingMessage, type Server } from "node:h
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { Journal } from "../src/conversation/journal.ts";
-import { JournalSink, SessionRecordMeta } from "../src/conversation/journal-types.ts";
-import type { Item } from "../src/conversation/model.ts";
-import { Answer, Ask, Reply } from "../src/conversation/requests.ts";
+import { Journal } from "@lightstart/harness/conversation/journal.ts";
+import { JournalSink, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
+import type { Item } from "@lightstart/harness/conversation/model.ts";
+import { Answer, Ask, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { HubState, LiveLightcode } from "../src/hub/protocol.ts";
 import { Store } from "../src/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";

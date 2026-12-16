@@ -6,9 +6,9 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModel } from "../src/conversation/model.ts";
-import { SessionMeta } from "../src/conversation/session-store.ts";
-import { RenderContext, turnLines } from "../src/conversation/render.ts";
+import { ChatModel } from "@lightstart/harness/conversation/model.ts";
+import { SessionMeta } from "@lightstart/harness/conversation/session-store.ts";
+import { RenderContext, turnLines } from "@lightstart/harness/conversation/render.ts";
 import { Line } from "@lightstart/light/native/tui/lines.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { contentText, rec, str } from "./support/claude-records.ts";

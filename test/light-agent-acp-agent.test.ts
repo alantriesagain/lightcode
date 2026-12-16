@@ -11,17 +11,17 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AcpAgent } from "../src/light-agent/acp/agent.ts";
-import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
-import { Auth } from "../src/light-agent/auth.ts";
-import { registryFor } from "../src/light-agent/cli.ts";
-import { LightAgentConfig } from "../src/light-agent/config.ts";
-import { ModelClient } from "../src/light-agent/model/client.ts";
-import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { LightAgentPaths } from "../src/light-agent/paths.ts";
-import { Entry } from "../src/light-agent/session/entries.ts";
-import { SessionStore } from "../src/light-agent/session/store.ts";
-import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
+import { AcpAgent } from "@lightstart/harness/light-agent/acp/agent.ts";
+import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { registryFor } from "@lightstart/harness/light-agent/cli.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { ModelClient } from "@lightstart/harness/light-agent/model/client.ts";
+import { FakeClient } from "@lightstart/harness/light-agent/model/fake.ts";
+import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
+import { Entry } from "@lightstart/harness/light-agent/session/entries.ts";
+import { SessionStore } from "@lightstart/harness/light-agent/session/store.ts";
+import { ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "./support/until.ts";
 

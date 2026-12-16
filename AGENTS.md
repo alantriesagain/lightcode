@@ -15,12 +15,9 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 | Path | What it is |
 |---|---|
 | `light/packages/native/*`, `light/packages/tui/*` | light's packages: `@lightstart/native` (`light`, the tooling: build, run, selftest, test, coverage, typecheck, check, install), `lib`, `highlight`, `plugins`, `workspace`, `test`, `kernel`, `ui`, `markdown` (light's `packages/README.md`) |
-| `src/agent` | the MCP server lightcode serves its own tools with, the session titles and the Claude CLI it runs for them |
-| `src/conversation` | the conversation with an agent, agent-neutral: the model, the events, the agent role, requests, status, the lines a view draws, the session records lightcode keeps |
-| `src/screen` | the screen plugins contribute to: columns, tabs, band strips, segments, `ScreenController`, the column element |
+| `light/packages/harness` | `@lightstart/harness`, the harness kit (PLAN-harness-kit.md), imported by path (`@lightstart/harness/conversation/model.ts`): `agent/` (the MCP server lightcode serves its own tools with, the session titles and summaries), `conversation/` (the conversation with an agent, agent-neutral: the model, the events, the agent role, requests, the journal, the lines a view draws), `light-agent/` (lightcode's own agent: the daemon `lightcode --light-agent` runs, speaking ACP over stdio to the acp plugin, talking to model APIs directly, running its own tools, keeping its own sessions), `screen/` (columns, tab columns, tabs, band strips, segments, `ScreenController`), `chat/` (the transcript with the composer, the request panel, the completion strip, the Tools tab, on a `ChatHost` the app provides) |
+| `src/harnesses` | the harnesses lightcode holds: coding, assistant, jobs (`--harness`, README "Harnesses") |
 | `src/code` | the code column: a file with its changes in place, the view, a subagent's steps, a call's page, the `CodeTarget` role |
-| `src/chat` | the chat views: the transcript with the composer, the request panel, the completion strip, the Tools tab, the `ChatTarget` and `ToolsTarget` roles, on a `ChatHost` the app provides |
-| `src/light-agent` | lightcode's own coding agent, the light agent: a daemon of the binary (`lightcode --light-agent`) speaking ACP over stdio to the ACP plugin, talking to model APIs directly, running its own tools, keeping its own sessions |
 | `src/peers` | the LAN git bridge's daemon (`lightcode --peers-daemon`): discovery, pairing, the repositories each peer has |
 | `src/hub` | the hub (`lightcode --hub`, ASSISTANT.md): the daemon every lightcode registers with, its protocol, and each lightcode's control endpoint; part of the app, so it may use `services/` |
 | `src/` (the rest) | the app on `@lightstart/app`: `app.ts` (its flags), `modes/` (`--version`, `--light-agent`, `--peers-daemon`), `controllers/` (the app's named controllers), `host/` (`Host`, `SessionController`, the keymaps, the roles), `compose.ts`, `views/` (`app-root.ts` the root view), `services/`, `runtime/` (the plugin runtime), `api/` (the plugin API's answers) |
@@ -74,9 +71,11 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
   light's packages); `@lightstart/test` and `@types/node` are devDependencies. Light's packages are
   imported by name (`@lightstart/light/native/tui`, `@lightstart/lib/json.ts`), the app's own files by
   relative path.
-- The layers inside `src/`, each importing only those before it: agent; conversation; light-agent;
-  screen; code; chat; peers; then the app (`app.ts`, `modes/`, `host/`, `controllers/`, `views/`,
-  `services/`, `runtime/`, `api/`, `hub/`). Light's packages never import any of it.
+- The layers, each importing only those before it: `@lightstart/harness`'s agent, conversation,
+  light-agent, screen and chat (which import nothing of lightcode); then `src/code`, `src/peers`;
+  then the app (`app.ts`, `modes/`, `host/`, `controllers/`, `views/`, `services/`, `runtime/`,
+  `api/`, `hub/`, `harnesses/`). Light's packages never import any of it. A change to the kit's
+  layers is a change in light (its workflow: a branch and a pull request).
 - The `native` block names the entry, the binary, the FFI manifests (`@lightstart/plugins/native/ffi.json`
   for the plugins), the prepare steps (shell lines run at the root before a build, a test run,
   coverage or typecheck) and the selftest scenarios.

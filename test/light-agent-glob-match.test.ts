@@ -1,6 +1,6 @@
 // Globs over relative paths: a segment's star, two stars for any depth, a question mark, a
 // brace, a class, a bare name matching at any depth, a dot kept literal.
-import { globMatches, globToRegExp } from "../src/light-agent/tools/glob-match.ts";
+import { globMatches, globToRegExp } from "@lightstart/harness/light-agent/tools/glob-match.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const m = (pattern: string, paths: string[]): string => paths.map((p) => (globMatches(pattern, p) ? "1" : "0")).join("");

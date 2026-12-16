@@ -13,8 +13,8 @@ import sessionHolder from "../src/controllers/session.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
-import { buildHandoffNote } from "../src/conversation/handoff-note.ts";
-import { messageSender } from "../src/conversation/render.ts";
+import { buildHandoffNote } from "@lightstart/harness/conversation/handoff-note.ts";
+import { messageSender } from "@lightstart/harness/conversation/render.ts";
 import { fromHeader } from "../src/hub/protocol.ts";
 import type { Lightcode } from "../src/compose.ts";
 

@@ -14,7 +14,7 @@ import { HubClient, AttachHandle, HubStatus } from "../hub/client.ts";
 import { DispatchRequest, HubChild, LiveLightcode, WorkerInfo } from "../hub/protocol.ts";
 import { BUILD_ID } from "../build.ts";
 import { Records } from "../services/records.ts";
-import { agentId } from "../conversation/agent-id.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { prepareAssistant } from "../services/assistant.ts";
 
 /** The screen's end of a shown session: the terminal output, and the pane's size. A new session starts with `reset()`. */

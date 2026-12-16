@@ -3,12 +3,12 @@
 // Claude Code when its CLI is found, else the light agent (which then says how to add a key). Under the
 // orchestrator profile (config.json's "profile") only an ACP entry with a "device" can be chosen, so
 // the default is the first such entry, or none with a line saying to add one.
-import { claudeExecutable } from "../agent/executable.ts";
-import { agentId } from "../conversation/agent-id.ts";
-import { Auth } from "../light-agent/auth.ts";
-import { LightAgentConfig } from "../light-agent/config.ts";
-import { ModelRegistry } from "../light-agent/model/registry.ts";
-import { LightAgentPaths } from "../light-agent/paths.ts";
+import { claudeExecutable } from "@lightstart/harness/agent/executable.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { ModelRegistry } from "@lightstart/harness/light-agent/model/registry.ts";
+import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
 import { readTextOr } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { orchestratorAt } from "./store.ts";

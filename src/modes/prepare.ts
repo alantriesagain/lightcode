@@ -22,7 +22,7 @@ import {
 import { WorkerProcess, WorkerResult, WorkerTransport } from "../services/worker/transport.ts";
 import { BUILD_ID } from "../build.ts";
 import { Store } from "../services/store.ts";
-import { agentId } from "../conversation/agent-id.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 
 const CHECK_TIMEOUT_MS = 180000;
 const STEP_TIMEOUT_MS = 600000;

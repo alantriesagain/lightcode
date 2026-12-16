@@ -5,7 +5,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
-import { JOURNAL_VERSION, TaskRecord, TASK_STATES, TASK_TODO } from "../conversation/journal-types.ts";
+import { JOURNAL_VERSION, TaskRecord, TASK_STATES, TASK_TODO } from "@lightstart/harness/conversation/journal-types.ts";
 import type { TaskChange } from "./protocol.ts";
 
 /** A part of a folder name: every character outside [A-Za-z0-9._-] becomes "_" (as records.ts names one). */

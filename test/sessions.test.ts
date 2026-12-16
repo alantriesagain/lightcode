@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NOTICE, TOOL } from "../src/conversation/model.ts";
+import { NOTICE, TOOL } from "@lightstart/harness/conversation/model.ts";
 import { readAt, readWindow } from "@lightstart/workspace/window.ts";
 import { budget, done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 import { projectDir } from "./support/claude-records.ts";

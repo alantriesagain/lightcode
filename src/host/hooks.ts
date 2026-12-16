@@ -4,7 +4,7 @@
 // PLUGINS.md and the plugins hear the same list.
 import { type Emitter, computed } from "@lightstart/light/signals";
 import type { FolderController } from "@lightstart/workspace/folder.ts";
-import type { ScreenController } from "../screen/screen.ts";
+import type { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import type { KeymapController } from "./keymaps.ts";
 import type { ApprovalController } from "./approval.ts";
 import type { SessionController } from "./session.ts";

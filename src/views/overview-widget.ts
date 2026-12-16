@@ -5,11 +5,11 @@
 // home; elsewhere it does nothing.
 import { AnalyticsView } from "../home/analytics-view.ts";
 import { Analytics } from "../home/analytics.ts";
-import type { Limits } from "../conversation/session-store.ts";
+import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { Records } from "../services/records.ts";
 import { HubClient } from "../hub/client.ts";
-import { Column } from "../screen/contributions.ts";
-import { MenuEntry } from "../screen/contributions.ts";
+import { Column } from "@lightstart/harness/screen/contributions.ts";
+import { MenuEntry } from "@lightstart/harness/screen/contributions.ts";
 import screenController from "../controllers/screen.ts";
 import kernelController from "../controllers/kernel.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";

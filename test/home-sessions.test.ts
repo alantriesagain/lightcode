@@ -16,7 +16,7 @@ import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { LiveLightcode } from "../src/hub/protocol.ts";
 import { DeviceInfo, DeviceResult } from "../src/services/devices.ts";
 import { Workers } from "../src/hub/workers.ts";
-import type { MenuEntry } from "../src/screen/contributions.ts";
+import type { MenuEntry } from "@lightstart/harness/screen/contributions.ts";
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {

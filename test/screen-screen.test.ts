@@ -2,8 +2,8 @@
 // owner's removal takes only its own.
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { View } from "@lightstart/light/native/tui";
-import { Column, Panel } from "../src/screen/contributions.ts";
-import { ScreenController } from "../src/screen/screen.ts";
+import { Column, Panel } from "@lightstart/harness/screen/contributions.ts";
+import { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 class Tab extends Panel {}

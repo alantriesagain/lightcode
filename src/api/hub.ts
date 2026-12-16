@@ -7,7 +7,7 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import type { TaskRecord } from "../conversation/journal-types.ts";
+import type { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import run from "../controllers/run.ts";
 import { HubClient } from "../hub/client.ts";
 import type { HubStatus } from "../hub/client.ts";

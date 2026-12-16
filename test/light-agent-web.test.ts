@@ -8,10 +8,10 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Abort } from "../src/light-agent/loop/abort.ts";
-import { findBrowser } from "../src/light-agent/tools/browser.ts";
-import { ToolContext, ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
-import { WebSettings, encodeQuery, parseBrave, parseDuckDuckGo, parseExa, parseGoogle, parseSearxng, parseTavily, searchOrder } from "../src/light-agent/tools/web.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { findBrowser } from "@lightstart/harness/light-agent/tools/browser.ts";
+import { ToolContext, ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
+import { WebSettings, encodeQuery, parseBrave, parseDuckDuckGo, parseExa, parseGoogle, parseSearxng, parseTavily, searchOrder } from "@lightstart/harness/light-agent/tools/web.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const PAGE = '<html><head><title>Local page</title><script>document.addEventListener("DOMContentLoaded", () => { const p = document.createElement("p"); p.textContent = "Made by the script."; document.body.appendChild(p); });</script></head><body><h1>Hello</h1><p>Static text with <a href="/other">a link</a>.</p></body></html>';

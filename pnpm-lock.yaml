@@ -11,6 +11,9 @@ importers:
       '@lightstart/app':
         specifier: link:light/packages/app
         version: link:light/packages/app
+      '@lightstart/harness':
+        specifier: link:light/packages/harness
+        version: link:light/packages/harness
       '@lightstart/highlight':
         specifier: link:light/packages/highlight
         version: link:light/packages/highlight

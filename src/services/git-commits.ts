@@ -1,7 +1,7 @@
 // The coding harness's commit source for the conversation's journal: it reads the repository in
 // the session's folder with git, `-C` being the working directory a native run's spawnSync takes.
 import { spawnSync } from "node:child_process";
-import { CommitInfo, CommitSource } from "../conversation/commits.ts";
+import { CommitInfo, CommitSource } from "@lightstart/harness/conversation/commits.ts";
 
 /** What git answers, and whether it succeeded. */
 class GitRun {

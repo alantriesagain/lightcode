@@ -2,9 +2,9 @@
 // thinking as chunks with theirs, a tool call as one completed call carrying the kind, input, files,
 // text and change its result kept, a call without a kept result shown as failed, a results message
 // shown as nothing; the lines paced through the sink.
-import { Message, Part, THINKING, TOOL_CALL, TOOL_RESULT, textPart } from "../src/light-agent/model/message.ts";
-import { replayPaced, replayUpdates } from "../src/light-agent/session/replay.ts";
-import { ToolOutcome } from "../src/light-agent/tools/tool.ts";
+import { Message, Part, THINKING, TOOL_CALL, TOOL_RESULT, textPart } from "@lightstart/harness/light-agent/model/message.ts";
+import { replayPaced, replayUpdates } from "@lightstart/harness/light-agent/session/replay.ts";
+import { ToolOutcome } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const user = new Message("user", "u1");

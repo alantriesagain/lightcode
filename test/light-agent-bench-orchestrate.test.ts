@@ -10,16 +10,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { OrchestrateRecord } from "../src/light-agent/bench/orchestrate/record.ts";
-import { reportText } from "../src/light-agent/bench/orchestrate/report.ts";
-import { SubagentUse, pendingBackground, readClaudeTranscript, readLightAgentSession, readLogSignal, subagentFromExport, subagentSessions } from "../src/light-agent/bench/orchestrate/measures.ts";
-import { PartVerdict, assembleRepo, checkParts, copySolutions, loadTasks } from "../src/light-agent/bench/orchestrate/tasks.ts";
-import { SetupSpec, createSetup } from "../src/light-agent/bench/orchestrate/setup.ts";
+import { OrchestrateRecord } from "@lightstart/harness/light-agent/bench/orchestrate/record.ts";
+import { reportText } from "@lightstart/harness/light-agent/bench/orchestrate/report.ts";
+import { SubagentUse, pendingBackground, readClaudeTranscript, readLightAgentSession, readLogSignal, subagentFromExport, subagentSessions } from "@lightstart/harness/light-agent/bench/orchestrate/measures.ts";
+import { PartVerdict, assembleRepo, checkParts, copySolutions, loadTasks } from "@lightstart/harness/light-agent/bench/orchestrate/tasks.ts";
+import { SetupSpec, createSetup } from "@lightstart/harness/light-agent/bench/orchestrate/setup.ts";
 
 const main = (): void => {
   const cwd = process.cwd();
-  const tasksRoot = join(cwd, "src", "light-agent", "bench", "orchestrate", "tasks");
-  const partRoot = join(cwd, "src", "light-agent", "bench", "tasks");
+  const tasksRoot = join(cwd, "node_modules", "@lightstart", "harness", "light-agent", "bench", "orchestrate", "tasks");
+  const partRoot = join(cwd, "node_modules", "@lightstart", "harness", "light-agent", "bench", "tasks");
   const tasks = loadTasks(tasksRoot, partRoot, []);
   eq("the five tasks", tasks.map((t) => t.name).join(","), "cross-folder,easy-two,medium-three,mixed-four,web-and-code");
   eq("the parts", tasks.map((t) => t.name + ":" + t.parts.join("+")).join(" "), "cross-folder:answer-from-code+edit-json easy-two:add-flag+edit-json medium-three:fix-bug+implement-slug+limit-concurrency mixed-four:csv-quotes+rename-symbol+keep-tests-green+trace-config web-and-code:search-release-date+edit-json");

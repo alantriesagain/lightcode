@@ -6,8 +6,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Abort } from "../src/light-agent/loop/abort.ts";
-import { ToolContext, ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { ToolContext, ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const main = async (): Promise<void> => {

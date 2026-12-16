@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activityOf } from "../src/conversation/activity.ts";
+import { activityOf } from "@lightstart/harness/conversation/activity.ts";
 import { contentText, rec, str } from "./support/claude-records.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";

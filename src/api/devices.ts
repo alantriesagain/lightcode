@@ -6,8 +6,8 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { Ask } from "../conversation/requests.ts";
-import { DEVICE_PULL, DEVICE_PUSH, DEVICE_RUN, DEVICE_SYNC } from "../conversation/journal-types.ts";
+import { Ask } from "@lightstart/harness/conversation/requests.ts";
+import { DEVICE_PULL, DEVICE_PUSH, DEVICE_RUN, DEVICE_SYNC } from "@lightstart/harness/conversation/journal-types.ts";
 import { DeviceForward, DeviceInfo, DeviceResult, Devices } from "../services/devices.ts";
 import { Store } from "../services/store.ts";
 import { parseJson, recordOf, listOf } from "@lightstart/lib/json.ts";

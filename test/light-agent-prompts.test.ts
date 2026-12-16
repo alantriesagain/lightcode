@@ -9,7 +9,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TemplateInfo, expandTemplate, scanTemplates, splitArgs, substituteArgs } from "../src/light-agent/prompt/templates.ts";
+import { TemplateInfo, expandTemplate, scanTemplates, splitArgs, substituteArgs } from "@lightstart/harness/light-agent/prompt/templates.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const root = mkdtempSync(join(tmpdir(), "harness-prompts-"));

@@ -4,7 +4,7 @@
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { Line } from "@lightstart/light/native/tui/lines.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { OptionList, choiceItems, drawOptionRow, planItems, questionItems } from "../src/chat/option-list.ts";
+import { OptionList, choiceItems, drawOptionRow, planItems, questionItems } from "@lightstart/harness/chat/option-list.ts";
 
 const key = (name: string, text = "", ctrl = false, alt = false, shift = false): KeyEvent => new KeyEvent(name, text, ctrl, alt, shift);
 const rowText = (line: Line): string => {

@@ -1,7 +1,7 @@
 // The roles plugins play for one another: the code column, the chat column and the Tools tab, each
 // a slot holding the role's base (does nothing) until the plugin playing it installs its own, and
 // the base again when that plugin goes.
-import { ChatTarget, ToolsTarget } from "../chat/roles.ts";
+import { ChatTarget, ToolsTarget } from "@lightstart/harness/chat/roles.ts";
 import { CodeTarget } from "../code/target.ts";
 
 export class Roles {

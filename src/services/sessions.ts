@@ -5,8 +5,8 @@
 // from the metas as they land. A skill's runs are `skill` events of the folder's sessions, summed
 // per skill across its project.
 import { realPath } from "@lightstart/lib/fs.ts";
-import { Limits, SessionMeta, SessionStore } from "../conversation/session-store.ts";
-import { IDLE, SessionRecordMeta } from "../conversation/journal-types.ts";
+import { Limits, SessionMeta, SessionStore } from "@lightstart/harness/conversation/session-store.ts";
+import { IDLE, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { SessionsRow, SkillsRow } from "../../.light/models.ts";
 import { Records, SkillRunRecord } from "./records.ts";
 import { Store } from "./store.ts";

@@ -9,13 +9,13 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reportText } from "../src/light-agent/bench/report.ts";
-import { ModelPrice, PriceTable, RunResult, RunSpec, callsFromExport, loadTasks, opencodeUsage, pricesFromConfig, runTask, toolCategory } from "../src/light-agent/bench/runner.ts";
+import { reportText } from "@lightstart/harness/light-agent/bench/report.ts";
+import { ModelPrice, PriceTable, RunResult, RunSpec, callsFromExport, loadTasks, opencodeUsage, pricesFromConfig, runTask, toolCategory } from "@lightstart/harness/light-agent/bench/runner.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const main = async (): Promise<void> => {
   const linesOf = (path: string): Record<string, unknown>[] => readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
-  const tasks = loadTasks(join(process.cwd(), "src", "light-agent", "bench", "tasks"), []);
+  const tasks = loadTasks(join(process.cwd(), "node_modules", "@lightstart", "harness", "light-agent", "bench", "tasks"), []);
   eq("the tasks", tasks.map((t) => t.name).join(","), "add-flag,answer-from-code,csv-quotes,edit-json,fix-bug,implement-slug,keep-tests-green,limit-concurrency,long-file-edit,misleading-failure,noisy-output,rename-symbol,run-to-see,search-first-lts,search-lts-codenames,search-release-date,search-same-day,signature-change,trace-config,whitespace-exact");
   const verdicts: string[] = [];
   for (const t of tasks) {
@@ -66,7 +66,7 @@ const main = async (): Promise<void> => {
   // Each run starts the daemon again, its fake model from the fixture's start: the wrong answer is a fixture of its own.
   const wrong = join(home, "wrong.jsonl");
   writeFileSync(wrong, '{"match":"Read","text":"Writing it.","tools":[{"name":"Write","input":{"file_path":"answer.txt","content":"8080\\n"}}]}\n{"match":"result","text":"Done."}\n');
-  const daemon = join(process.cwd(), "src", "light-agent", "main.ts");
+  const daemon = join(process.cwd(), "node_modules", "@lightstart", "harness", "light-agent", "main.ts");
   const spec = new RunSpec();
   spec.agent = "light-agent";
   spec.command = ["node", daemon, "--light-agent", "--light-agent-fake", fixture, "--light-agent-home", home];
@@ -205,7 +205,7 @@ const main = async (): Promise<void> => {
   writeFileSync(join(home, "prices.json"), "{}");
   const interleaved = spawnSync(
     "node",
-    [join(process.cwd(), "src", "light-agent", "bench", "run.ts"), "--agent", "light-agent,pi", "--fake", fixture, "--tasks", "answer-from-code,edit-json", "--repeat", "2", "--prices", join(home, "prices.json"), "--out", records],
+    [join(process.cwd(), "node_modules", "@lightstart", "harness", "light-agent", "bench", "run.ts"), "--agent", "light-agent,pi", "--fake", fixture, "--tasks", "answer-from-code,edit-json", "--repeat", "2", "--prices", join(home, "prices.json"), "--out", records],
     { cwd: process.cwd(), encoding: "utf8", timeout: 180000, env: { ...process.env, PATH: bin + ":" + (process.env["PATH"] ?? "") } },
   );
   eq("the interleaved run finished", String(interleaved.status), "0");

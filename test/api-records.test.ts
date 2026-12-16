@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
-import { SessionRecordMeta, TaskRecord } from "../src/conversation/journal-types.ts";
+import { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import run from "../src/controllers/run.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";

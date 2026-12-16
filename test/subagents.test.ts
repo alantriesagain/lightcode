@@ -8,8 +8,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Conversation } from "../src/conversation/conversation.ts";
-import { Answer, Reply } from "../src/conversation/requests.ts";
+import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { NoStateFile, StateFile } from "@lightstart/kernel/settings.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

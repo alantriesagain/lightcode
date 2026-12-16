@@ -11,13 +11,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Limits } from "../src/conversation/session-store.ts";
+import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { SessionRecords } from "../src/services/sessions.ts";
 import { Records } from "../src/services/records.ts";
 import type { SessionsRow, SkillsRow } from "../.light/models.ts";
 import { PluginDefault, Store } from "../src/services/store.ts";
 import { signal } from "@lightstart/light/native/tui";
-import { cleanTitle, shownTitle, TITLE_SYSTEM, Titler } from "../src/agent/titles.ts";
+import { cleanTitle, shownTitle, TITLE_SYSTEM, Titler } from "@lightstart/harness/agent/titles.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { FakeCompleter } from "./support/fake-completer.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";

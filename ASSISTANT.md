@@ -32,7 +32,7 @@ either way.
 ## Records
 
 `~/.lightcode/records/` is JSONL and JSON, laid out for an agent to read with its own tools as well
-as through the assistant's. `src/conversation/journal-types.ts` is the contract; the store is
+as through the assistant's. `@lightstart/harness/conversation/journal-types.ts` is the contract; the store is
 `src/services/records.ts`, and `src/services/records-query.ts` holds the queries the CLI and the
 assistant share. Every file has one writer, so two lightcodes never share a file a model holds in
 memory.
@@ -70,7 +70,7 @@ generated guide to all of it.
 
 ## The journal
 
-`src/conversation/journal.ts` follows one conversation (`/agent`, resets and resumes) and hands its
+`@lightstart/harness/conversation/journal.ts` follows one conversation (`/agent`, resets and resumes) and hands its
 events and meta to a `JournalSink`, the records store. What a session did that matters reaches its
 events four ways:
 
@@ -80,7 +80,7 @@ events four ways:
 - What the core sees happen: commits, the files a turn changed, todos and subagents (the call facts
   the agent plugins already make), rate limits and retries.
 - A one-line summary of each turn and of the session when it goes idle, from the `Summarizer`
-  (`src/agent/summaries.ts`) beside the `Titler`: a separate `claude -p` on a cheap model, at most
+  (`@lightstart/harness/agent/summaries.ts`) beside the `Titler`: a separate `claude -p` on a cheap model, at most
   two at a time. `config.json`'s `"summaries"` is `"session"` (the default), `"turn"`, `"both"` or
   `"off"`; a session summary becomes the meta's `summary`.
 - `/note`, for the user.

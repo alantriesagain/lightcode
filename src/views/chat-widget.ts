@@ -12,11 +12,11 @@ import kernelController from "../controllers/kernel.ts";
 import sessionController from "../controllers/session.ts";
 import folderController from "../controllers/folder.ts";
 import hostController from "../controllers/host.ts";
-import { Column } from "../screen/contributions.ts";
-import { ChatTarget } from "../chat/roles.ts";
+import { Column } from "@lightstart/harness/screen/contributions.ts";
+import { ChatTarget } from "@lightstart/harness/chat/roles.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
-import { ChatPane } from "../chat/chat-pane.ts";
+import { ChatPane } from "@lightstart/harness/chat/chat-pane.ts";
 
 export class ChatWidget extends ChatTarget {
   readonly pane: ChatPane;

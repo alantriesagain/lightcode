@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Item, TEXT, Turn } from "../src/conversation/model.ts";
+import { Item, TEXT, Turn } from "@lightstart/harness/conversation/model.ts";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";

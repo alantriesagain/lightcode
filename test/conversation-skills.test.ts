@@ -3,10 +3,10 @@
 // turn's end, where it stands following its call and the turn; a "command" notice naming a known
 // skill with its slash starts a run too (one naming no skill does not); a skill loaded in a turn
 // still open runs on.
-import { ChatModel } from "../src/conversation/model.ts";
-import { applyEvents } from "../src/conversation/events.ts";
-import { StatusInfo } from "../src/conversation/status-info.ts";
-import { skillRuns } from "../src/conversation/skills.ts";
+import { ChatModel } from "@lightstart/harness/conversation/model.ts";
+import { applyEvents } from "@lightstart/harness/conversation/events.ts";
+import { StatusInfo } from "@lightstart/harness/conversation/status-info.ts";
+import { skillRuns } from "@lightstart/harness/conversation/skills.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const model = new ChatModel();

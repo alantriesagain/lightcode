@@ -2,9 +2,9 @@
 // no open turn and running means one; a closed turn has no call still running (but a background
 // subagent's); and drawn at each width, a line is one row of the screen (no line break in it, no
 // wider than the width).
-import { callState, RUNNING } from "../../src/conversation/calls.ts";
-import { ChatModel, Item, TOOL, Turn } from "../../src/conversation/model.ts";
-import { RenderContext, turnLines } from "../../src/conversation/render.ts";
+import { callState, RUNNING } from "@lightstart/harness/conversation/calls.ts";
+import { ChatModel, Item, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
+import { RenderContext, turnLines } from "@lightstart/harness/conversation/render.ts";
 import { stringWidth } from "@lightstart/light/native/tui/width.ts";
 
 /** The calls under `items` still running, by name, at any depth. */

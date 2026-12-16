@@ -1,7 +1,7 @@
 // The conversation's events decoded into their classes (conversation/event-types.ts): each type's
 // fields read as the model reads them, the defaults a missing or wrongly typed field gets, and the
 // null a non-object or an unknown type answers.
-import { AtEvent, decodeEvent, InfoEvent, RequestEvent, ResultEvent, SessionEvent, TurnEvent } from "../src/conversation/event-types.ts";
+import { AtEvent, decodeEvent, InfoEvent, RequestEvent, ResultEvent, SessionEvent, TurnEvent } from "@lightstart/harness/conversation/event-types.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const at = decodeEvent({ type: "at", ms: 1234 });

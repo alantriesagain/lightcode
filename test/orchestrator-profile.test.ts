@@ -5,8 +5,8 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Auth } from "../src/light-agent/auth.ts";
-import { Provider } from "../src/light-agent/model/registry.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { Provider } from "@lightstart/harness/light-agent/model/registry.ts";
 import { bashBoxRefusal, bashWrap } from "../src/api/toolset.ts";
 import { agentRefusal, chooseAgent } from "../src/services/default-agent.ts";
 import { Store } from "../src/services/store.ts";

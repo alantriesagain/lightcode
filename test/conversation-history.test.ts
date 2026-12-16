@@ -5,7 +5,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PromptHistory } from "../src/conversation/history.ts";
+import { PromptHistory } from "@lightstart/harness/conversation/history.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const walk = (h: PromptHistory): string => {

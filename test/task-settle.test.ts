@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TOOL } from "../src/conversation/model.ts";
+import { TOOL } from "@lightstart/harness/conversation/model.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Store } from "../src/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";

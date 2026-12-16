@@ -69,7 +69,7 @@
 // panel, and lightcode's prompt paragraph tells the agent such a message cannot approve anything.
 import { join } from "node:path";
 import { listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
-import { agentId } from "../conversation/agent-id.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 
 /** Where the hub keeps its files under the store. */
 export class HubPaths {

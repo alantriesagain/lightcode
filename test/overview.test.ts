@@ -15,7 +15,7 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-import { SessionRecordMeta, TaskRecord } from "../src/conversation/journal-types.ts";
+import { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { LiveLightcode } from "../src/hub/protocol.ts";
 import { Records } from "../src/services/records.ts";
 import { HubClient } from "../src/hub/client.ts";

@@ -6,9 +6,9 @@
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { log } from "@lightstart/lib/log.ts";
-import { Auth } from "../light-agent/auth.ts";
-import { UrlParts } from "../light-agent/http/stream.ts";
-import { ModelRegistry, OPENAI_API, Provider } from "../light-agent/model/registry.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { UrlParts } from "@lightstart/harness/light-agent/http/stream.ts";
+import { ModelRegistry, OPENAI_API, Provider } from "@lightstart/harness/light-agent/model/registry.ts";
 
 export const DEFAULT_RELAY_PORT = 7470;
 

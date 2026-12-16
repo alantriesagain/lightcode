@@ -6,8 +6,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent } from "../src/conversation/agent.ts";
-import { SessionMeta } from "../src/conversation/session-store.ts";
+import { Agent } from "@lightstart/harness/conversation/agent.ts";
+import { SessionMeta } from "@lightstart/harness/conversation/session-store.ts";
 import { Store } from "../src/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { done, eq } from "@lightstart/test/assert.ts";

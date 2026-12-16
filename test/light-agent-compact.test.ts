@@ -3,17 +3,17 @@
 // when it alone passes the budget, nothing kept with a budget of 0); the transcript the model
 // summarizes (thinking left out, a long result cut, the earlier summary first); the summary as the
 // request's first user message; the context's size after; a compaction over the fake model.
-import { Abort } from "../src/light-agent/loop/abort.ts";
-import { KEEP_TOKENS, RESERVE_TOKENS, compactThreshold, contextAfter, cutPoint, summarize, transcriptText, withSummary } from "../src/light-agent/loop/compact.ts";
-import { AgentLoop, LoopSession } from "../src/light-agent/loop/loop.ts";
-import { estimateTokens, messageTokens } from "../src/light-agent/loop/tokens.ts";
-import { ModelClient } from "../src/light-agent/model/client.ts";
-import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { Message, Part, THINKING, TOOL_CALL, TOOL_RESULT, textPart } from "../src/light-agent/model/message.ts";
-import { Auth } from "../src/light-agent/auth.ts";
-import { registryFor } from "../src/light-agent/cli.ts";
-import { LightAgentConfig } from "../src/light-agent/config.ts";
-import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { KEEP_TOKENS, RESERVE_TOKENS, compactThreshold, contextAfter, cutPoint, summarize, transcriptText, withSummary } from "@lightstart/harness/light-agent/loop/compact.ts";
+import { AgentLoop, LoopSession } from "@lightstart/harness/light-agent/loop/loop.ts";
+import { estimateTokens, messageTokens } from "@lightstart/harness/light-agent/loop/tokens.ts";
+import { ModelClient } from "@lightstart/harness/light-agent/model/client.ts";
+import { FakeClient } from "@lightstart/harness/light-agent/model/fake.ts";
+import { Message, Part, THINKING, TOOL_CALL, TOOL_RESULT, textPart } from "@lightstart/harness/light-agent/model/message.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { registryFor } from "@lightstart/harness/light-agent/cli.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const user = (id: string, text: string): Message => {

@@ -1,6 +1,6 @@
 // A stand-in Completer for the tests of the titler and the summarizer: records what it was asked
 // (the system prompt, the input and the model hint) and answers with canned text or an error.
-import { Completer, Completion } from "../../src/agent/completer.ts";
+import { Completer, Completion } from "@lightstart/harness/agent/completer.ts";
 
 /** One call the fake answered. */
 export class FakeCall {

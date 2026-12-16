@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@lightstart/app": "link:light/packages/app",
+    "@lightstart/harness": "link:light/packages/harness",
     "@lightstart/highlight": "link:light/packages/highlight",
     "@lightstart/kernel": "link:light/packages/kernel",
     "@lightstart/lib": "link:light/packages/lib",

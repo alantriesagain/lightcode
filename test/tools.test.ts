@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { contentText, projectDir, rec, str } from "./support/claude-records.ts";
-import { callMs, callState, findCall } from "../src/conversation/calls.ts";
+import { callMs, callState, findCall } from "@lightstart/harness/conversation/calls.ts";
 import { span } from "@lightstart/tui/duration.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";

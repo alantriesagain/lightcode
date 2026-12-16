@@ -3,21 +3,21 @@
 // as an event stream with progress before the answer, a tool's error, a call aborted while it
 // waits, a wrong token and a server not there; then a session given the server, whose turn calls
 // one of its tools, titled as the acp plugin knows it.
-import { McpCall, McpServer, McpTool } from "../src/agent/mcp.ts";
+import { McpCall, McpServer, McpTool } from "@lightstart/harness/agent/mcp.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AcpAgent } from "../src/light-agent/acp/agent.ts";
-import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
-import { Auth } from "../src/light-agent/auth.ts";
-import { registryFor } from "../src/light-agent/cli.ts";
-import { LightAgentConfig } from "../src/light-agent/config.ts";
-import { Abort } from "../src/light-agent/loop/abort.ts";
-import { ModelClient } from "../src/light-agent/model/client.ts";
-import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { LightAgentPaths } from "../src/light-agent/paths.ts";
-import { McpLink } from "../src/light-agent/tools/mcp.ts";
-import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
+import { AcpAgent } from "@lightstart/harness/light-agent/acp/agent.ts";
+import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { registryFor } from "@lightstart/harness/light-agent/cli.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { ModelClient } from "@lightstart/harness/light-agent/model/client.ts";
+import { FakeClient } from "@lightstart/harness/light-agent/model/fake.ts";
+import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
+import { McpLink } from "@lightstart/harness/light-agent/tools/mcp.ts";
+import { ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "./support/until.ts";
 

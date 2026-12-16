@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request, type IncomingMessage } from "node:http";
-import { TaskRecord } from "../src/conversation/journal-types.ts";
+import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { Records } from "../src/services/records.ts";
 import { Store } from "../src/services/store.ts";

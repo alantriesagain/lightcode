@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { listOf, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
-import { AcpServer, Incoming } from "../light-agent/acp/server.ts";
+import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
 import { ClaudeEnd, ClaudeStream, kindOfTool } from "./stream-json.ts";
 
 /** What the bridge starts, and the arguments a test puts after them. */

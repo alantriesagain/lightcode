@@ -4,13 +4,13 @@
 // requests lightcode's own tools put to the user.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
-import { Option } from "../conversation/agent.ts";
-import { programCounts } from "../conversation/command.ts";
-import { agentDescription, agentStatus, agentType, agentsOf } from "../conversation/agents.ts";
-import { skillRuns } from "../conversation/skills.ts";
-import { applyEvents, applySubagentEvents } from "../conversation/events.ts";
-import { Ask } from "../conversation/requests.ts";
-import { attachImages } from "../conversation/attach.ts";
+import { Option } from "@lightstart/harness/conversation/agent.ts";
+import { programCounts } from "@lightstart/harness/conversation/command.ts";
+import { agentDescription, agentStatus, agentType, agentsOf } from "@lightstart/harness/conversation/agents.ts";
+import { skillRuns } from "@lightstart/harness/conversation/skills.ts";
+import { applyEvents, applySubagentEvents } from "@lightstart/harness/conversation/events.ts";
+import { Ask } from "@lightstart/harness/conversation/requests.ts";
+import { attachImages } from "@lightstart/harness/conversation/attach.ts";
 import { FNS, JsAgent } from "../runtime/agent.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, list, json, answer, answerText, objectText, listText } from "./values.ts";

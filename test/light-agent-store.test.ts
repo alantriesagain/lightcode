@@ -6,9 +6,9 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Message, Part, TOOL_CALL, TOOL_RESULT, textPart } from "../src/light-agent/model/message.ts";
-import { Entry, MESSAGE, MODEL, TITLE } from "../src/light-agent/session/entries.ts";
-import { SessionStore, sessionsJson } from "../src/light-agent/session/store.ts";
+import { Message, Part, TOOL_CALL, TOOL_RESULT, textPart } from "@lightstart/harness/light-agent/model/message.ts";
+import { Entry, MESSAGE, MODEL, TITLE } from "@lightstart/harness/light-agent/session/entries.ts";
+import { SessionStore, sessionsJson } from "@lightstart/harness/light-agent/session/store.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "harness-store-"));

@@ -9,10 +9,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { listOf, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { Conversation } from "../conversation/conversation.ts";
-import type { EventBatchRecord } from "../conversation/event-ring.ts";
-import type { Item } from "../conversation/model.ts";
-import { Answer, Question, Reply } from "../conversation/requests.ts";
+import type { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import type { EventBatchRecord } from "@lightstart/harness/conversation/event-ring.ts";
+import type { Item } from "@lightstart/harness/conversation/model.ts";
+import { Answer, Question, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { AccessAnswer, EventBatch, fromHeader, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, UserMessage } from "./protocol.ts";
 
 const MAX_BODY = 1048576;

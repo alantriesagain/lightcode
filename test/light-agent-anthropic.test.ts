@@ -4,13 +4,13 @@
 // user block cached, the effort), for DeepSeek without the extras and with a budget, for Haiku
 // with a budget by effort; the stream's events read into parts, a tool call's input, the usage
 // and the stop reason; a refusal and an error.
-import { AnthropicReader, messagesJson, requestBody } from "../src/light-agent/model/anthropic.ts";
-import { ModelRequest, StreamListener } from "../src/light-agent/model/client.ts";
-import { IMAGE, Message, Part, THINKING, TOOL_CALL, TOOL_RESULT, textPart } from "../src/light-agent/model/message.ts";
-import { ModelRegistry } from "../src/light-agent/model/registry.ts";
-import { SseEvent, SseSplitter } from "../src/light-agent/model/sse.ts";
+import { AnthropicReader, messagesJson, requestBody } from "@lightstart/harness/light-agent/model/anthropic.ts";
+import { ModelRequest, StreamListener } from "@lightstart/harness/light-agent/model/client.ts";
+import { IMAGE, Message, Part, THINKING, TOOL_CALL, TOOL_RESULT, textPart } from "@lightstart/harness/light-agent/model/message.ts";
+import { ModelRegistry } from "@lightstart/harness/light-agent/model/registry.ts";
+import { SseEvent, SseSplitter } from "@lightstart/harness/light-agent/model/sse.ts";
 import { readFileSync } from "node:fs";
-import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
+import { ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const r = ModelRegistry.builtIn();

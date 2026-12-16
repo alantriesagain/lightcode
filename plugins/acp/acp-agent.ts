@@ -16,7 +16,7 @@ import type { Setting, Option } from "./settings.ts";
 import { TaskCalls } from "./tasks.ts";
 import { approve, pathsOf } from "./approval.ts";
 
-/** A project instruction file's cap, and all of a device session's together: the light agent's own (src/light-agent/prompt/context-files.ts). */
+/** A project instruction file's cap, and all of a device session's together: the light agent's own (@lightstart/harness/light-agent/prompt/context-files.ts). */
 const FILE_MAX = 32 * 1024;
 const ALL_MAX = 128 * 1024;
 

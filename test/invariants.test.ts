@@ -7,8 +7,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModel } from "../src/conversation/model.ts";
-import { RenderContext } from "../src/conversation/render.ts";
+import { ChatModel } from "@lightstart/harness/conversation/model.ts";
+import { RenderContext } from "@lightstart/harness/conversation/render.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { chatProblems } from "./support/chat-invariants.ts";

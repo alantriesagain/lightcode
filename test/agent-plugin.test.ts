@@ -8,7 +8,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Answer, Reply } from "../src/conversation/requests.ts";
+import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";

@@ -6,7 +6,7 @@
 // only this compiled view calls HubClient.answer. The Tasks board adds, dispatches, picks a state and
 // messages a task. Every line source rebuilds from the Analytics once the view refreshes it.
 import { Analytics, type BoardRow, type TaskRow } from "../home/analytics.ts";
-import { ColumnTabHost } from "../screen/contributions.ts";
+import { ColumnTabHost } from "@lightstart/harness/screen/contributions.ts";
 import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
 import { LinePress, LineView } from "@lightstart/tui/line-view.ts";
 import { type CustomEvent, type KeyEvent, View, html, signal } from "@lightstart/light/native/tui";
@@ -17,10 +17,10 @@ import { clipText } from "@lightstart/tui/text.ts";
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { DispatchRequest, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../hub/protocol.ts";
 import { HubClient } from "../hub/client.ts";
-import { TASK_STATES, TASK_TODO } from "../conversation/journal-types.ts";
+import { TASK_STATES, TASK_TODO } from "@lightstart/harness/conversation/journal-types.ts";
 import { DaemonClient } from "../peers/client.ts";
 import { DeviceInfo, Devices } from "../services/devices.ts";
-import { OptionList, choiceItems, drawOptionRow, planItems, questionItems } from "../chat/option-list.ts";
+import { OptionList, choiceItems, drawOptionRow, planItems, questionItems } from "@lightstart/harness/chat/option-list.ts";
 import { SelectItem } from "@lightstart/tui/select.ts";
 
 const MUTED = palette.dim;

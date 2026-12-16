@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
-import { agentsOf } from "../src/conversation/agents.ts";
+import { agentsOf } from "@lightstart/harness/conversation/agents.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { closeLightcode, openLightcode } from "./support/app.ts";

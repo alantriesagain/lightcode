@@ -6,10 +6,10 @@ import kernelController from "../controllers/kernel.ts";
 import sessionController from "../controllers/session.ts";
 import folderController from "../controllers/folder.ts";
 import hostController from "../controllers/host.ts";
-import { ToolsTarget } from "../chat/roles.ts";
+import { ToolsTarget } from "@lightstart/harness/chat/roles.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
-import { CALL, ToolsPanel } from "../chat/tools-pane.ts";
+import { CALL, ToolsPanel } from "@lightstart/harness/chat/tools-pane.ts";
 
 export class ToolsWidget extends ToolsTarget {
   panel: ToolsPanel | null = null;

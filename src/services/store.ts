@@ -8,8 +8,8 @@
 // `.gitignore` of `*`, so git (and so the changes lightcode shows) leaves it out. Files are written
 // whole and renamed into place. Natively `JSON.stringify` refuses class instances, so
 // values are written as literals typed `unknown`, and read back through all-`unknown` interfaces.
-import { agentId } from "../conversation/agent-id.ts";
-import { Limits } from "../conversation/session-store.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
+import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { errorMessage, isRecord, parseJson, recordOf, text } from "@lightstart/lib/json.ts";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";

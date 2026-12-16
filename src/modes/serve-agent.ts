@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
 import { BUILD } from "../build.ts";
 import { ClaudeAcpOptions, findClaude, serveClaude } from "../bridge/claude-acp.ts";
-import { LightAgentPaths } from "../light-agent/paths.ts";
+import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
 import { Store } from "../services/store.ts";
-import { agentId } from "../conversation/agent-id.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import * as lightAgentMode from "./light-agent.ts";
 
 export const matches = (argv: readonly string[]): boolean => argv.includes("--serve-agent");

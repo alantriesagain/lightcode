@@ -1,11 +1,11 @@
 // lightcode's host as the chat's views see it (src/chat's ChatHost): each answer the host's own of
 // the moment, over the controllers that hold it.
-import { ChatHost } from "../chat/host.ts";
-import { ChatTarget, ToolsTarget } from "../chat/roles.ts";
-import { Conversation } from "../conversation/conversation.ts";
-import { PromptHistory } from "../conversation/history.ts";
+import { ChatHost } from "@lightstart/harness/chat/host.ts";
+import { ChatTarget, ToolsTarget } from "@lightstart/harness/chat/roles.ts";
+import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { PromptHistory } from "@lightstart/harness/conversation/history.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
-import { ScreenController } from "../screen/screen.ts";
+import { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
 import { spawn } from "node:child_process";
 import { readdirSync, statSync, unlinkSync } from "node:fs";

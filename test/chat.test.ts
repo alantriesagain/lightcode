@@ -11,10 +11,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModel, Item, TOOL, Turn } from "../src/conversation/model.ts";
-import { itemLines, RenderContext, turnLines } from "../src/conversation/render.ts";
+import { ChatModel, Item, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
+import { itemLines, RenderContext, turnLines } from "@lightstart/harness/conversation/render.ts";
 import { stamp } from "@lightstart/tui/duration.ts";
-import { findCall } from "../src/conversation/calls.ts";
+import { findCall } from "@lightstart/harness/conversation/calls.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Line } from "@lightstart/light/native/tui/lines.ts";
 import { budget, done, eq, ok } from "@lightstart/test/assert.ts";

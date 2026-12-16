@@ -7,12 +7,12 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Auth } from "../src/light-agent/auth.ts";
-import { HttpRequest, HttpStream, UrlParts } from "../src/light-agent/http/stream.ts";
-import { Abort } from "../src/light-agent/loop/abort.ts";
-import { ModelClient, ModelRequest, StreamListener } from "../src/light-agent/model/client.ts";
-import { Message, textPart } from "../src/light-agent/model/message.ts";
-import { ModelRegistry } from "../src/light-agent/model/registry.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { HttpRequest, HttpStream, UrlParts } from "@lightstart/harness/light-agent/http/stream.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { ModelClient, ModelRequest, StreamListener } from "@lightstart/harness/light-agent/model/client.ts";
+import { Message, textPart } from "@lightstart/harness/light-agent/model/message.ts";
+import { ModelRegistry } from "@lightstart/harness/light-agent/model/registry.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const SSE = (text: string): string =>

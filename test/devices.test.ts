@@ -11,10 +11,10 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Journal } from "../src/conversation/journal.ts";
-import { JournalSink, SessionRecordMeta } from "../src/conversation/journal-types.ts";
-import type { Item } from "../src/conversation/model.ts";
-import { Answer, Reply } from "../src/conversation/requests.ts";
+import { Journal } from "@lightstart/harness/conversation/journal.ts";
+import { JournalSink, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
+import type { Item } from "@lightstart/harness/conversation/model.ts";
+import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { Devices } from "../src/services/devices.ts";
 import { AddressLookup, FoundAddress } from "../src/peers/index.ts";
 import type { Lightcode } from "../src/compose.ts";

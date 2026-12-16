@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { signal } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { SessionRecords } from "../src/services/sessions.ts";
-import { SessionRecordMeta } from "../src/conversation/journal-types.ts";
+import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { Records } from "../src/services/records.ts";
 import type { SessionsRow, SkillsRow } from "../.light/models.ts";

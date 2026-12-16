@@ -7,9 +7,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Journal } from "../src/conversation/journal.ts";
-import { JournalSink, SessionRecordMeta } from "../src/conversation/journal-types.ts";
-import { SUMMARY_SYSTEM, Summarizer, TurnText } from "../src/agent/summaries.ts";
+import { Journal } from "@lightstart/harness/conversation/journal.ts";
+import { JournalSink, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
+import { SUMMARY_SYSTEM, Summarizer, TurnText } from "@lightstart/harness/agent/summaries.ts";
 import { FakeCompleter } from "./support/fake-completer.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";

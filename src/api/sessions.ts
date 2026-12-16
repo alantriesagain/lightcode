@@ -4,7 +4,7 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { Limits } from "../conversation/session-store.ts";
+import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import type { ListedSession } from "./values.ts";
 import { SkillsRow } from "../../.light/models.ts";
 import { str, num, list, json, answer, answerText, objectText } from "./values.ts";

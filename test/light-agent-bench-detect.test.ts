@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Detector, detectors, flagsReport, readTranscript } from "../src/light-agent/bench/detect.ts";
+import { Detector, detectors, flagsReport, readTranscript } from "@lightstart/harness/light-agent/bench/detect.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 class Opts {

@@ -11,8 +11,8 @@
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Conversation } from "../src/conversation/conversation.ts";
-import { TOOL } from "../src/conversation/model.ts";
+import type { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { TOOL } from "@lightstart/harness/conversation/model.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";

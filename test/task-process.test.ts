@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TOOL } from "../src/conversation/model.ts";
+import { TOOL } from "@lightstart/harness/conversation/model.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";

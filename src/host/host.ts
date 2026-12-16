@@ -6,11 +6,11 @@
 // name; the role slots one plugin fills for the others (the code column, the chat, the tools); the
 // keymaps; the log; and what crosses the three: the changes with the agent's edits marked, a
 // plugin's removal.
-import { ConversationHolder } from "../conversation/model-source.ts";
+import { ConversationHolder } from "@lightstart/harness/conversation/model-source.ts";
 import { coding } from "../harnesses/coding.ts";
 import { Harness } from "../harnesses/harness.ts";
-import { ChatModel, Item } from "../conversation/model.ts";
-import { Conversation } from "../conversation/conversation.ts";
+import { ChatModel, Item } from "@lightstart/harness/conversation/model.ts";
+import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
 import { removeLanguages } from "@lightstart/highlight/registry.ts";
 import { KeymapController } from "./keymaps.ts";
 import { ApprovalController } from "./approval.ts";
@@ -24,7 +24,7 @@ import { FileChange } from "@lightstart/workspace/changes.ts";
 import { ProjectFolder } from "../services/project-folder.ts";
 import type { Workspace } from "@lightstart/workspace/workspace.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
-import { ScreenController } from "../screen/screen.ts";
+import { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import { SessionController } from "./session.ts";
 
 /** How many log lines the host keeps for plugins to read. */

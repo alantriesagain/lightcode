@@ -3,11 +3,11 @@
 // again when the conversation changes, and on each draw while the call runs (its clock).
 import { palette } from "@lightstart/tui/palette.ts";
 import { span } from "@lightstart/tui/duration.ts";
-import { callMs, callState, findCall, RUNNING } from "../conversation/calls.ts";
-import { ChatModel } from "../conversation/model.ts";
-import { callPage } from "../conversation/render.ts";
+import { callMs, callState, findCall, RUNNING } from "@lightstart/harness/conversation/calls.ts";
+import { ChatModel } from "@lightstart/harness/conversation/model.ts";
+import { callPage } from "@lightstart/harness/conversation/render.ts";
 import { Line } from "@lightstart/light/native/tui/lines.ts";
-import { ConversationHolder, ModelSource } from "../conversation/model-source.ts";
+import { ConversationHolder, ModelSource } from "@lightstart/harness/conversation/model-source.ts";
 
 export class CallSource extends ModelSource {
   /** The call's tool use id. */

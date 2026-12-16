@@ -9,15 +9,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "@lightstart/lib/log.ts";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
-import { AcpAgent } from "../../src/light-agent/acp/agent.ts";
-import { AcpServer, Incoming } from "../../src/light-agent/acp/server.ts";
-import { Auth } from "../../src/light-agent/auth.ts";
-import { registryFor } from "../../src/light-agent/cli.ts";
-import { LightAgentConfig } from "../../src/light-agent/config.ts";
-import { ModelClient, ModelRequest } from "../../src/light-agent/model/client.ts";
-import { FakeClient } from "../../src/light-agent/model/fake.ts";
-import { LightAgentPaths } from "../../src/light-agent/paths.ts";
-import { ToolSet, builtInTools } from "../../src/light-agent/tools/tool.ts";
+import { AcpAgent } from "@lightstart/harness/light-agent/acp/agent.ts";
+import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { registryFor } from "@lightstart/harness/light-agent/cli.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { ModelClient, ModelRequest } from "@lightstart/harness/light-agent/model/client.ts";
+import { FakeClient } from "@lightstart/harness/light-agent/model/fake.ts";
+import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
+import { ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { until } from "./until.ts";
 
 /** The folder holding the generated sources, from the member's folder or the repository's root. */

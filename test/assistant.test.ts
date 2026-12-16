@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
-import { SessionRecordMeta, TaskRecord } from "../src/conversation/journal-types.ts";
+import { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
 import { HubPaths, HubState, LiveLightcode } from "../src/hub/protocol.ts";

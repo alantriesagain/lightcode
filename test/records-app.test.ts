@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PromptHistory } from "../src/conversation/history.ts";
+import { PromptHistory } from "@lightstart/harness/conversation/history.ts";
 import { Records } from "../src/services/records.ts";
 import { Store } from "../src/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

@@ -17,7 +17,7 @@ import {
   sessionTimeline,
 } from "../services/records-query.ts";
 import { Records } from "../services/records.ts";
-import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
+import type { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 
 const USAGE = [
   "usage: lightcode --records <command> [options]",

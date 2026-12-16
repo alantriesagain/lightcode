@@ -3,8 +3,8 @@
 // nothing, and a saved order places the columns it names while the others stay.
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { View } from "@lightstart/light/native/tui";
-import { Column } from "../src/screen/contributions.ts";
-import { ScreenController, applySavedOrder, columnOrderOf } from "../src/screen/screen.ts";
+import { Column } from "@lightstart/harness/screen/contributions.ts";
+import { ScreenController, applySavedOrder, columnOrderOf } from "@lightstart/harness/screen/screen.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const column = (id: string, order: number): Column => new Column(id, id, order, new View(), () => 0, 0, 0, null, null);

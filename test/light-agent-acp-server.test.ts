@@ -4,7 +4,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
+import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);

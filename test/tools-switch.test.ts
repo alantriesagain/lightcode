@@ -5,7 +5,7 @@
 // with a notification saying so.
 import { readFileSync } from "node:fs";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
-import { SessionStore } from "../src/light-agent/session/store.ts";
+import { SessionStore } from "@lightstart/harness/light-agent/session/store.ts";
 import { AgentRig, until } from "./support/agent-rig.ts";
 
 const FIXTURE = [

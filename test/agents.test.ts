@@ -6,9 +6,9 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentsOf, agentStatus } from "../src/conversation/agents.ts";
-import { THINKING } from "../src/conversation/model.ts";
-import { itemLines, RenderContext } from "../src/conversation/render.ts";
+import { agentsOf, agentStatus } from "@lightstart/harness/conversation/agents.ts";
+import { THINKING } from "@lightstart/harness/conversation/model.ts";
+import { itemLines, RenderContext } from "@lightstart/harness/conversation/render.ts";
 import { JsPanel } from "../src/runtime/views.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";

@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { languageForFence, languageForPath } from "@lightstart/highlight";
-import { Panel, SegmentContext, SegmentDef } from "../src/screen/contributions.ts";
+import { Panel, SegmentContext, SegmentDef } from "@lightstart/harness/screen/contributions.ts";
 import { Host } from "../src/host/host.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
 import { Action } from "@lightstart/kernel/actions.ts";

@@ -6,10 +6,10 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import { Abort } from "../light-agent/loop/abort.ts";
-import { LightAgentPaths } from "../light-agent/paths.ts";
-import { BashJobs } from "../light-agent/tools/proc.ts";
-import { ToolContext, ToolOutcome, ToolSet, builtInTools } from "../light-agent/tools/tool.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
+import { BashJobs } from "@lightstart/harness/light-agent/tools/proc.ts";
+import { ToolContext, ToolOutcome, ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
 import { Scope, scopeSettingOf } from "../services/scope.ts";
 import { Store, orchestratorAt } from "../services/store.ts";
 import { readTextOr } from "@lightstart/lib/fs.ts";

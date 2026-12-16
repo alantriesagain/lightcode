@@ -4,7 +4,7 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { isRecord } from "@lightstart/lib/json.ts";
-import { McpTool } from "../agent/mcp.ts";
+import { McpTool } from "@lightstart/harness/agent/mcp.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, strs, json, answer, objectText, refuse } from "./values.ts";
 

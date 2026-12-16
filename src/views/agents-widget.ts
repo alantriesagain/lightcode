@@ -6,10 +6,10 @@
 // and `h` shows the selected session in home. It refreshes from the records and the hub's live list
 // once a second.
 import { Analytics, type BoardRow, type SessionRow } from "../home/analytics.ts";
-import type { Limits } from "../conversation/session-store.ts";
+import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { Records } from "../services/records.ts";
 import { HubClient } from "../hub/client.ts";
-import { Column, MenuEntry } from "../screen/contributions.ts";
+import { Column, MenuEntry } from "@lightstart/harness/screen/contributions.ts";
 import screenController from "../controllers/screen.ts";
 import kernelController from "../controllers/kernel.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";

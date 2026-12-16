@@ -1,7 +1,7 @@
 // Completion's matching: the @token the caret is in, and the best few paths for it (a name that
 // starts with the query, then a path, then one holding it, then holding its letters in order),
 // without scoring the whole list twice.
-import { atToken, matchPaths, SuggestStrip } from "../src/chat/suggest.ts";
+import { atToken, matchPaths, SuggestStrip } from "@lightstart/harness/chat/suggest.ts";
 import { Suggestion } from "@lightstart/kernel/commands.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";

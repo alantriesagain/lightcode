@@ -8,7 +8,7 @@ import { StringDecoder } from "node:string_decoder";
 import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
-import { TaskRecord } from "../conversation/journal-types.ts";
+import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
 import { processAlive } from "../peers/daemon.ts";
 import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage, WorkerInfo } from "./protocol.ts";

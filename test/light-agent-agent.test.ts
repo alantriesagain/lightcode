@@ -1,6 +1,6 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// lightcode's own agent, the light agent (src/light-agent), as the acp plugin drives it under node
-// (`node src/light-agent/main.ts --light-agent`, the entry's command in the config, as the real one
+// lightcode's own agent, the light agent (@lightstart/harness/light-agent), as the acp plugin drives it under node
+// (`node node_modules/@lightstart/harness/light-agent/main.ts --light-agent`, the entry's command in the config, as the real one
 // is the binary with `--light-agent`): its session starts with lightcode, with its model, effort and
 // mode as config options; the project's prompt and trust reach it in `_meta.lightcode` with the
 // session and each prompt (the daemon's trace says so); a reply from the fake model's fixture
@@ -15,9 +15,9 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Item, TEXT, THINKING, TOOL, Turn } from "../src/conversation/model.ts";
-import { Answer, Reply } from "../src/conversation/requests.ts";
-import { skillRuns } from "../src/conversation/skills.ts";
+import { Item, TEXT, THINKING, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
+import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
+import { skillRuns } from "@lightstart/harness/conversation/skills.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
@@ -52,7 +52,7 @@ const main = async (): Promise<void> => {
     ].join("\n") + "\n",
   );
   const log = join(home, "trace.log");
-  const main = join(process.cwd(), "src", "light-agent", "main.ts");
+  const main = join(process.cwd(), "node_modules", "@lightstart", "harness", "light-agent", "main.ts");
   const config: unknown = {
     acp: {
       agents: {

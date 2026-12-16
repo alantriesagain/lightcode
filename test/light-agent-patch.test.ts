@@ -1,7 +1,7 @@
 // The line diff: the hunks from an old text to a new one (an insertion, a deletion, a
 // replacement, changes close together sharing a hunk, far apart in two), a new file, no change,
 // the unified text with the file's line numbers and the counts.
-import { counts, hunksOf, unifiedPatch } from "../src/light-agent/tools/patch.ts";
+import { counts, hunksOf, unifiedPatch } from "@lightstart/harness/light-agent/tools/patch.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const show = (oldText: string, newText: string): string => hunksOf(oldText, newText).map((h) => String(h.oldStart) + "," + String(h.newStart) + ": " + h.lines.join("|")).join(" / ");

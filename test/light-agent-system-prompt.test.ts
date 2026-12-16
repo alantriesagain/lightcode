@@ -6,8 +6,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contextFiles, foldersDown } from "../src/light-agent/prompt/context-files.ts";
-import { SystemFacts, systemBlocks, turnNote } from "../src/light-agent/prompt/system.ts";
+import { contextFiles, foldersDown } from "@lightstart/harness/light-agent/prompt/context-files.ts";
+import { SystemFacts, systemBlocks, turnNote } from "@lightstart/harness/light-agent/prompt/system.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const root = mkdtempSync(join(tmpdir(), "harness-prompt-"));

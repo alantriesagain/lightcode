@@ -7,12 +7,12 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModel, TEXT, THINKING, TOOL } from "../src/conversation/model.ts";
-import { applyEvents } from "../src/conversation/events.ts";
-import { Journal } from "../src/conversation/journal.ts";
-import { JournalSink, SessionRecordMeta } from "../src/conversation/journal-types.ts";
-import { replayTranscript } from "../src/conversation/transcript.ts";
-import { RenderContext, turnLines } from "../src/conversation/render.ts";
+import { ChatModel, TEXT, THINKING, TOOL } from "@lightstart/harness/conversation/model.ts";
+import { applyEvents } from "@lightstart/harness/conversation/events.ts";
+import { Journal } from "@lightstart/harness/conversation/journal.ts";
+import { JournalSink, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
+import { replayTranscript } from "@lightstart/harness/conversation/transcript.ts";
+import { RenderContext, turnLines } from "@lightstart/harness/conversation/render.ts";
 import { Line } from "@lightstart/light/native/tui/lines.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { contentText, rec, str } from "./support/claude-records.ts";

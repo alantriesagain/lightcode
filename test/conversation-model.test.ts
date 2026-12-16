@@ -1,12 +1,12 @@
 // The model's own rules: a child update invalidates the card above it, an event for an unknown
 // parent opens no turn, a request is made once, a taken message bumps the model, and one call
 // state serves the views.
-import { ChatModel, Item, TaskInfo, ToolResult, AGENT, TEXT, TOOL } from "../src/conversation/model.ts";
-import { RenderContext, itemLines } from "../src/conversation/render.ts";
-import { applyEvents, applySubagentEvents } from "../src/conversation/events.ts";
-import { StatusInfo } from "../src/conversation/status-info.ts";
-import { agentStatus } from "../src/conversation/agents.ts";
-import { callState, FAILED } from "../src/conversation/calls.ts";
+import { ChatModel, Item, TaskInfo, ToolResult, AGENT, TEXT, TOOL } from "@lightstart/harness/conversation/model.ts";
+import { RenderContext, itemLines } from "@lightstart/harness/conversation/render.ts";
+import { applyEvents, applySubagentEvents } from "@lightstart/harness/conversation/events.ts";
+import { StatusInfo } from "@lightstart/harness/conversation/status-info.ts";
+import { agentStatus } from "@lightstart/harness/conversation/agents.ts";
+import { callState, FAILED } from "@lightstart/harness/conversation/calls.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const textOf = (lines: ReturnType<typeof itemLines>): string => lines.map((l) => l.runs.map((r) => r.text).join("")).join("\n");

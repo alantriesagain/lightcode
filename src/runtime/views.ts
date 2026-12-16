@@ -5,7 +5,7 @@
 // refreshes, so a frame asks JS once for what it shows. JsPanel is a side tab over JsRows, its info
 // row and presses from the plugin; JsBand a strip of the status band from the plugin's
 // `lines(width)`.
-import { Panel } from "../screen/contributions.ts";
+import { Panel } from "@lightstart/harness/screen/contributions.ts";
 import { isRecord, parseJson } from "@lightstart/lib/json.ts";
 import { Line, LinePress, LineSource, LineView, Run } from "@lightstart/tui/line-view.ts";
 import { Tree, TreeNode, TreeSource } from "@lightstart/tui/tree.ts";

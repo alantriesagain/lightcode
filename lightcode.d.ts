@@ -270,7 +270,7 @@ declare namespace lightcode {
   }
 
   /** A session as an agent lists it. */
-  /** A session as the records keep it (ASSISTANT.md, Records; src/conversation/journal-types.ts SessionRecordMeta). `key` is `<agent>-<id>`. */
+  /** A session as the records keep it (ASSISTANT.md, Records; @lightstart/harness/conversation/journal-types.ts SessionRecordMeta). `key` is `<agent>-<id>`. */
   interface RecordSession {
     key: string;
     id: string;

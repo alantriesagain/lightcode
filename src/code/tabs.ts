@@ -2,7 +2,7 @@
 // scroll, and the item tabs opened beside it, each with a view of its own. The host answers the
 // labels and the active index and turns a press on a label into a show or a close (the last two
 // cells of a closable label close it); its view draws the active tab's view.
-import { ColumnTabHost } from "../screen/contributions.ts";
+import { ColumnTabHost } from "@lightstart/harness/screen/contributions.ts";
 import { View, batch, html, signal } from "@lightstart/light/native/tui";
 import { LineSource } from "@lightstart/light/native/tui/lines.ts";
 import { clipText } from "@lightstart/tui/text.ts";

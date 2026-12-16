@@ -3,9 +3,9 @@
 // `records.events`, parses each line only long enough to read it into a class, and answers classes
 // (never interfaces in arrays). Times are epoch ms; a `since` of 0 means everything.
 import { num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-import { agentId } from "../conversation/agent-id.ts";
-import { TASK_STATES, TURN_END, sessionKeyOf } from "../conversation/journal-types.ts";
-import type { SessionRecordMeta, TaskRecord } from "../conversation/journal-types.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
+import { TASK_STATES, TURN_END, sessionKeyOf } from "@lightstart/harness/conversation/journal-types.ts";
+import type { SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import type { Records } from "./records.ts";
 
 /** What `listSessions` keeps: every field that is set must match, `sinceMs` cuts on updatedMs. */

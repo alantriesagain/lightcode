@@ -6,16 +6,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Auth } from "../src/light-agent/auth.ts";
-import { registryFor } from "../src/light-agent/cli.ts";
-import { LightAgentConfig } from "../src/light-agent/config.ts";
-import { Abort } from "../src/light-agent/loop/abort.ts";
-import { LoopListener } from "../src/light-agent/loop/listener.ts";
-import { AgentLoop, LoopSession } from "../src/light-agent/loop/loop.ts";
-import { ModelClient } from "../src/light-agent/model/client.ts";
-import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { ToolOutcome, ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
-import { WebSettings } from "../src/light-agent/tools/web.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { registryFor } from "@lightstart/harness/light-agent/cli.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { LoopListener } from "@lightstart/harness/light-agent/loop/listener.ts";
+import { AgentLoop, LoopSession } from "@lightstart/harness/light-agent/loop/loop.ts";
+import { ModelClient } from "@lightstart/harness/light-agent/model/client.ts";
+import { FakeClient } from "@lightstart/harness/light-agent/model/fake.ts";
+import { ToolOutcome, ToolSet, builtInTools } from "@lightstart/harness/light-agent/tools/tool.ts";
+import { WebSettings } from "@lightstart/harness/light-agent/tools/web.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const SECRET = "The secret number is 424242.";

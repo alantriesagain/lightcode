@@ -4,8 +4,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attachImages, IMAGE_MAX, mediaTypeOf } from "../src/conversation/attach.ts";
-import { atToken, matchPaths } from "../src/chat/suggest.ts";
+import { attachImages, IMAGE_MAX, mediaTypeOf } from "@lightstart/harness/conversation/attach.ts";
+import { atToken, matchPaths } from "@lightstart/harness/chat/suggest.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const tok = (line: string, col: number): string => {

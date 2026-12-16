@@ -30,7 +30,7 @@ import { triggerCrash } from "@lightstart/lib/crash.ts";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { Lightcode } from "./compose.ts";
 import { afterChange } from "./host/after-change.ts";
-import { AGENT, Item, NOTICE, RUN, TEXT, TOOL, Turn } from "./conversation/model.ts";
+import { AGENT, Item, NOTICE, RUN, TEXT, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { CodeFile } from "./code/diff.ts";
 import { openFolder, quit } from "./host/actions.ts";

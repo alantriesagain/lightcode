@@ -2,7 +2,7 @@
 // (the file a press opens). The prompt's own lines carry the files (PromptImages), so a press on a
 // chip knows which to open.
 import { Line } from "@lightstart/light/native/tui/lines.ts";
-import { chipAt, promptLines } from "../src/conversation/render.ts";
+import { chipAt, promptLines } from "@lightstart/harness/conversation/render.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 

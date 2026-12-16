@@ -5,12 +5,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProviderCompleter, CompleterOptions } from "../src/services/completer.ts";
-import { Auth } from "../src/light-agent/auth.ts";
-import { registryFor } from "../src/light-agent/cli.ts";
-import { LightAgentConfig } from "../src/light-agent/config.ts";
-import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { ModelClient } from "../src/light-agent/model/client.ts";
-import { ModelInfo } from "../src/light-agent/model/registry.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { registryFor } from "@lightstart/harness/light-agent/cli.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { FakeClient } from "@lightstart/harness/light-agent/model/fake.ts";
+import { ModelClient } from "@lightstart/harness/light-agent/model/client.ts";
+import { ModelInfo } from "@lightstart/harness/light-agent/model/registry.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const NO_KEY = "no model provider is usable: set a key with lightcode --light-agent-auth <provider> or add a provider with \"auth\": \"none\"";

@@ -6,9 +6,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Conversation } from "../src/conversation/conversation.ts";
-import { Limits } from "../src/conversation/session-store.ts";
-import { NOTICE } from "../src/conversation/model.ts";
+import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { Limits } from "@lightstart/harness/conversation/session-store.ts";
+import { NOTICE } from "@lightstart/harness/conversation/model.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Store } from "../src/services/store.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";

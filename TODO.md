@@ -3,7 +3,7 @@
 Open issues found along the way, each with what is known.
 
 - A foreground Task run may stop streaming after the user sends a message mid-turn. The message
-  closes the model's turn, and `applySubagentEvents` (`src/conversation/events.ts`) drops a
+  closes the model's turn, and `applySubagentEvents` (`@lightstart/harness/conversation/events.ts`) drops a
   foreground run's events once its card's turn is not `model.current`; its permission question is
   also cancelled when that turn closes (`closeTurn` keeps only a background run's). Found while
   fixing the background case (a8078e5); not reproduced yet.
@@ -26,7 +26,7 @@ Open issues found along the way, each with what is known.
 - A malformed key in the box's credentials file refuses the whole box (`box.mjs`), so a bad Claude
   token also stops opencode subagents. A bad key could be left out with a warning naming it, the
   box starting with the keys that are valid.
-- The orchestration benchmark's next round (`src/light-agent/bench/NOTES.md`): Claude Code's cost on
+- The orchestration benchmark's next round (`@lightstart/harness/light-agent/bench/NOTES.md`): Claude Code's cost on
   the subscription is now computed from its tokens with the light agent's price table, and a run
   waiting on a question is sidestepped by forcing full-approval mode rather than made to end at
   once. The round itself, every task with repeats, Claude Code against the light agent on Opus, has
@@ -66,6 +66,6 @@ Open issues found along the way, each with what is known.
   (`src/hub/client.ts`) have no local fallback, and a control endpoint exists only beside a running
   app.
 - Session summaries call a cheap model once a session goes idle (at most once in 10 minutes,
-  `Journal.summaryEveryMs` in `src/conversation/journal.ts`), which uses the user's quota;
+  `Journal.summaryEveryMs` in `@lightstart/harness/conversation/journal.ts`), which uses the user's quota;
   `"summaries": "off"` in config.json stops them. The turns still record; only the summary text is
   missing.

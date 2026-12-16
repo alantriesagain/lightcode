@@ -3,7 +3,7 @@
 // The start's screen keeps which tab each column shows; each panel keeps its own view, so its scroll position
 // survives a switch.
 import screen from "../controllers/screen.ts";
-import { Panel } from "../screen/contributions.ts";
+import { Panel } from "@lightstart/harness/screen/contributions.ts";
 import { type CustomEvent, type MouseEvent, View, html } from "@lightstart/light/native/tui";
 import { LinePress } from "@lightstart/tui/line-view.ts";
 import { colorOr } from "@lightstart/tui/palette.ts";

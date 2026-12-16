@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IDLE, SessionRecordMeta } from "../src/conversation/journal-types.ts";
+import { IDLE, SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { projectDir } from "./support/claude-records.ts";

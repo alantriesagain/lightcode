@@ -10,7 +10,7 @@
 // every command and key binding registered, and /columns. The columns are as wide as column-widths.ts
 // says; a drag on the border between two resizes them, and state.json keeps what it left.
 import type { KeymapController } from "../host/keymaps.ts";
-import type { ScreenController } from "../screen/screen.ts";
+import type { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import type { Kernel } from "@lightstart/kernel/kernel.ts";
 import hostController from "../controllers/host.ts";
 import kernelController from "../controllers/kernel.ts";
@@ -20,10 +20,10 @@ import sessionController from "../controllers/session.ts";
 import pluginsController from "../controllers/plugins.ts";
 import run from "../controllers/run.ts";
 import { inHome, quit } from "../host/actions.ts";
-import type { Conversation } from "../conversation/conversation.ts";
-import { BandPart, Column, TabColumnDecl } from "../screen/contributions.ts";
+import type { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { BandPart, Column, TabColumnDecl } from "@lightstart/harness/screen/contributions.ts";
 import type { LayoutColumn } from "../harnesses/layout.ts";
-import { columnOrderOf } from "../screen/screen.ts";
+import { columnOrderOf } from "@lightstart/harness/screen/screen.ts";
 import { mergeColumns } from "../services/project-folder.ts";
 import { Action, Binder } from "@lightstart/kernel/actions.ts";
 import { joinLabels } from "@lightstart/kernel/keys.ts";
@@ -32,7 +32,7 @@ import { LineCopy } from "@lightstart/tui/line-view.ts";
 import { Menu, MenuBar, MenuItem } from "@lightstart/tui/menu-bar.ts";
 import { ColumnWidths } from "./column-widths.ts";
 import { TabColumn } from "./tab-column.ts";
-import "../screen/column-view.ts";
+import "@lightstart/harness/screen/column-view.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { Command } from "@lightstart/kernel/commands.ts";

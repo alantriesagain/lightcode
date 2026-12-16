@@ -30,8 +30,9 @@ and the agents: Claude Code, and the ones that speak ACP (opencode, the DeepSeek
     services/     the store (~/.lightcode), the project folder (.lightcode/), the session titles
     theme.ts      lightcode's look: the palette's fields under the core's names, the plugins' theme
 packages/         what the core builds on: @lightstart/kernel, @lightstart/plugins (the QuickJS shim, its build
-                  and FFI manifest, its node stand-in for tests), src/conversation, src/screen,
-                  src/chat, src/code, @lightstart/workspace, @lightstart/highlight, @lightstart/tui, src/agent, @lightstart/lib
+                  and FFI manifest, its node stand-in for tests), @lightstart/harness (agent, conversation,
+                  light-agent, screen, chat), src/code, @lightstart/workspace, @lightstart/highlight,
+                  @lightstart/tui, @lightstart/lib
 ```
 
 ## Where plugins come from
@@ -605,8 +606,8 @@ Remote isolation is not offered.
 An image is attached by an `@path` typed in the message, or by pasting a path a file manager copied
 (a `file://` URI, an absolute path, or one under `~`, quoted or not, one file per line and spaces in
 the name included): the path (a png, jpg, jpeg, gif or webp) is read and sent as an image block, and
-the text shows it as a numbered chip, `[Image #1]`, in its place (`src/conversation/attach.ts`; the
-composer turns a pasted path into the chip as it arrives, `src/chat/composer.ts`). Another file is
+the text shows it as a numbered chip, `[Image #1]`, in its place (`@lightstart/harness/conversation/attach.ts`; the
+composer turns a pasted path into the chip as it arrives, `@lightstart/harness/chat/composer.ts`). Another file is
 left in the text as its path, which the agent reads itself, shown as `[File #N]` while composing. A
 press on an image's chip opens the file with the system's viewer (`xdg-open`, `open`, or `cmd
 start`). An agent gets one only when it advertised
@@ -624,7 +625,7 @@ call, except })`, `input` its arguments' JSON schema, `category` the kind of cal
 (`question` and `plan` show as their request), `call(args)` answering text (another value goes as
 JSON) now or as a promise, an error thrown being the call's error, `except` the agent plugins whose
 agents do not see it. lightcode serves them over MCP, the Model
-Context Protocol: `src/agent`'s `McpServer` listens on 127.0.0.1, at a port the system picks, once an
+Context Protocol: `@lightstart/harness/agent`'s `McpServer` listens on 127.0.0.1, at a port the system picks, once an
 agent's plugin asks where (`api.tools.server()`: the URL, the `Authorization` header with that
 plugin's own token, the tools its agent sees with their categories, and a config file naming the
 server in Claude Code's `--mcp-config` shape, readable by the user alone, so the token never shows in

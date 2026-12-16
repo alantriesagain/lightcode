@@ -9,8 +9,8 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "../src/conversation/model.ts";
-import { RenderContext } from "../src/conversation/render.ts";
+import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
+import { RenderContext } from "@lightstart/harness/conversation/render.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";

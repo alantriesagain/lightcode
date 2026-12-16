@@ -1,6 +1,6 @@
 // The agent's line splitter: a multi-byte character split across chunks, a
 // 5 MB line arriving in 5000 chunks (linear time), CRLF endings and the unterminated tail on flush.
-import { LineSplitter } from "../src/agent/index.ts";
+import { LineSplitter } from "@lightstart/harness/agent/index.ts";
 import { budget, done, eq, eqn, ok } from "@lightstart/test/assert.ts";
 
 {

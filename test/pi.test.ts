@@ -8,9 +8,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Answer, Reply } from "../src/conversation/requests.ts";
-import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "../src/conversation/model.ts";
-import { SegmentContext } from "../src/screen/contributions.ts";
+import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
+import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
+import { SegmentContext } from "@lightstart/harness/screen/contributions.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { JsBand } from "../src/runtime/views.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";

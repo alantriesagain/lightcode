@@ -1,11 +1,11 @@
 // The first queued message while a turn runs: shown under the transcript as queued, and the next
 // ones after it, rather than being drawn as already sent.
-import { ChatSource } from "../src/chat/chat-pane.ts";
-import { ChatHost } from "../src/chat/host.ts";
-import { ChatTarget, ToolsTarget } from "../src/chat/roles.ts";
-import { Conversation } from "../src/conversation/conversation.ts";
-import { PromptHistory } from "../src/conversation/history.ts";
-import { ScreenController } from "../src/screen/screen.ts";
+import { ChatSource } from "@lightstart/harness/chat/chat-pane.ts";
+import { ChatHost } from "@lightstart/harness/chat/host.ts";
+import { ChatTarget, ToolsTarget } from "@lightstart/harness/chat/roles.ts";
+import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { PromptHistory } from "@lightstart/harness/conversation/history.ts";
+import { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 

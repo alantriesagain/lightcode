@@ -1,6 +1,6 @@
 // Server-sent events from text in any pieces: an event's name and data, data over several lines
 // joined, a comment and an id skipped, CRLF taken, the last event flushed at the end.
-import { SseEvent, SseSplitter } from "../src/light-agent/model/sse.ts";
+import { SseEvent, SseSplitter } from "@lightstart/harness/light-agent/model/sse.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 const s = new SseSplitter();

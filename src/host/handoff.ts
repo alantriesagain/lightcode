@@ -2,7 +2,7 @@
 // light agent takes the session's transcript as its history when it starts (handoff-seed.ts); Claude
 // Code, opencode and any other agent get lightcode's handoff note, the session's summary and its
 // recent turns, as their first message (handoff-note.ts).
-import { agentId } from "../conversation/agent-id.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import type { SessionController } from "./session.ts";
 import { seedNextStart } from "./handoff-seed.ts";
 import { sendHandoffNote } from "./handoff-note.ts";

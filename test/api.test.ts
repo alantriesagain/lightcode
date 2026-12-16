@@ -3,7 +3,7 @@
 // `later`) has an answer in the runtime (a `case` in src/runtime/runtime.ts or src/api/*.ts), every
 // answer has a call, and every call's member is typed in lightcode.d.ts (in its namespace's block of
 // the Api, or as a method of what it returns, a handle's).
-import { EXT_PRELUDE } from "../src/light-agent/ext/prelude.ts";
+import { EXT_PRELUDE } from "@lightstart/harness/light-agent/ext/prelude.ts";
 import { PRELUDE } from "../src/runtime/prelude.ts";
 import { API_ANSWERS } from "../src/runtime/namespaces.ts";
 import { NAMESPACE_AGENTS } from "../src/api/agent.ts";

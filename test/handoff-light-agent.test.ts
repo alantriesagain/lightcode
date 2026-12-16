@@ -26,7 +26,7 @@ const main = async (): Promise<void> => {
   const trace = join(base, "harness.log");
   const fixture = join(base, "model.jsonl");
   writeFileSync(fixture, ['{"match":"after","text":"Seeded answer."}'].join("\n") + "\n");
-  const mainPath = join(process.cwd(), "src", "light-agent", "main.ts");
+  const mainPath = join(process.cwd(), "node_modules", "@lightstart", "harness", "light-agent", "main.ts");
   const config: unknown = {
     acp: {
       agents: {

@@ -413,7 +413,7 @@ commands and settings. The built-in `permission-gate`, `protected-paths`, `inlin
 file changes what the light agent does as it changes what lightcode shows. `AGENT-PLUGINS.md`
 is a short guide to using it; PLUGINS.md's "The agent part" has the API.
 
-The package is `src/light-agent` (its README has the files).
+Its code is `@lightstart/harness`'s `light-agent/` in light (`light/packages/harness/light-agent`, its README has the files).
 
 ## Over SSH
 

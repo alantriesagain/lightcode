@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BENCH_TOOLS, BenchToolServer } from "../src/light-agent/bench/tool-server.ts";
+import { BENCH_TOOLS, BenchToolServer } from "@lightstart/harness/light-agent/bench/tool-server.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 /** A JSON-RPC POST to `url`, with `token` when it is not empty: the status and the body's text. */

@@ -11,7 +11,7 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
-import { TaskRecord } from "../src/conversation/journal-types.ts";
+import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 

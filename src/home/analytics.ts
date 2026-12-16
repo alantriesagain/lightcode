@@ -22,9 +22,9 @@ import {
   WAITING,
   WORKING,
   sessionKeyOf,
-} from "../conversation/journal-types.ts";
-import type { SessionRecordMeta } from "../conversation/journal-types.ts";
-import type { Limits } from "../conversation/session-store.ts";
+} from "@lightstart/harness/conversation/journal-types.ts";
+import type { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
+import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import type { LiveLightcode } from "../hub/protocol.ts";
 import type { Records } from "../services/records.ts";
 import { TaskFilter, listTasks } from "../services/records-query.ts";

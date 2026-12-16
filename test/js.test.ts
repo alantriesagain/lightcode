@@ -21,7 +21,7 @@ import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
 import { until } from "@lightstart/test/headless.ts";
-import { Answer, Reply } from "../src/conversation/requests.ts";
+import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const greeter = `lightcode.plugin({

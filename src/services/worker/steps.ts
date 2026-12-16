@@ -4,7 +4,7 @@
 // package or an agent. Logins are not steps: they need the user at the worker's terminal.
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { agentId } from "../../conversation/agent-id.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
 import { WorkerCheck } from "./check.ts";
 
 /** The agents the user may want on a worker; both are the default. */

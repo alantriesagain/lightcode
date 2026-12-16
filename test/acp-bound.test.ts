@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Item } from "../src/conversation/model.ts";
+import { Item } from "@lightstart/harness/conversation/model.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Store } from "../src/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

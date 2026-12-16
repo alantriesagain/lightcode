@@ -7,7 +7,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { modelName, StatusInfo } from "../src/conversation/status-info.ts";
+import { modelName, StatusInfo } from "@lightstart/harness/conversation/status-info.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { projectDir } from "./support/claude-records.ts";

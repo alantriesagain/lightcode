@@ -12,7 +12,7 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Headless } from "@lightstart/test/headless.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
-import { SessionRecordMeta } from "../src/conversation/journal-types.ts";
+import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { Records } from "../src/services/records.ts";
 import { OverviewHost } from "../src/views/overview-tabs.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";

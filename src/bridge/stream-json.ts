@@ -6,7 +6,7 @@
 // `terminal_reason` says whether the user aborted it. The bridge owns the ACP session; Claude's own
 // id is kept here for a later resume.
 import { listOf, num, objectText, parseJson, recordOf, str, listText } from "@lightstart/lib/json.ts";
-import { chunkUpdate, DiffBlock, toolCallEnd, toolCallUpdate, usageUpdate } from "../light-agent/acp/updates.ts";
+import { chunkUpdate, DiffBlock, toolCallEnd, toolCallUpdate, usageUpdate } from "@lightstart/harness/light-agent/acp/updates.ts";
 
 /** A block streaming under one parent (empty for the main conversation). */
 class StreamState {

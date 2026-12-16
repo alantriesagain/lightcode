@@ -1,7 +1,7 @@
 // Claude Code, opencode or another agent after /handoff: lightcode's handoff note, the session's
 // summary and its recent turns, sent as the first message from lightcode.
 import type { SessionController } from "./session.ts";
-import { buildHandoffNote } from "../conversation/handoff-note.ts";
+import { buildHandoffNote } from "@lightstart/harness/conversation/handoff-note.ts";
 import { fromHeader } from "../hub/protocol.ts";
 
 /** Send agent `to` the handoff note for session `s`, handed over from agent `from`. */

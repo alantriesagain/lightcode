@@ -11,9 +11,9 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { errorMessage, listOf, num, objectText, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { readTextOr, realPath, writeAtomic } from "@lightstart/lib/fs.ts";
-import { agentId } from "../conversation/agent-id.ts";
-import { AgentHeld, IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL, TaskRecord } from "../conversation/journal-types.ts";
-import type { Limits } from "../conversation/session-store.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
+import { AgentHeld, IDLE, JOURNAL_VERSION, JournalSink, SessionRecordMeta, SKILL, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
+import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { ProjectRecord, projectOf } from "./projects.ts";
 import { Store } from "./store.ts";
 

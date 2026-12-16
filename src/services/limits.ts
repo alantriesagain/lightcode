@@ -1,7 +1,7 @@
 // The last rate-limit windows each agent reported, kept in `limits.json` so the status bar has them
 // at start. An agent's windows are its own: another agent's limits (Claude Code's, say) are not
 // shown for one that reports none. `Limits` and its windows come from the conversation package.
-import { Limits } from "../conversation/session-store.ts";
+import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { join } from "node:path";
 import { readTextOr, writeAtomic } from "@lightstart/lib/fs.ts";
 import { isRecord, num, text } from "@lightstart/lib/json.ts";

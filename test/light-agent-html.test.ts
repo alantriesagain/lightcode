@@ -3,7 +3,7 @@
 // nested and numbered lists, links resolved against the page, code and preformatted text kept,
 // tables as rows, an image's alt text; scripts, styles and forms dropped; character references
 // decoded; addresses resolved.
-import { decodeEntities, htmlToMarkdown, resolveUrl } from "../src/light-agent/tools/html.ts";
+import { decodeEntities, htmlToMarkdown, resolveUrl } from "@lightstart/harness/light-agent/tools/html.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
 
 eq("references decoded: named, decimal, hex, one beyond the basic plane, an unknown one kept", decodeEntities("a &amp; b &lt;c&gt; &#233; &#x2014; &#x1F600; &bogus; &nbsp;x"), "a & b <c> é — 😀 &bogus;  x");

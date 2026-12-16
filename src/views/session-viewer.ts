@@ -3,11 +3,11 @@
 // live), or the orchestrator's own conversation. It is a Conversation only so the chat's views can
 // draw it; nothing here starts, resets, resumes or interrupts an agent: the stream is read through
 // the hub, the user's words and answers go back through it, and switching away closes the stream.
-import { Conversation } from "../conversation/conversation.ts";
-import { applyEvents } from "../conversation/events.ts";
-import { ChatModel, Item, NOTICE, THINKING, TOOL } from "../conversation/model.ts";
-import { Reply } from "../conversation/requests.ts";
-import { StatusInfo } from "../conversation/status-info.ts";
+import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { applyEvents } from "@lightstart/harness/conversation/events.ts";
+import { ChatModel, Item, NOTICE, THINKING, TOOL } from "@lightstart/harness/conversation/model.ts";
+import { Reply } from "@lightstart/harness/conversation/requests.ts";
+import { StatusInfo } from "@lightstart/harness/conversation/status-info.ts";
 import { EventsHandle, HubClient } from "../hub/client.ts";
 import { EventBatch, RequestAnswer } from "../hub/protocol.ts";
 import { parseJson } from "@lightstart/lib/json.ts";

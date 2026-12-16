@@ -13,8 +13,8 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "../src/conversation/model.ts";
-import { Answer, Reply } from "../src/conversation/requests.ts";
+import { Item, NOTICE, TEXT, THINKING, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
+import { Answer, Reply } from "@lightstart/harness/conversation/requests.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { KeyEvent, setValue } from "@lightstart/light/native/tui";

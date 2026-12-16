@@ -3,15 +3,15 @@
 // auth and model client lazily, and again when config.json or auth.json changed, so a provider or a
 // key added while the app runs works without a restart. A call never rejects: it settles the text,
 // the provider's error, "timed out", or that no provider has a key.
-import { Completer, Completion } from "../agent/completer.ts";
-import { Auth } from "../light-agent/auth.ts";
-import { LightAgentConfig } from "../light-agent/config.ts";
-import { Abort } from "../light-agent/loop/abort.ts";
-import { ModelClient, ModelRequest, StreamListener } from "../light-agent/model/client.ts";
-import { CANCELLED, Message, textPart } from "../light-agent/model/message.ts";
-import { ModelInfo, ModelRegistry } from "../light-agent/model/registry.ts";
-import { LightAgentPaths } from "../light-agent/paths.ts";
-import { CHEAP, CHEAP_ORDER } from "../light-agent/session/title.ts";
+import { Completer, Completion } from "@lightstart/harness/agent/completer.ts";
+import { Auth } from "@lightstart/harness/light-agent/auth.ts";
+import { LightAgentConfig } from "@lightstart/harness/light-agent/config.ts";
+import { Abort } from "@lightstart/harness/light-agent/loop/abort.ts";
+import { ModelClient, ModelRequest, StreamListener } from "@lightstart/harness/light-agent/model/client.ts";
+import { CANCELLED, Message, textPart } from "@lightstart/harness/light-agent/model/message.ts";
+import { ModelInfo, ModelRegistry } from "@lightstart/harness/light-agent/model/registry.ts";
+import { LightAgentPaths } from "@lightstart/harness/light-agent/paths.ts";
+import { CHEAP, CHEAP_ORDER } from "@lightstart/harness/light-agent/session/title.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
 import { stampOf } from "@lightstart/lib/fs.ts";
 import { trail } from "@lightstart/lib/log.ts";

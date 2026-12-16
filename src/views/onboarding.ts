@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Kernel } from "@lightstart/kernel/kernel.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
-import { Ask } from "../conversation/requests.ts";
+import { Ask } from "@lightstart/harness/conversation/requests.ts";
 import folderController from "../controllers/folder.ts";
 import kernelController from "../controllers/kernel.ts";
 import keymapController from "../controllers/keymap.ts";
