@@ -168,7 +168,8 @@ const main = async (): Promise<void> => {
   await wait(100);
   const kept = w.host.kernel.settings.state("acp") as { subagentTargets?: { deepseek?: { effort?: unknown } } } | null;
   eq("picking an effort keeps it for the target", String(kept?.subagentTargets?.deepseek?.effort ?? ""), "low");
-  ok("and the cell shows it", draw(w, 200)[2].includes("targets deepseek claude-sonnet-5 low"));
+  // The message saying so takes its room first; a wider bar has room for both.
+  ok("and the cell shows it", draw(w, 260)[2].includes("targets deepseek claude-sonnet-5 low"));
   closeLightcode(w);
 
   w = await make('{"status": {"separator": " │ ", "lines": [["project","branch","model","effort","mode","title","spacer","note"],["context","limit5h","limitWeek","cache"],["activity","tools","calls","thinking","cost","duration"]]}}');

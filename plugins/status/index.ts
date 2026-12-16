@@ -278,45 +278,53 @@ const layout = (rows: (Cell[] | Run[])[], separator: string, cells: number): Run
     if (!isCells(row)) return line.concat(row);
     const t = tableOf(row);
     const right = row.filter((c) => c.right && c.runs.length > 0);
-    const rw = right.reduce((s, c, i) => s + runsWidth(c.runs) + (i > 0 ? sep : 0), 0);
-    // The right cells keep their room: the last cell of the table is clipped before them.
-    const reserve = right.length > 0 ? rw + sep + 2 : 0;
     let x = 1;
     let first = true;
-    for (let i = 0; i < t.length; i++) {
+    for (let i = 0; i < t.length - 1; i++) {
       const c = t[i];
-      const last = i === t.length - 1;
       const w = runsWidth(c.runs);
-      if (!last && ((widths[i] ?? 0) === 0 || i >= shown)) continue;
-      if (last && w === 0) break;
+      if ((widths[i] ?? 0) === 0 || i >= shown) continue;
       if (!first) {
         line.push(run(separator, DIM));
         x += sep;
       }
       first = false;
       c.x = x;
-      const room = Math.max(0, cells - x - reserve);
-      const runs = last && w > room ? clipRuns(c.runs, room) : c.runs;
-      line.push(...runs);
-      c.w = last ? Math.min(w, room) : widths[i];
-      if (!last && widths[i] > w) line.push(run(" ".repeat(widths[i] - w), ""));
+      line.push(...c.runs);
+      c.w = widths[i];
+      if (widths[i] > w) line.push(run(" ".repeat(widths[i] - w), ""));
       x += c.w;
     }
-    // At the right edge, the cells that fit: a narrow bar keeps the first (the main model) and drops
-    // the rest rather than drawing past its edge.
-    const fits: Cell[] = [];
-    let fit = 0;
-    for (const c of right) {
-      const add = runsWidth(c.runs) + (fits.length > 0 ? sep : 0);
-      if (x + 2 + fit + add > cells) break;
-      fit += add;
-      fits.push(c);
+    // The right cells keep their room, but a narrow bar drops them whole from the right (keeping the
+    // main model first) rather than squeezing the last text cell past showing its words.
+    const last = t.length > 0 ? t[t.length - 1] : null;
+    const lastW = last !== null ? runsWidth(last.runs) : 0;
+    const lastAt = last !== null && lastW > 0 ? (first ? 1 : x + sep) : x;
+    const want = last !== null && lastW > 0 ? Math.min(lastW, TEXT_MIN) : 0;
+    const keptWidth = (list: Cell[]): number => list.reduce((s, c, i) => s + runsWidth(c.runs) + (i > 0 ? sep : 0), 0);
+    const reserveOf = (list: Cell[]): number => (list.length > 0 ? keptWidth(list) + sep + 2 : 0);
+    let kept = right;
+    while (kept.length > 0 && cells - lastAt - reserveOf(kept) < want) kept = kept.slice(0, -1);
+    const reserve = reserveOf(kept);
+    if (last !== null && lastW > 0) {
+      if (!first) {
+        line.push(run(separator, DIM));
+        x += sep;
+      }
+      first = false;
+      last.x = x;
+      const room = Math.max(0, cells - x - reserve);
+      const runs = lastW > room ? clipRuns(last.runs, room) : last.runs;
+      line.push(...runs);
+      last.w = Math.min(lastW, room);
+      x += last.w;
     }
-    if (fits.length > 0) {
+    if (kept.length > 0) {
+      const fit = keptWidth(kept);
       const gap = Math.max(2, cells - 1 - x - fit);
       line.push(run(" ".repeat(gap), ""));
       x += gap;
-      fits.forEach((c, i) => {
+      kept.forEach((c, i) => {
         if (i > 0) {
           line.push(run(separator, DIM));
           x += sep;
