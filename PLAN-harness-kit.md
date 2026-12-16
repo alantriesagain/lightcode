@@ -1,11 +1,11 @@
 # Plan: light's harness kit and its harnesses
 
 Status: agreed with Alan (2026-12-16), simplified the same day to one kit, one app and harnesses.
-Done the night of 2026-12-16: phase 0 (the renames), phase 1 but its git step (1c: git out of the
-conversation, the chat and project identity, not started), phase 2 on light's local branch
-`tui/table-lanes-agenda` (the controls exist; plugins do not reach them yet), and phase 3's first
-version (the jobs harness: its views, api.jobs, JobsPipeline and JobStatus). Not started: phases 4
-and 5.
+Done by 2026-12-16: phases 0 to 3 (the renames; the harness definition, the declared layout, git out
+of the shared layers, fs.write and fs.watch, light agent per harness; light's Table, Lanes and
+Agenda, merged into light's main, which plugins draw with; the jobs harness and the shared tasks it
+shows), and phase 4's first step (light issue #385: agent, conversation, light-agent, screen and chat
+in `@lightstart/harness`). Next: phase 4's second step, the app layer (below). Not started: phase 5.
 
 ## Goal
 
@@ -224,6 +224,79 @@ proven the seams, and is then mechanical.
 
 The work for subagents splits along these lines: phase 2 is independent of 1; inside 1, layout,
 git extraction, light agent and `fs.write`/`fs.watch` touch mostly disjoint files.
+
+## Phase 4, step two: the app layer
+
+Step one moved the layers that import nothing of the app (agent, conversation, light-agent, screen,
+chat) to `light/packages/harness` (light issue #385). What is left in `src/` is the app layer,
+about 35k lines: `host/`, `controllers/`, `views/`, `runtime/`, `api/`, `services/`, `hub/`,
+`modes/`, `bridge/`, `home/`, and the built-in plugins with `lightcode.d.ts`. Two things tie it to
+lightcode, and the design answers each.
+
+### What ties it
+
+1. **`@lightstart/app`'s folders.** The app's controllers and views are found by their folders
+   (`src/controllers/<name>.ts`, `src/views/<tag>.ts`) and wired into `.light/`. A package cannot
+   be those folders.
+2. **The name.** About 40 files write lightcode's name into behaviour: the store `~/.lightcode` and
+   `LIGHTCODE_HOME`, the project folder `.lightcode/`, the MCP server `lightcode` (so the agents'
+   tools are `mcp__lightcode__*`), the plugins' global `lightcode` and their types
+   `lightcode.d.ts`, the log's name, the fixed prompt's sentences, the hub's records of who wrote a
+   task.
+
+### The design
+
+- **An app identity, given once.** The kit gets `AppIdentity` (`@lightstart/harness/app/identity.ts`):
+  the app's name, its store folder and the environment variable that moves it, its project folder's
+  name, its MCP server's name, its plugins' global and its types file's name. lightcode gives its
+  own values, the ones it has today, so every user's store, project folders, plugins, keys and
+  sessions stay where they are. Every place in the 40 files reads the identity instead of the
+  literal.
+- **Classes in the kit, registration in the app.** The kit holds the classes (`Host`,
+  `SessionController`, `JsRuntime`, the router and prelude, the core API namespaces' answers, the
+  services, the hub, `Shell` and the views it draws). lightcode keeps a thin file per controller and
+  view in its own `src/controllers` and `src/views`, each creating or extending the kit's class and
+  exporting it as `@lightstart/app` expects. The app's flags (`src/app.ts`) stay lightcode's; the kit
+  exports the flags every harness app shares, for an app to spread into its own.
+- **The API split by namespace.** `src/runtime/namespaces.ts`'s list becomes the kit's core list
+  plus what an app adds: the kit answers commands, keys, ui, chat, conversation, agents, tools,
+  toolset, process, fs, records, sessions, hub, settings, state (without git), jobs stays with the
+  jobs harness, and lightcode adds git, code, files, peers and languages. The types split the same
+  way: the kit's `harness.d.ts` and lightcode's `lightcode.d.ts` over it. `test/api.test.ts`'s
+  check (prelude, answers and types agree) runs per app.
+- **The plugins split.** The shared plugins (`SHARED_PLUGINS`) move to `packages/harness/plugins/`,
+  typed against `harness.d.ts`; the coding and jobs ones stay lightcode's. `scripts/builtin-plugins.mjs`
+  builds both folders into `dist/plugins/`, as today.
+- **Modes as functions.** The kit exports the runs every harness app has (`--hub`, `--light-agent`,
+  `--serve-agent`, `--node-info`, `--relay`, `--records`, `--attach`), each a function over the app's
+  identity; lightcode's `src/modes/` call them. `--home`, `--peers-daemon`, `--prepare` and `--vm`
+  stay lightcode's for now.
+- **What stays lightcode's:** `src/app.ts`, the thin controller and view files, `src/harnesses/`,
+  `src/code/` and the code column's widget, `src/peers/`, the coding and jobs API namespaces
+  (`git`, `code`, `files`, `peers`, `languages`, `jobs`), the coding and jobs plugins, `home/` with
+  the assistant's Board and Agents, the build, the release and the install.
+
+### Order
+
+Each step is its own commit in lightcode, green before the next; the move into light comes last
+and is then mechanical, as step one was.
+
+1. `AppIdentity` in place in lightcode, lightcode's values given once, the literals replaced.
+2. The API's namespaces and types split into core and lightcode's; the plugins' folders split.
+3. The controllers and views made thin over classes in folders the kit will take
+   (`src/kit/...` while they are still in lightcode).
+4. The modes as functions over the identity.
+5. The move: `src/kit/` and the shared plugins to `light/packages/harness`, a light branch and pull
+   request, lightcode importing them.
+
+### What it costs and risks
+
+- Every step touches the compiled core, so each `pnpm verify` takes about twenty minutes natively.
+- The plugin API's types become two files; a plugin of the user's that names a type keeps working,
+  since `lightcode.d.ts` includes the kit's.
+- Step 3 is where `@lightstart/app`'s conventions may not bend far enough (a controller that must
+  be a class of the app's own); if they do not, the change goes into `@lightstart/app` in light,
+  for any app built on a package's controllers.
 
 ## Decisions
 
