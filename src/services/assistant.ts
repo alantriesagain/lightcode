@@ -1,5 +1,5 @@
 // The assistant's own folder (lightcode --assistant, ASSISTANT.md): `<store>/assistant/`, trusted so
-// its harness runs, with `.lightcode/prompt.md` written once and `.lightcode/config.json` carrying
+// its project folder runs, with `.lightcode/prompt.md` written once and `.lightcode/config.json` carrying
 // `{"assistant": {"enabled": true}}` over whatever the user wrote there.
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -58,7 +58,7 @@ const writeConfig = (path: string, section: Record<string, unknown>): void => {
 };
 
 /**
- * Make the assistant's folder under `storeRoot` when it is missing, trust it, and put its harness in
+ * Make the assistant's folder under `storeRoot` when it is missing, trust it, and put its project folder in
  * place: an edited `prompt.md` is kept, and `config.json` keeps every key the user added, with the
  * assistant section's other fields, as `enabled` becomes true. Answers the folder.
  */

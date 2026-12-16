@@ -1,4 +1,4 @@
-// Where the harness keeps its own files under the store (`~/.lightcode/harness/`): its logs, its
+// Where the light agent keeps its own files under the store (`~/.lightcode/harness/`): its logs, its
 // sessions by folder, its skills and context file, and the keys file beside the store's config.
 import { join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
@@ -6,7 +6,7 @@ import { realPath } from "@lightstart/lib/fs.ts";
 /** The file `light install` keeps in each built-in plugin's folder it writes (the hash of its files). */
 export const INSTALLED = ".lightcode-installed";
 
-export class HarnessPaths {
+export class LightAgentPaths {
   readonly storeRoot: string;
   /** The user's home, whose `.agents/skills` and `.claude/skills` hold the user's skills ("" for none). */
   userHome = "";

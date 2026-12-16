@@ -1,4 +1,4 @@
-// Bash's whole output: every call writes it under the harness store, a long one says where, and
+// Bash's whole output: every call writes it under the light agent's store, a long one says where, and
 // a session's output folder goes when the session is forgotten. A background command answers at
 // once, BashOutput reads it while it runs and after, BashStop ends it with its process group, at
 // most eight run together, its end reaches an idle session as a new turn and a running turn as
@@ -10,13 +10,13 @@ import { AcpAgent } from "../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { Abort } from "../src/light-agent/loop/abort.ts";
 import { LoopListener } from "../src/light-agent/loop/listener.ts";
 import { AgentLoop, LoopSession } from "../src/light-agent/loop/loop.ts";
 import { ModelClient } from "../src/light-agent/model/client.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { HarnessPaths } from "../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../src/light-agent/paths.ts";
 import { SessionStore } from "../src/light-agent/session/store.ts";
 import { BashJobs } from "../src/light-agent/tools/proc.ts";
 import { ToolOutcome, ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
@@ -47,7 +47,7 @@ const SUBAGENT_FIXTURE = [
 
 const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "harness-bg-"));
-  const paths = new HarnessPaths(join(folder, "store"));
+  const paths = new LightAgentPaths(join(folder, "store"));
   const tools = new ToolSet(builtInTools());
   const abort = new Abort();
   const jobs = new BashJobs();
@@ -102,7 +102,7 @@ const main = async (): Promise<void> => {
   writeFileSync(join(paths.outputDir(sid), "bash-1.log"), "x");
   ok("forgetting a session removes its output folder", store.remove(sid) && !existsSync(paths.outputDir(sid)) && !existsSync(store.pathOf(sid)));
 
-  const config = new HarnessConfig();
+  const config = new LightAgentConfig();
   const registry = registryFor(config, true);
   const served = (fixture: string): { agent: AcpAgent; out: string[]; send: (method: string, params: unknown) => string } => {
     const server = new AcpServer();

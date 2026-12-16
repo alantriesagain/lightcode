@@ -1,5 +1,5 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The git-checkpoint plugin's agent part over the harness: each turn in a repository keeps a
+// The git-checkpoint plugin's agent part over the light agent: each turn in a repository keeps a
 // checkpoint, /checkpoints lists them, /checkpoint restore brings back a confirmed one's tracked
 // files while leaving untracked files alone, a refusal changes nothing, no ref is written, a
 // pruned commit is reported, /checkpoint clear forgets the list, a session loaded again reads the

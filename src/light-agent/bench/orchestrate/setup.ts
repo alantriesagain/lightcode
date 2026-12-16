@@ -83,4 +83,4 @@ export const claudeProjectDir = (folder: string): string => {
 };
 
 /** The light agent's sessions root in a store. */
-export const harnessSessionsRoot = (store: string): string => join(store, "harness", "sessions");
+export const lightAgentSessionsRoot = (store: string): string => join(store, "harness", "sessions");

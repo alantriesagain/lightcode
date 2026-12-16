@@ -75,7 +75,7 @@ export class JsAgent extends Agent {
   private heard = false;
   /** Moves each time the plugin says its sessions changed (a `sessions` event). */
   sessionsRev = 0;
-  /** What the agent's system prompt gets appended at its start (the harness), null for nothing. */
+  /** What the agent's system prompt gets appended at its start (the project folder's fixed paragraph and prompt), null for nothing. */
   onSystemPrompt: (() => string) | null = null;
   /** The tool permission rules the agent starts with, as `{"allow":[],"ask":[],"deny":[]}` text. */
   onPermissions: (() => string) | null = null;

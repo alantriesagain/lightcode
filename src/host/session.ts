@@ -1,8 +1,8 @@
 // The session as the host holds it: the conversation with the agent (another folder opens with a
 // conversation of its own), the agents plugins brought and the one talked to, whether the folder
-// is trusted (the agent works there and its harness runs), the store, the folder's session records
+// is trusted (the agent works there and its project folder runs), the store, the folder's session records
 // (a light model over .lightcode/sessions.jsonl, followed live) and the title writer, the
-// folder's message history, the project's harness and the user's config parts the harness is
+// folder's message history, the project folder and the user's config parts the folder's is
 // merged over. The agent chosen and the trust are signals; the hooks announce the conversation's
 // changes to plugins. One of light's controllers, as the app's state is.
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import { activityOf, stepOf } from "../conversation/activity.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { event } from "@lightstart/light/signals";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { Harness, mergePermissions, PermissionRules } from "../services/harness.ts";
+import { ProjectFolder, mergePermissions, PermissionRules } from "../services/project-folder.ts";
 import { PromptHistory } from "../conversation/history.ts";
 import { Journal, TurnDigest } from "../conversation/journal.ts";
 import { Records } from "../services/records.ts";
@@ -35,8 +35,8 @@ import type { FolderController } from "@lightstart/workspace/folder.ts";
 import { replayHook, type NamedHook } from "./hooks.ts";
 import { handOff } from "./handoff.ts";
 
-/** What the harness gives the agent: the permission rules, the user's prompt, the project's prompt and the trust. */
-export class AgentHarness {
+/** What the project folder gives the agent: the permission rules, the user's prompt, the project's prompt and the trust. */
+export class ProjectBrief {
   readonly rules: string;
   readonly userPrompt: string;
   readonly prompt: string;
@@ -50,7 +50,7 @@ export class AgentHarness {
   }
 
   /** Whether `other` gives the agent the same. */
-  same(other: AgentHarness): boolean {
+  same(other: ProjectBrief): boolean {
     return this.rules === other.rules && this.userPrompt === other.userPrompt && this.prompt === other.prompt && this.trusted === other.trusted;
   }
 }
@@ -63,9 +63,9 @@ export class SessionController extends Controller {
     const c = this.current.value;
     return [c, c.revision.value];
   });
-  /** The project's harness, `.lightcode/` in the folder. */
-  harness: Harness;
-  /** Whether the user trusts the folder: the agent works here and the folder's harness runs. True without a store; else as the store remembers, until /trust. */
+  /** The project folder, `.lightcode/` in the folder. */
+  projectFolder: ProjectFolder;
+  /** Whether the user trusts the folder: the agent works here and the folder's project folder runs. True without a store; else as the store remembers, until /trust. */
   readonly trusted = signal(true);
   /** The agent the conversation talks to ("claude": Claude Code, the core's). */
   readonly agentId = signal("claude");
@@ -82,7 +82,7 @@ export class SessionController extends Controller {
   readonly titler = new Titler();
   /** The summaries of turns and of the session, written by the same cheap model as the titles. */
   readonly summarizer = new Summarizer();
-  /** The app's one completer, over the harness's providers; null in a test, a selftest or without a store. */
+  /** The app's one completer, over the light agent's providers; null in a test, a selftest or without a store. */
   completer: ProviderCompleter | null = null;
   /** The conversation's journal, once the store is given (null before). */
   journal: Journal | null = null;
@@ -91,7 +91,7 @@ export class SessionController extends Controller {
   hub: HubRegistrar | null = null;
   /** The messages written in this folder (src/conversation/history.ts); this run's only without a store. */
   history = new PromptHistory("");
-  /** config.json's "plugins", "columns" and "permissions" as the user wrote them, for the project's harness to be merged over. */
+  /** config.json's "plugins", "columns" and "permissions" as the user wrote them, for the project folder to be merged over. */
   userPlugins: unknown = null;
   userColumns: unknown = null;
   userPermissions: unknown = null;
@@ -103,8 +103,8 @@ export class SessionController extends Controller {
   readonly turnEnded = signal(0);
   /** The tools plugins offer the agents: one added, or its plugin gone. */
   readonly tools = signal<readonly McpTool[]>([]);
-  /** What the project's harness gives the agent (its rules, its prompt, its trust). */
-  readonly harnessState = signal(new AgentHarness("", "", "", false));
+  /** What the project folder gives the agent (its rules, its prompt, its trust). */
+  readonly projectBrief = signal(new ProjectBrief("", "", "", false));
   /** Where the records store lives ("" for this run's memory only: a test, or --ephemeral). */
   readonly recordsRoot: string;
   /** Called with a line worth logging. */
@@ -116,8 +116,8 @@ export class SessionController extends Controller {
     super("session");
     this.current = signal(conversation);
     this.recordsRoot = recordsRoot;
-    this.harness = new Harness(folder);
-    this.harness.userPromptPath = this.userPromptPath();
+    this.projectFolder = new ProjectFolder(folder);
+    this.projectFolder.userPromptPath = this.userPromptPath();
     this.wire(conversation);
     this.onHandoff = (from: string, to: string) => handOff(this, from, to);
   }
@@ -181,7 +181,7 @@ export class SessionController extends Controller {
     this.completer = store !== null && run.current.real && (app.args.string("selftest") ?? "").length === 0 ? new ProviderCompleter(store.root, store.configPath) : null;
     // The titler keeps a fake a test gave it; the app's titler takes each store's completer.
     if (this.completer !== null) this.titler.completer = this.completer;
-    this.harness.userPromptPath = this.userPromptPath();
+    this.projectFolder.userPromptPath = this.userPromptPath();
     this.setTrusted(store === null || store.trusted(folder));
     let historyDir = "";
     // An empty root is this run's memory: nothing is written, and the journal follows the same path.
@@ -210,15 +210,15 @@ export class SessionController extends Controller {
     journal.setFolders(this.conversation.folders);
   }
 
-  /** Trust the folder from now on, or not: the harness follows. */
+  /** Trust the folder from now on, or not: the project folder follows. */
   setTrusted(on: boolean): void {
     this.trusted.value = on;
-    this.harness.trusted = on;
+    this.projectFolder.trusted = on;
   }
 
-  /** Note what the harness gives the agent, kept only when some of it changed. */
-  useHarness(next: AgentHarness): void {
-    if (!next.same(this.harnessState.peek())) this.harnessState.value = next;
+  /** Note what the project folder gives the agent, kept only when some of it changed. */
+  useProjectBrief(next: ProjectBrief): void {
+    if (!next.same(this.projectBrief.peek())) this.projectBrief.value = next;
   }
 
   /**
@@ -357,7 +357,7 @@ export class SessionController extends Controller {
 
   /** The tool permission rules in force: the user's with the trusted project's ask and deny rules added. */
   permissions(): PermissionRules {
-    return mergePermissions(this.userPermissions, this.harness.config().permissions);
+    return mergePermissions(this.userPermissions, this.projectFolder.config().permissions);
   }
 
   /** Keep a message the user wrote in `folder`, for the composer's ↑ (the project's .lightcode/ ignores itself first). */

@@ -33,7 +33,7 @@ const main = async (): Promise<void> => {
     folder: folderA,
     load: true,
     before: (w: Lightcode) => {
-      w.js.dirs = [w.host.harness.pluginsDir()];
+      w.js.dirs = [w.host.projectFolder.pluginsDir()];
       w.host.session.agentId.value = "x";
     },
   });

@@ -14,7 +14,7 @@ import { ModelClient } from "../src/light-agent/model/client.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { deniedBy, listingRules, parseRules, rulesIn } from "../src/light-agent/tools/permissions.ts";
 import { ToolOutcome, ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
 import { done, eq } from "@lightstart/test/assert.ts";
@@ -38,7 +38,7 @@ eq("the tools listing's rules: everything allowed, the tools denied whole", list
 eq("no rules, none listed", listingRules([]), "[]");
 
 const main = async (): Promise<void> => {
-  const reg = registryFor(new HarnessConfig(), true);
+  const reg = registryFor(new LightAgentConfig(), true);
   const fixture = '{"match":"push","text":"Pushing.","tools":[{"name":"Bash","input":{"command":"touch pushed && git push"}}]}\n{"match":"result","text":"It was refused."}';
   const loop = new AgentLoop(new ModelClient(reg, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(fixture)), new ToolSet(builtInTools()));
   const s = new LoopSession();

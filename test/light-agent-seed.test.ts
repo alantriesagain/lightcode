@@ -1,4 +1,4 @@
-// A handed-over session's transcript as the harness's messages: prompts as user text, assistant
+// A handed-over session's transcript as the light agent's messages: prompts as user text, assistant
 // text as text parts, calls as tool_call parts, results in the user message after them (a call
 // without one interrupted), thinking and todo calls dropped and an image kept while its file is;
 // session/new with _meta.lightcode.seed writes a session file that session/load restores.
@@ -9,11 +9,11 @@ import { AcpAgent } from "../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { ModelClient } from "../src/light-agent/model/client.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
 import { partJson } from "../src/light-agent/model/message.ts";
-import { HarnessPaths } from "../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../src/light-agent/paths.ts";
 import { seedMessages } from "../src/light-agent/session/seed.ts";
 import { SessionStore } from "../src/light-agent/session/store.ts";
 import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
@@ -43,10 +43,10 @@ const main = async (): Promise<void> => {
   eq("the prompt with its image, then the text and calls, then their results", shape.join(" | "), "user:text=hello there,image/image/png | assistant:text=Hi there.,call=call_a/Bash/{\"command\":\"ls\"},call=call_b/Read/{\"file_path\":\"b.txt\"} | user:result=call_a/a.txt/false,result=call_b/interrupted/true");
   ok("thinking and the todo call are dropped", !JSON.stringify(messages).includes("considering") && !JSON.stringify(messages).includes("TodoWrite"));
 
-  // The harness's own session/new: the seed becomes its file, and a load restores the same messages.
+  // The light agent's own session/new: the seed becomes its file, and a load restores the same messages.
   const home = mkdtempSync(join(tmpdir(), "harness-seed-home-"));
-  const paths = new HarnessPaths(home);
-  const config = new HarnessConfig();
+  const paths = new LightAgentPaths(home);
+  const config = new LightAgentConfig();
   const registry = registryFor(config, true);
   const make = (): AcpAgent => new AcpAgent(new AcpServer(), new ModelClient(registry, new Auth(join(home, "auth.json")), "node", FakeClient.fromText("")), new ToolSet(builtInTools()), registry, config, "test", "linux", paths);
   let n = 0;

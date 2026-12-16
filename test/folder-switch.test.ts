@@ -40,7 +40,7 @@ const main = async (): Promise<void> => {
     load: true,
     before: async (w: Lightcode) => {
       await w.host.session.useStore(null);
-      w.js.dirs = [w.host.harness.pluginsDir()];
+      w.js.dirs = [w.host.projectFolder.pluginsDir()];
     },
   });
 

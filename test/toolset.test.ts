@@ -62,7 +62,7 @@ const main = async (): Promise<void> => {
   });
 
   const listed = JSON.parse(w.js.answer("toolset.list", "[]").text) as { name: string; description: string; input: unknown }[];
-  eq("the namespace lists the harness's nine tools", listed.map((t) => t.name).join(","), "Read,Write,Edit,Bash,BashOutput,BashStop,Grep,Glob,LS");
+  eq("the namespace lists the light agent's nine tools", listed.map((t) => t.name).join(","), "Read,Write,Edit,Bash,BashOutput,BashStop,Grep,Glob,LS");
   ok("each tool carries a description and an input schema", listed.every((t) => t.description.length > 0 && t.input !== null));
 
   w.host.screen.message.value = "";

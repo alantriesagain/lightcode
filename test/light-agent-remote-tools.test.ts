@@ -12,10 +12,10 @@ import { AcpAgent } from "../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { ModelClient } from "../src/light-agent/model/client.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { HarnessPaths } from "../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../src/light-agent/paths.ts";
 import { toolAnswer } from "../src/light-agent/bench/tool-server.ts";
 import { editTool } from "../src/light-agent/tools/edit.ts";
 import { resolvePath } from "../src/light-agent/tools/read.ts";
@@ -51,10 +51,10 @@ const main = async (): Promise<void> => {
   const acp = new AcpServer();
   const out: string[] = [];
   acp.sink = (line: string) => out.push(line);
-  const config = new HarnessConfig();
+  const config = new LightAgentConfig();
   const registry = registryFor(config, true);
   const client = FakeClient.fromText(FIXTURE);
-  const agent = new AcpAgent(acp, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", client), new ToolSet(builtInTools()), registry, config, "test", "linux", new HarnessPaths(join(folder, "home")), [], true);
+  const agent = new AcpAgent(acp, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", client), new ToolSet(builtInTools()), registry, config, "test", "linux", new LightAgentPaths(join(folder, "home")), [], true);
   let n = 0;
   const send = (method: string, params: unknown): string => {
     const id = String(++n);
@@ -105,7 +105,7 @@ const main = async (): Promise<void> => {
     const lines: string[] = [];
     acp.sink = (line: string) => lines.push(line);
     const fake = FakeClient.fromText(fixture);
-    const remoteAgent = new AcpAgent(acp, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", fake), new ToolSet(builtInTools()), registry, config, "test", "linux", new HarnessPaths(join(folder, "home-" + name)), [], true);
+    const remoteAgent = new AcpAgent(acp, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", fake), new ToolSet(builtInTools()), registry, config, "test", "linux", new LightAgentPaths(join(folder, "home-" + name)), [], true);
     let k = 0;
     const say = (method: string, params: unknown): string => {
       const id = String(++k);
@@ -179,7 +179,7 @@ const main = async (): Promise<void> => {
   const empty = new AcpServer();
   const errors: string[] = [];
   empty.sink = (line: string) => errors.push(line);
-  const other = new AcpAgent(empty, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(FIXTURE)), new ToolSet(builtInTools()), registry, config, "test", "linux", new HarnessPaths(join(folder, "home2")), [], true);
+  const other = new AcpAgent(empty, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(FIXTURE)), new ToolSet(builtInTools()), registry, config, "test", "linux", new LightAgentPaths(join(folder, "home2")), [], true);
   let e = 0;
   other.receive(new Incoming("session/new", { cwd: folder, mcpServers: [] }, String(++e)));
   ok("no lightcode server: the error says remote tools need the client's MCP server", (errors[0] ?? "").includes('"error"') && (errors[0] ?? "").includes("remote tools need the client's MCP server"));

@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { listOf, num, objectText, recordOf, str } from "@lightstart/lib/json.ts";
-import { HarnessConfig } from "../config.ts";
+import { LightAgentConfig } from "../config.ts";
 import { ModelRegistry } from "../model/registry.ts";
 import { contextFiles } from "../prompt/context-files.ts";
 import { AcpClient, AgentNote, RpcReply } from "./acp-client.ts";
@@ -94,7 +94,7 @@ export const pricesFromFile = (path: string): PriceTable => {
 export const pricesFromConfig = (path: string): PriceTable => {
   const table = new PriceTable();
   const registry = ModelRegistry.builtIn();
-  HarnessConfig.read(path).addProviders(registry);
+  LightAgentConfig.read(path).addProviders(registry);
   for (const m of registry.models) {
     if (m.inputPrice < 0 || m.outputPrice < 0) continue;
     table.add(m.modelValue(), new ModelPrice(m.inputPrice, m.outputPrice, m.cacheReadPrice));
@@ -618,7 +618,7 @@ const withStore = (words: string[], store: string): string[] => {
 };
 
 /** A fresh temp store for a clean light agent run: its auth.json a link to the user's, and HOME empty when the user's would be read. */
-const cleanHarness = (spec: RunSpec): { command: string[]; forget: string[]; env: Record<string, string>; store: string; home: string } => {
+const cleanLightAgent = (spec: RunSpec): { command: string[]; forget: string[]; env: Record<string, string>; store: string; home: string } => {
   const store = mkdtempSync(join(tmpdir(), "harness-bench-store-"));
   symlinkSync(join(userStoreRoot(), "auth.json"), join(store, "auth.json"));
   const env: Record<string, string> = {};
@@ -883,7 +883,7 @@ export const runTask = async (task: BenchTask, spec: RunSpec): Promise<RunResult
   let toolServer: BenchToolServer | null = null;
   let allocated = 0;
   if (spec.agent === "light-agent" && spec.remote.length === 0 && !spec.userStore) {
-    const clean = cleanHarness(spec);
+    const clean = cleanLightAgent(spec);
     command = clean.command;
     forget = clean.forget;
     env = clean.env;

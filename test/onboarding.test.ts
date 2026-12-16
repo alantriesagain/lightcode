@@ -1,7 +1,7 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The first run and a folder's first access (shell/onboarding.ts), as questions in the request panel
+// The first run and a folder's first access (views/onboarding.ts), as questions in the request panel
 // one after the other: the welcome in the chat (also on /welcome), the agent, the model, the folder's
-// trust (what it carries: the agent's files, each harness plugin file's ids or why it does not load,
+// trust (what it carries: the agent's files, each project folder plugin file's ids or why it does not load,
 // the prompt, the config's keys; Trust, Look only, Exit) and the keys last; a later launch in a
 // folder not trusted asks the folder alone; the agent stays out of an untrusted folder (a message,
 // a mode, a resumed session refused) until /trust; the store's first run known from the config it
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSource } from "../src/api/plugins.ts";
 import { Store } from "../src/services/store.ts";
-import { AgentChoice, HarnessFile, Onboarding, folderCarries, runOnboarding, welcome, welcomeText } from "../src/views/onboarding.ts";
+import { AgentChoice, ProjectFile, Onboarding, folderCarries, runOnboarding, welcome, welcomeText } from "../src/views/onboarding.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { Run } from "@lightstart/tui/line-view.ts";
 import { KeyEvent } from "@lightstart/light/native/tui";
@@ -54,7 +54,7 @@ const main = async (): Promise<void> => {
     return w.host.screen.message.peek();
   };
 
-  ok("a folder with a store is not trusted until the user says so", !w.host.session.trusted.peek() && !w.host.harness.trusted);
+  ok("a folder with a store is not trusted until the user says so", !w.host.session.trusted.peek() && !w.host.projectFolder.trusted);
   eq("the agent stays out: a message is refused and says why", tell("hello"), "this folder is not trusted: /trust lets Claude work here");
   eq("a mode too", w.host.conversation.setMode("plan").length === 0 ? "the core alone allows it" : "refused", "the core alone allows it");
 
@@ -67,9 +67,9 @@ const main = async (): Promise<void> => {
 
   const carries = folderCarries((file: string) => {
     const c = checkSource(w.js, readFileSync(file, "utf8"), file);
-    return new HarnessFile(file.slice(folder.length + 1), c.ids, c.errors.length > 0 ? c.errors[0] : "");
+    return new ProjectFile(file.slice(folder.length + 1), c.ids, c.errors.length > 0 ? c.errors[0] : "");
   });
-  eq("what the folder carries: the agent's files present, the harness's parts", [carries.agentFiles.join(","), carries.harnessFiles.map((f) => f.file + ":" + f.ids.join("+") + ":" + (f.error.length > 0 ? "err" : "ok")).join(","), String(carries.promptLength), carries.configKeys.join(",")].join(" | "), "CLAUDE.md,.claude/hooks,.mcp.json | .lightcode/plugins/a.js:zed+status:ok,.lightcode/plugins/b.js::err | 9 | plugins,permissions");
+  eq("what the folder carries: the agent's files present, the harness's parts", [carries.agentFiles.join(","), carries.projectFiles.map((f) => f.file + ":" + f.ids.join("+") + ":" + (f.error.length > 0 ? "err" : "ok")).join(","), String(carries.promptLength), carries.configKeys.join(",")].join(" | "), "CLAUDE.md,.claude/hooks,.mcp.json | .lightcode/plugins/a.js:zed+status:ok,.lightcode/plugins/b.js::err | 9 | plugins,permissions");
 
   // The first run, in the untrusted folder: the agent, the model, the folder, the keys, in that order.
   const o = new Onboarding();
@@ -134,7 +134,7 @@ const main = async (): Promise<void> => {
   // Trusted: the agent works, the harness runs; the store remembers.
   store.trust(folder);
   await w.host.session.useStore(store);
-  ok("trusted as the store remembers", w.host.session.trusted.peek() && w.host.harness.trusted && store.trusted(folder));
+  ok("trusted as the store remembers", w.host.session.trusted.peek() && w.host.projectFolder.trusted && store.trusted(folder));
   const said = tell("hello");
   ok("a message goes to the agent now, no longer refused for trust", !said.includes("not trusted"));
   w.host.conversation.kill();

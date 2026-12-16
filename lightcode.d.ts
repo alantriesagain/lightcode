@@ -420,7 +420,7 @@ declare namespace lightcode {
     memoryMb: number;
     load: number[];
     agents: WorkerAgent[];
-    /** The harness providers the worker has a key for (or that need none). */
+    /** The light agent providers the worker has a key for (or that need none). */
     providers: string[];
     box: boolean;
     hubSessions: number;
@@ -461,7 +461,7 @@ declare namespace lightcode {
     effort: string;
     resume: string;
     executable: string;
-    /** What the agent's system prompt gets appended: the harness's fixed paragraph, the user's prompt.md and the trusted project's prompt.md ("" for nothing). */
+    /** What the agent's system prompt gets appended: the project folder's fixed paragraph, the user's prompt.md and the trusted project's prompt.md ("" for nothing). */
     systemPrompt: string;
     /** Tool permission rules in Claude Code's syntax: the user's, with the trusted project's ask and deny rules added (every list empty for none). */
     permissions: { allow: string[]; ask: string[]; deny: string[] };
@@ -497,7 +497,7 @@ declare namespace lightcode {
     call(args: Record<string, unknown>, ctx: ToolCallContext): unknown;
   }
 
-  /** One of the harness's tools as `api.toolset.list` names it: its name (Read, Write, Edit, Bash, ...), what it does, and its input's JSON schema. */
+  /** One of the light agent's tools as `api.toolset.list` names it: its name (Read, Write, Edit, Bash, ...), what it does, and its input's JSON schema. */
   interface ToolsetTool {
     name: string;
     description: string;
@@ -553,7 +553,7 @@ declare namespace lightcode {
     /** `from` is "" for a message the user sent, else what sent it (a finished task's "task"). */
     send(text: string, images: { mediaType: string; data: string; path?: string }[], from?: string): string | void;
     interrupt?(): void;
-    /** A message from a plugin's app part to that plugin's agent part in the harness; false when the agent has no such channel. */
+    /** A message from a plugin's app part to that plugin's agent part in the light agent; false when the agent has no such channel. */
     toAgentPart?(plugin: string, type: string, data: unknown): boolean;
     setMode?(mode: string): string | void;
     setModel?(name: string): void;
@@ -714,7 +714,7 @@ declare namespace lightcode {
     id: string;
     /** lightcode's record id ("" for a session the agent lists and lightcode never recorded). */
     recordId: string;
-    /** The agent that ran it ("claude", "opencode", "harness"): a row of another agent is resumed with that agent. */
+    /** The agent that ran it ("claude", "opencode", "light-agent"): a row of another agent is resumed with that agent. */
     agent: string;
     /** The agent's own session id ("" before it names one). */
     agentSession: string;
@@ -1068,8 +1068,8 @@ declare namespace lightcode {
     };
 
     /**
-     * The harness's own file and shell tools, run in the session's folder for a plugin: Read, Write,
-     * Edit, Bash, BashOutput, BashStop, Grep, Glob and LS. They are the tools the harness's agent
+     * The light agent's own file and shell tools, run in the session's folder for a plugin: Read, Write,
+     * Edit, Bash, BashOutput, BashStop, Grep, Glob and LS. They are the tools the light agent
      * uses, with the same rules (Edit reads first, Bash keeps its background jobs). The namespace
      * runs what it is asked and puts no request to the user: a plugin serving them to an agent on
      * another machine asks for each call that needs one, then calls run.
@@ -1194,10 +1194,10 @@ declare namespace lightcode {
       /** The plugin guide (PLUGINS.md) and the API's types (lightcode.d.ts), as the binary carries them. */
       api(): { guide: string; types: string };
     };
-    /** The project's harness folder, `.lightcode/` (PLUGINS.md, "The harness"). */
+    /** The project folder, `.lightcode/` (PLUGINS.md, "The project folder"). */
     harness: {
       info(): HarnessInfo;
-      /** Write the folder's harness skeleton where a file is missing (prompt.md, plugins/example.js, config.json, Claude Code's skill for lightcode): the paths written. */
+      /** Write the project folder's skeleton where a file is missing (prompt.md, plugins/example.js, config.json, Claude Code's skill for lightcode): the paths written. */
       init(): string[];
     };
     actions: {
@@ -1504,7 +1504,7 @@ declare namespace lightcode {
     warnings: string[];
   }
 
-  /** The project's harness folder as it stands: present or not, trusted or not, its plugin files, its prompt, the user's prompt and its config beside the user's with the result of one over the other, and the tools the agent sees. */
+  /** The project folder as it stands: present or not, trusted or not, its plugin files, its prompt, the user's prompt and its config beside the user's with the result of one over the other, and the tools the agent sees. */
   interface HarnessInfo {
     folder: string;
     dir: string;
@@ -1644,7 +1644,7 @@ declare namespace lightcode {
     messages?: AgentMessage[];
   }
 
-  /** A tool call by the harness's own tool name and input. */
+  /** A tool call by the light agent's own tool name and input. */
   interface ToolCallEvent {
     type: "tool_call";
     toolCallId: string;
@@ -1815,7 +1815,7 @@ declare namespace lightcode {
     on(type: string, handler: (data: unknown) => void): () => void;
   }
 
-  /** The agent part: the harness daemon's loop, its handlers, tools and commands, its session and processes. */
+  /** The agent part: the light agent daemon's loop, its handlers, tools and commands, its session and processes. */
   interface AgentApi {
     on(event: "session_start", handler: (event: SessionStartEvent, ctx: AgentContext) => void | Promise<void>): void;
     on(event: "before_agent_start", handler: (event: BeforeAgentStartEvent, ctx: AgentContext) => BeforeAgentStartAnswer | void | Promise<BeforeAgentStartAnswer | void>): void;
@@ -1887,7 +1887,7 @@ declare namespace lightcode {
     defaults?(): unknown;
     /** The app's part: what it adds to lightcode. */
     activate?(api: Api): void;
-    /** The harness daemon runs this when the harness is the agent; the app runs `activate`. */
+    /** The light agent daemon runs this when the light agent is the agent; the app runs `activate`. */
     agent?(agent: AgentApi): void;
     deactivate?(): void;
   }

@@ -24,10 +24,10 @@ export class ToolContext {
   readonly reads: Set<string>;
   /** The session's MCP servers, whose tools are named `mcp__<server>__<tool>`. */
   servers: McpLink[] = [];
-  /** What the Skill tool reads: the folder's skills when trusted, the user's home ("" for none), the harness's folder. */
+  /** What the Skill tool reads: the folder's skills when trusted, the user's home ("" for none), the light agent's folder. */
   trusted = false;
   home = "";
-  harnessRoot = "";
+  lightAgentRoot = "";
   /** What WebFetch and WebSearch have: the browser, the search backends. */
   web = new WebSettings();
   /** Whether the session's model reads images. */

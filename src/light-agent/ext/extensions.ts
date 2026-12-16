@@ -18,7 +18,7 @@ import { FAILED, HostAnswer, HostHandler, JsEngine, JsResult, OVER_BUDGET, OK } 
 import { PluginSource, isFolderPlugin, moduleFilesOf, sourcesIn } from "@lightstart/plugins/sources.ts";
 import { Abort } from "../loop/abort.ts";
 import { Message } from "../model/message.ts";
-import { HarnessPaths, INSTALLED } from "../paths.ts";
+import { LightAgentPaths, INSTALLED } from "../paths.ts";
 import { ExecProcess } from "../tools/proc.ts";
 import { ExtraTool, Tool, ToolContext, ToolOutcome } from "../tools/tool.ts";
 import { ExtContext } from "./context.ts";
@@ -195,7 +195,7 @@ export class Extensions extends HostHandler {
   readonly folder: string;
   readonly trusted: boolean;
   readonly key: string;
-  private readonly paths: HarnessPaths;
+  private readonly paths: LightAgentPaths;
   private readonly ui: ExtUiHost | null;
   private readonly builtins: PluginSource[];
   private loaded = false;
@@ -227,7 +227,7 @@ export class Extensions extends HostHandler {
   private syncing = false;
   private calls = 0;
 
-  constructor(paths: HarnessPaths, folder: string, trusted: boolean, ui: ExtUiHost | null, builtins: PluginSource[] = []) {
+  constructor(paths: LightAgentPaths, folder: string, trusted: boolean, ui: ExtUiHost | null, builtins: PluginSource[] = []) {
     super();
     this.paths = paths;
     this.folder = folder;
@@ -253,7 +253,7 @@ export class Extensions extends HostHandler {
 
   /** Evaluate `file`'s code in the engine (a folder plugin's as ES modules, its files registered and its entry a new generation; a file's wrapped), logging a failure. */
   private evaluate(engine: JsEngine, file: string, code: string): boolean {
-    const begin = engine.eval("__extFile(" + JSON.stringify(file) + ")", "harness:plugin-file");
+    const begin = engine.eval("__extFile(" + JSON.stringify(file) + ")", "light-agent:plugin-file");
     if (begin.status !== OK) {
       log("plugin " + file + ": " + begin.message());
       return false;
@@ -269,7 +269,7 @@ export class Extensions extends HostHandler {
   /** The ids `file` defined in the engine, from the definitions still standing for it. */
   private activeIdsFor(engine: JsEngine, file: string): string[] {
     const out: string[] = [];
-    const active = engine.eval("__ext.active()", "harness:plugin-active");
+    const active = engine.eval("__ext.active()", "light-agent:plugin-active");
     if (active.status !== OK) {
       log("plugin ids: " + active.message());
       return out;
@@ -358,20 +358,20 @@ export class Extensions extends HostHandler {
     if (sources.length === 0) return;
     const engine = new JsEngine(this, MEMORY_MB, BUDGET_MS);
     this.engine = engine;
-    const prelude = engine.eval(EXT_PRELUDE, "harness:plugin-prelude");
+    const prelude = engine.eval(EXT_PRELUDE, "light-agent:plugin-prelude");
     if (prelude.status !== OK) {
       log("the plugin prelude: " + prelude.message());
       engine.free();
       this.engine = null;
       return;
     }
-    const settleId = engine.eval("JSON.stringify(__hostSettleId)", "harness:plugin-prelude");
+    const settleId = engine.eval("JSON.stringify(__hostSettleId)", "light-agent:plugin-prelude");
     if (settleId.status === OK) this.hostSettleId = num(parseJson(settleId.text), -1);
-    const startId = engine.eval("JSON.stringify(__agentStartId)", "harness:plugin-prelude");
+    const startId = engine.eval("JSON.stringify(__agentStartId)", "light-agent:plugin-prelude");
     if (startId.status === OK) this.startId = num(parseJson(startId.text), -1);
-    const pluginDispatchId = engine.eval("JSON.stringify(__extPluginId)", "harness:plugin-prelude");
+    const pluginDispatchId = engine.eval("JSON.stringify(__extPluginId)", "light-agent:plugin-prelude");
     if (pluginDispatchId.status === OK) this.pluginDispatchId = num(parseJson(pluginDispatchId.text), -1);
-    engine.eval("__extReset()", "harness:plugin-prelude");
+    engine.eval("__extReset()", "light-agent:plugin-prelude");
     for (const source of sources) {
       const code = scriptOf(source);
       if (!this.evaluate(engine, source.file, code)) continue;
@@ -387,7 +387,7 @@ export class Extensions extends HostHandler {
       this.dirSources.clear();
       return;
     }
-    engine.eval("__extReset()", "harness:plugin-prelude");
+    engine.eval("__extReset()", "light-agent:plugin-prelude");
     this.watchFolders();
   }
 
@@ -476,7 +476,7 @@ export class Extensions extends HostHandler {
         this.idsByFile.delete(file);
         continue;
       }
-      engine.eval("__extForget(" + JSON.stringify(file) + ")", "harness:plugin-file");
+      engine.eval("__extForget(" + JSON.stringify(file) + ")", "light-agent:plugin-file");
       this.idsByFile.set(file, this.evaluate(engine, file, source.code) ? this.activeIdsFor(engine, file) : []);
     }
     this.rebuildEntries(fresh);
@@ -1039,7 +1039,7 @@ export class ExtSession {
     if (engine === null) return;
     const starts: Promise<void>[] = [];
     for (const source of sources) {
-      const begin = engine.eval("__extFile(" + JSON.stringify(source.file) + ")", "harness:plugin-file");
+      const begin = engine.eval("__extFile(" + JSON.stringify(source.file) + ")", "light-agent:plugin-file");
       if (begin.status !== OK) {
         log("plugin " + source.file + ": " + begin.message());
         continue;
@@ -1058,7 +1058,7 @@ export class ExtSession {
   reloadSource(source: LoadedSource): void {
     const engine = this.engine;
     if (engine === null) return;
-    const begin = engine.eval("__extFile(" + JSON.stringify(source.file) + ")", "harness:plugin-file");
+    const begin = engine.eval("__extFile(" + JSON.stringify(source.file) + ")", "light-agent:plugin-file");
     if (begin.status !== OK) {
       log("plugin " + source.file + ": " + begin.message());
       return;
@@ -1484,12 +1484,12 @@ const outcomeOf = (value: unknown): ToolOutcome => {
 
 /** The plugins of the daemon's sessions: one engine per (folder, trusted) pair, an instance per session. */
 export class ExtensionsRegistry {
-  private readonly paths: HarnessPaths;
+  private readonly paths: LightAgentPaths;
   private readonly ui: ExtUiHost | null;
   private readonly builtins: PluginSource[];
   private readonly groups = new Map<string, Extensions>();
 
-  constructor(paths: HarnessPaths, ui: ExtUiHost | null = null, builtins: PluginSource[] = []) {
+  constructor(paths: LightAgentPaths, ui: ExtUiHost | null = null, builtins: PluginSource[] = []) {
     this.paths = paths;
     this.ui = ui;
     this.builtins = builtins;

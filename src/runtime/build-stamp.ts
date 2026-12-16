@@ -1,7 +1,7 @@
 // A built-in plugin's folder carries the build it belongs to (`.lightcode-build`, written by
 // scripts/builtin-plugins.mjs and copied by `light install`): a running binary may load the plugins
 // of its own build only, so a newer install's plugins wait for a restart. A folder without the file
-// (the user's own plugin, the project's harness plugins) carries no build and loads as it always did.
+// (the user's own plugin, the project folder's plugins) carries no build and loads as it always did.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 

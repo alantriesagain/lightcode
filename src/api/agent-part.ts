@@ -1,5 +1,5 @@
 // The plugin API's `agentPart` calls: the messages between a plugin's app part and its agent part in
-// the harness, both ways. A listener is kept with the plugin's instance stamp, so one a reload left
+// the project folder, both ways. A listener is kept with the plugin's instance stamp, so one a reload left
 // behind is not called; `agentPart.send` hands the data to the chosen agent's adapter, which may
 // have no channel for it (then it answers false). The agent's side routes by plugin id, so only the
 // plugin's own messages reach it.

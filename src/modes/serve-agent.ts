@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
 import { BUILD } from "../build.ts";
 import { ClaudeAcpOptions, findClaude, serveClaude } from "../bridge/claude-acp.ts";
-import { HarnessPaths } from "../light-agent/paths.ts";
+import { LightAgentPaths } from "../light-agent/paths.ts";
 import { Store } from "../services/store.ts";
 import { agentId } from "../conversation/agent-id.ts";
 import * as lightAgentMode from "./light-agent.ts";
@@ -163,7 +163,7 @@ export const main = async (argv: readonly string[]): Promise<number> => {
       return 2;
     }
     nameLog("lightcode-serve-agent");
-    openLogIn(new HarnessPaths(Store.defaultRoot()).logsDir(), 10);
+    openLogIn(new LightAgentPaths(Store.defaultRoot()).logsDir(), 10);
     log(BUILD + " serve-agent claude; folder " + folder + "; claude " + executable);
     const options = new ClaudeAcpOptions();
     options.executable = executable;
@@ -189,7 +189,7 @@ export const main = async (argv: readonly string[]): Promise<number> => {
     return lightAgentMode.main(["--light-agent", "--light-agent-remote-tools", ...a.rest]);
   }
   nameLog("lightcode-serve-agent");
-  openLogIn(new HarnessPaths(Store.defaultRoot()).logsDir(), 10);
+  openLogIn(new LightAgentPaths(Store.defaultRoot()).logsDir(), 10);
   log(BUILD + " serve-agent opencode; folder " + folder);
   return serveOpencode(folder, opencodePath(homedir()));
 };

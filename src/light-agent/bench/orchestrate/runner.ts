@@ -11,9 +11,9 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { recordOf, str } from "@lightstart/lib/json.ts";
-import { HarnessMeasures, SubagentUse, pendingBackground, readClaudeTranscript, readHarnessSession, readLogSignal, subagentFromExport, subagentSessions, subagentTotals } from "./measures.ts";
+import { LightAgentMeasures, SubagentUse, pendingBackground, readClaudeTranscript, readLightAgentSession, readLogSignal, subagentFromExport, subagentSessions, subagentTotals } from "./measures.ts";
 import { OrchestrateRecord } from "./record.ts";
-import { SetupSpec, claudeProjectDir, createSetup, harnessSessionsRoot } from "./setup.ts";
+import { SetupSpec, claudeProjectDir, createSetup, lightAgentSessionsRoot } from "./setup.ts";
 import { OrchestrateTask, checkParts } from "./tasks.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -141,7 +141,7 @@ export const sessionFile = (orchestrator: string, store: string, folder: string)
     }
     return newest(names.filter((n) => n.endsWith(".jsonl")).map((n) => join(dir, n)));
   }
-  return newest(jsonlFiles(harnessSessionsRoot(store)));
+  return newest(jsonlFiles(lightAgentSessionsRoot(store)));
 };
 
 /** The session's text right now ("" before it is written). */
@@ -166,7 +166,7 @@ export const waitDone = async (orchestrator: string, store: string, folder: stri
     const logSignal = readLogSignal(text);
     if (logSignal.started > 0) signal.started = true;
     const session = sessionText(orchestrator, store, folder);
-    const started = orchestrator === "claude" ? readClaudeTranscript(session).backgroundIds : readHarnessSession(session).backgroundIds;
+    const started = orchestrator === "claude" ? readClaudeTranscript(session).backgroundIds : readLightAgentSession(session).backgroundIds;
     const pending = pendingBackground(started, logSignal);
     const key = [logSignal.started, logSignal.ended, logSignal.running, logSignal.finished.join(","), logSignal.failed.join(","), pending.join(",")].join("|");
     if (key !== lastKey) {
@@ -202,9 +202,9 @@ const findSubagents = (spec: OrchestrateSpec, folder: string, since: number): Su
   return out;
 };
 
-const readMeasures = (orchestrator: string, store: string, folder: string): HarnessMeasures => {
+const readMeasures = (orchestrator: string, store: string, folder: string): LightAgentMeasures => {
   const text = sessionText(orchestrator, store, folder);
-  return orchestrator === "claude" ? readClaudeTranscript(text) : readHarnessSession(text);
+  return orchestrator === "claude" ? readClaudeTranscript(text) : readLightAgentSession(text);
 };
 
 /** Run `task` once for `spec`, writing its transcript files under `outDir`. */

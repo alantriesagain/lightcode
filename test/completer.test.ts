@@ -1,4 +1,4 @@
-// The app's completer over the harness's providers, with no network: an answer's text, the model
+// The app's completer over the light agent's providers, with no network: an answer's text, the model
 // rule (a keyed hint, the cheap models in order, the first provider with a key, or no key at all),
 // and a provider error settled as the completion's error. The fake provider is registryFor's.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { ProviderCompleter, CompleterOptions } from "../src/services/completer.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
 import { ModelClient } from "../src/light-agent/model/client.ts";
 import { ModelInfo } from "../src/light-agent/model/registry.ts";
@@ -27,7 +27,7 @@ const build = (keys: string[], reply: string): ProviderCompleter => {
   writeFileSync(configPath, "{}");
   const auth = new Auth(join(root, "auth.json"));
   for (const id of keys) auth.writeKey(id, "sk-test");
-  const registry = registryFor(HarnessConfig.read(configPath), true);
+  const registry = registryFor(LightAgentConfig.read(configPath), true);
   const fake = FakeClient.fromText(reply);
   lastFake = fake;
   const client = new ModelClient(registry, auth, "node", fake);

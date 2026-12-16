@@ -1,8 +1,8 @@
-// The benchmark's tool server: the harness's nine file and shell tools (Read, Write, Edit, Bash,
-// BashOutput, BashStop, Grep, Glob, LS) served over MCP on the loopback with a token, so a harness
+// The benchmark's tool server: the light agent's nine file and shell tools (Read, Write, Edit, Bash,
+// BashOutput, BashStop, Grep, Glob, LS) served over MCP on the loopback with a token, so a light agent
 // run on a worker can use them in place of its own. The tools are listed with their schemas; a
 // Read returns the file; an Edit after the Read changes it and its answer ends with the JSON block
-// the remote harness turns into its diff; a Bash answers its output; a call without the token is
+// the remote light agent turns into its diff; a Bash answers its output; a call without the token is
 // refused; the calls are timed for the report; stop closes the port.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";

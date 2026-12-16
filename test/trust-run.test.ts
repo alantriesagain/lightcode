@@ -1,5 +1,5 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// --trust: the folder's harness is put in use for this run after start, without keeping the trust.
+// --trust: the folder's project folder is put in use for this run after start, without keeping the trust.
 // Its plugins load, its config applies, and the folder is watched, the same way /trust does it.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,12 +23,12 @@ const main = async (): Promise<void> => {
   writeFileSync(join(dir, "plugins", "trusted.js"), plugin);
   writeFileSync(join(dir, "config.json"), '{"plugins":{"trusted":{"greeting":"the harness"}}}');
   const w = await openLightcode({ folder, load: true });
-  ok("the folder starts untrusted, its harness out", !w.host.harness.trusted);
-  ok("the project's plugin is out before the harness is used", !w.host.kernel.has("trusted"));
+  ok("the folder starts untrusted, its project folder out", !w.host.projectFolder.trusted);
+  ok("the project's plugin is out before the project folder is used", !w.host.kernel.has("trusted"));
   ok("and its folder is not one of the plugin folders", !w.js.dirs.includes(join(dir, "plugins")));
 
-  const note = w.useHarnessNow();
-  ok("the folder is trusted for this run", w.host.harness.trusted);
+  const note = w.useProjectFolderNow();
+  ok("the folder is trusted for this run", w.host.projectFolder.trusted);
   ok("its plugin is in use", w.host.kernel.has("trusted"));
   ok("its folder is watched", w.js.dirs.includes(join(dir, "plugins")));
   w.host.kernel.commands.run("/trusted");
@@ -36,9 +36,9 @@ const main = async (): Promise<void> => {
 
   w.host.kernel.stop();
   w.js.stopWatching();
-  // As the app's quit does: the harness's watch on the folder's .lightcode/ keeps the process alive
+  // As the app's quit does: the project folder's watch on the folder's .lightcode/ keeps the process alive
   // on macOS otherwise (Linux drops it when the folder is removed).
-  w.host.harness.stopWatching();
+  w.host.projectFolder.stopWatching();
   w.host.workspace.close();
   rmSync(folder, { recursive: true, force: true });
   done();

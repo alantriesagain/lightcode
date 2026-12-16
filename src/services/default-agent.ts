@@ -6,9 +6,9 @@
 import { claudeExecutable } from "../agent/executable.ts";
 import { agentId } from "../conversation/agent-id.ts";
 import { Auth } from "../light-agent/auth.ts";
-import { HarnessConfig } from "../light-agent/config.ts";
+import { LightAgentConfig } from "../light-agent/config.ts";
 import { ModelRegistry } from "../light-agent/model/registry.ts";
-import { HarnessPaths } from "../light-agent/paths.ts";
+import { LightAgentPaths } from "../light-agent/paths.ts";
 import { readTextOr } from "@lightstart/lib/fs.ts";
 import { parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { orchestratorAt } from "./store.ts";
@@ -63,10 +63,10 @@ export const chooseAgent = (flag: string, configAgent: string, storeRoot: string
     const devices = deviceAgents(configPath);
     return devices.length > 0 ? devices[0] : "";
   }
-  const config = HarnessConfig.read(configPath);
+  const config = LightAgentConfig.read(configPath);
   const registry = ModelRegistry.builtIn();
   config.addProviders(registry);
-  const auth = new Auth(new HarnessPaths(storeRoot).authPath());
+  const auth = new Auth(new LightAgentPaths(storeRoot).authPath());
   for (const provider of registry.providers) if (auth.usable(provider)) return "light-agent";
   return claudeExecutable("", path, home) !== "claude" ? "claude" : "light-agent";
 };

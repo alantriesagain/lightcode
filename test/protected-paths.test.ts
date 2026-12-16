@@ -1,5 +1,5 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The protected-paths plugin's agent part over the harness: a Write or Edit of .env, .env.*, a path
+// The protected-paths plugin's agent part over the light agent: a Write or Edit of .env, .env.*, a path
 // under .git/ or node_modules/ is blocked, its reason naming the rule; an ordinary file is allowed;
 // a Bash redirect into such a path and an rm of one are blocked too; the settings' paths replace
 // the defaults; and config.json's switch turns the plugin off.

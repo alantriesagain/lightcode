@@ -13,10 +13,10 @@ import { AcpAgent } from "../../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../../src/light-agent/acp/server.ts";
 import { Auth } from "../../src/light-agent/auth.ts";
 import { registryFor } from "../../src/light-agent/cli.ts";
-import { HarnessConfig } from "../../src/light-agent/config.ts";
+import { LightAgentConfig } from "../../src/light-agent/config.ts";
 import { ModelClient, ModelRequest } from "../../src/light-agent/model/client.ts";
 import { FakeClient } from "../../src/light-agent/model/fake.ts";
-import { HarnessPaths } from "../../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../../src/light-agent/paths.ts";
 import { ToolSet, builtInTools } from "../../src/light-agent/tools/tool.ts";
 import { until } from "./until.ts";
 
@@ -64,7 +64,7 @@ export class AgentRig {
   out: string[] = [];
   client: FakeClient | null = null;
   agent: AcpAgent | null = null;
-  paths: HarnessPaths | null = null;
+  paths: LightAgentPaths | null = null;
   server: AcpServer;
   private readonly encoder = new TextEncoder();
   private n = 0;
@@ -73,12 +73,12 @@ export class AgentRig {
     this.folder = mkdtempSync(join(tmpdir(), "lightcode-agent-rig-"));
     this.home = join(this.folder, "home");
     mkdirSync(this.home, { recursive: true });
-    this.paths = new HarnessPaths(this.home);
+    this.paths = new LightAgentPaths(this.home);
     openLog(join(this.folder, "log.txt"));
     const server = new AcpServer();
     this.server = server;
     server.sink = (line: string) => this.out.push(line);
-    const config = new HarnessConfig();
+    const config = new LightAgentConfig();
     const registry = registryFor(config, true);
     this.client = FakeClient.fromText(fixture);
     this.agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(this.folder, "auth.json")), "node", this.client), new ToolSet(builtInTools()), registry, config, "test", "linux", this.paths, builtinSources(ids));
@@ -95,7 +95,7 @@ export class AgentRig {
     const server = new AcpServer();
     this.server = server;
     server.sink = (line: string) => this.out.push(line);
-    const config = new HarnessConfig();
+    const config = new LightAgentConfig();
     const registry = registryFor(config, true);
     this.client = FakeClient.fromText(fixture);
     this.agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(this.folder, "auth.json")), "node", this.client), new ToolSet(builtInTools()), registry, config, "test", "linux", this.paths!, builtinSources(ids));

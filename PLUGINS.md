@@ -27,7 +27,7 @@ and the agents: Claude Code, and the ones that speak ACP (opencode, the DeepSeek
     runtime/      the plugin runtime: JsRuntime over @lightstart/plugins' engine, the prelude (lightcode's
                   namespaces around the builder), the JS-drawn views, the agents plugins bring
     api/          the core's answers to the plugins' calls, a file per namespace
-    services/     the store (~/.lightcode), the harness folder (.lightcode/), the session titles
+    services/     the store (~/.lightcode), the project folder (.lightcode/), the session titles
     theme.ts      lightcode's look: the palette's fields under the core's names, the plugins' theme
 packages/         what the core builds on: @lightstart/kernel, @lightstart/plugins (the QuickJS shim, its build
                   and FFI manifest, its node stand-in for tests), src/conversation, src/screen,
@@ -46,7 +46,7 @@ packages/         what the core builds on: @lightstart/kernel, @lightstart/plugi
 2. The user's, in `~/.lightcode/plugins/` (or `$LIGHTCODE_HOME/plugins`), the installed built-ins among them.
 3. The project's, in `<folder>/.lightcode/plugins/`, once the folder is trusted (the question on
    the first launch there, or `/trust`). A cloned repository could carry one, so until then lightcode
-   only says what the files register. The folder is the project's harness ("The harness", below).
+   only says what the files register. The folder's `.lightcode/` is the project folder ("The project folder", below).
 
 A plugin is a file, `plugins/<name>.js` (a script), or a folder, `plugins/<name>/` with its
 `index.js` (an ES module, which may `import` the folder's other `.js` files by relative path, and
@@ -681,10 +681,10 @@ temp folder a boxed agent cannot reach, show the copy whole in the approval ques
 4000 characters is refused) and run the command on the copy, so the user approves the exact plan
 rather than a file name, and the plan that runs is that one. A boxed subagent gets only this tool over MCP, through the box's proxy (see Agents below).
 
-## The harness
+## The project folder
 
-A project's `.lightcode/` is its harness: what shapes lightcode and the agent for that folder, kept
-with the code, trusted as one with `/trust` (`src/services/harness.ts`). Its parts:
+A project's `.lightcode/` is the project folder: what shapes lightcode and the agent for that folder, kept
+with the code, trusted as one with `/trust` (`src/services/project-folder.ts`). Its parts:
 
 - `plugins/*.js`: the project's plugins, loaded after the user's and reloaded on save as above.
 - `prompt.md`: appended to the agent's system prompt. The user's own `~/.lightcode/prompt.md` comes
@@ -700,13 +700,13 @@ with the code, trusted as one with `/trust` (`src/services/harness.ts`). Its par
   switched off in either stays off, a column's width named in both is the project's; the
   `permissions` lists join as said below.
 
-A folder is trusted as one, the agent and the harness together (`~/.lightcode/trusted.json`). In a
+A folder is trusted as one, the agent and the project folder together (`~/.lightcode/trusted.json`). In a
 folder not yet trusted the agent stays out (a message, a mode change or a resumed session is
 refused, saying so) and none of the three parts is in use: the plugins stay out, the config is the
 user's, the agent would get the fixed paragraph alone. On the first launch there lightcode asks in
 the request panel (`src/views/onboarding.ts`), as Claude Code asks for a folder: what the folder
 carries that the agent reads (CLAUDE.md, `.claude/` settings, hooks, skills, `.mcp.json`) and that
-lightcode runs (each harness plugin file with the ids it registers or why it does not load, checked
+lightcode runs (each plugin file of the project folder with the ids it registers or why it does not load, checked
 in a context of its own with nothing run; the prompt's length; the config's keys), and what trusting
 means. Trust this folder runs it now and on every launch, Look only keeps the agent out until
 `/trust` (the files and the code still show; asked again next launch), Exit leaves. `/trust` puts
@@ -721,13 +721,13 @@ on its own: a plugin file reloads alone; `config.json` saved re-reads the config
 plugins whose section or on/off changed and re-sizes the columns, nothing else; `prompt.md` saved
 fires the `harnessChanged` hook, which the Claude plugin takes as a tool change: the CLI stops at the
 turn's end, if no message was written during the turn, and the next message starts it again on the
-same session with the new prompt. So an agent asked to change the harness writes the files with its
+same session with the new prompt. So an agent asked to change the project folder writes the files with its
 own tools and sees each take effect while its turn runs, the prompt from its next turn.
 
 The harness plugin (`plugins/harness/index.ts`) gives the agent seven tools over lightcode's MCP server,
 `mcp__lightcode__<name>` for Claude Code, `lightcode_<name>` for opencode: `screen` (the screen as
 drawn, every column but the chat unless named, since the chat holds the agent's own text), `state`
-(the columns, the tabs, every plugin with its state, the last plugin errors, the harness folder),
+(the columns, the tabs, every plugin with its state, the last plugin errors, the project folder),
 `log` (the last lines of the log), `api` (the plugin guide and the API's types as the binary carries
 them, whole, one part by name, or looked up), `check` (a plugin source evaluated in a context of its
 own with nothing registered: its plugins, errors and warnings), `reload` (a plugin file evaluated
@@ -770,7 +770,7 @@ asking; lightcode passes it again with `--add-dir` to each start while it runs. 
 now on does the same and has the CLI keep the folder in the project's
 `.claude/settings.local.json` (`permissions.additionalDirectories`), which later sessions read.
 
-`/harness` says what the folder's harness holds, in the chat: trusted or not, each plugin file with
+`/harness` says what the project folder holds, in the chat: trusted or not, each plugin file with
 its plugins' states, the prompt's length, the config's keys, the tools the agent sees, the last
 plugin errors. `/harness init` writes the skeleton where a file is missing: `prompt.md` (two lines
 to replace), `plugins/example.js` (a tab and a command), `config.json` (empty `plugins` and
@@ -848,7 +848,7 @@ phase, the agent's events) and the screen as it was.
 | `box` | host actions: `HostAction` asks the user to run a command only the host can run (an install, a deploy), and runs it in the session's folder when approved, or without asking when `approve` is `never`; an action with an argument has it matched, quoted and shown; `/box` lists the configured actions | `hostActions` (`run`, `description`, `timeoutMs`, `arg` as a glob, `approve`, `show` for each) | |
 | `ports` | `Port`, for an agent on a device (REMOTE.md, "Previews"): forward a port on the machine where it runs to this machine's loopback and answer `http://127.0.0.1:<local>`; listed only while the session's agent runs on a device | `ports` (the ports forwarded when a device session starts, closed when it clears) | |
 | `toolset` | lightcode's tool set for an agent on another machine (REMOTE.md, "The tools"): `Read`, `Write`, `Edit`, `Bash`, `BashOutput`, `BashStop`, `Grep`, `Glob` and `LS` served over the MCP server, run in the session's folder through `api.toolset`, each Write, Edit, Bash or BashStop approved as the session's permission rules and the request panel decide, and a path outside the folder refused unless an allow rule names it; kept from Claude Code, which has its own | `serve` (`auto` by default: served while the session's agent runs on a device; `on` and `off` force it) | the calls allowed for the session |
-| `harness` | lightcode's tools for the agent to probe and reshape lightcode itself, over the MCP server: `screen`, `state`, `log`, `api`, `check`, `reload`, `config` (The harness, above) | | |
+| `harness` | lightcode's tools for the agent to probe and reshape lightcode itself, over the MCP server: `screen`, `state`, `log`, `api`, `check`, `reload`, `config` (The project folder, above) | | |
 | `languages` | JavaScript, TypeScript, JSON, CSS, HTML, Markdown | | |
 | `emacs` | the emacs keymap, in use unless config.json or /keymap says otherwise: Ctrl+F/B, Ctrl+P/N, Alt+D, Alt+< and Alt+>; the composer has readline's other keys already | | |
 | `vi` | the vi keymap (`/keymap vi`): insert and normal modes in the composer (Esc between them, the border saying which), motions, operators with counts, a register, undo; j k gg G in the code column | | |

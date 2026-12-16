@@ -5,12 +5,12 @@
 // the provider's error, "timed out", or that no provider has a key.
 import { Completer, Completion } from "../agent/completer.ts";
 import { Auth } from "../light-agent/auth.ts";
-import { HarnessConfig } from "../light-agent/config.ts";
+import { LightAgentConfig } from "../light-agent/config.ts";
 import { Abort } from "../light-agent/loop/abort.ts";
 import { ModelClient, ModelRequest, StreamListener } from "../light-agent/model/client.ts";
 import { CANCELLED, Message, textPart } from "../light-agent/model/message.ts";
 import { ModelInfo, ModelRegistry } from "../light-agent/model/registry.ts";
-import { HarnessPaths } from "../light-agent/paths.ts";
+import { LightAgentPaths } from "../light-agent/paths.ts";
 import { CHEAP, CHEAP_ORDER } from "../light-agent/session/title.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
 import { stampOf } from "@lightstart/lib/fs.ts";
@@ -41,7 +41,7 @@ export class ProviderCompleter extends Completer {
   constructor(storeRoot: string, configPath: string, options: CompleterOptions | null = null) {
     super();
     this.configPath = configPath;
-    this.authPath = new HarnessPaths(storeRoot).authPath();
+    this.authPath = new LightAgentPaths(storeRoot).authPath();
     this.prepared = options !== null ? options : new CompleterOptions();
     this.maxTokens = this.prepared.maxTokens;
   }
@@ -119,7 +119,7 @@ export class ProviderCompleter extends Completer {
     }
     const stamp = stampOf(this.configPath) + "|" + stampOf(this.authPath);
     if (this.client !== null && stamp === this.stamp) return;
-    const config = HarnessConfig.read(this.configPath);
+    const config = LightAgentConfig.read(this.configPath);
     const registry = ModelRegistry.builtIn();
     config.addProviders(registry);
     const auth = new Auth(this.authPath);

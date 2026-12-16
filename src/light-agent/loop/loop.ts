@@ -90,10 +90,10 @@ export class LoopSession {
   extraTools: Tool[] = [];
   /** The tools a plugin made active (`null`: every one the mode and the servers offer). */
   activeTools: string[] | null = null;
-  /** What the Skill tool reads: the folder's skills when trusted, the user's home, the harness's folder. */
+  /** What the Skill tool reads: the folder's skills when trusted, the user's home, the light agent's folder. */
   trusted = false;
   home = "";
-  harnessRoot = "";
+  lightAgentRoot = "";
   /** What the web tools have. */
   web = new WebSettings();
   /** The calls refused (permissions.deny). */
@@ -357,7 +357,7 @@ export class AgentLoop {
     sub.extraTools = s.extraTools;
     sub.trusted = s.trusted;
     sub.home = s.home;
-    sub.harnessRoot = s.harnessRoot;
+    sub.lightAgentRoot = s.lightAgentRoot;
     sub.web = s.web;
     sub.deny = s.deny;
     sub.vision = s.vision;
@@ -535,7 +535,7 @@ export class AgentLoop {
     ctx.servers = s.servers;
     ctx.trusted = s.trusted;
     ctx.home = s.home;
-    ctx.harnessRoot = s.harnessRoot;
+    ctx.lightAgentRoot = s.lightAgentRoot;
     ctx.web = s.web;
     ctx.vision = s.vision;
     ctx.modelValue = s.model;

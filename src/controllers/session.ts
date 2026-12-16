@@ -1,5 +1,5 @@
 // This start's session: the conversation with the agent in the start's folder, and the
-// SessionController over it (the agents, the trust, the store, the harness, the records), a new one
+// SessionController over it (the agents, the trust, the store, the project folder, the records), a new one
 // each start. The real app's conversation takes the flags: --claude, --effort, --model, the fake
 // CLI's --fake-fixture, and --ephemeral (Claude Code keeps nothing). Disposing ends the agent's process.
 import { resolve } from "node:path";

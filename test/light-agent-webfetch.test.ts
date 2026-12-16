@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { Abort } from "../src/light-agent/loop/abort.ts";
 import { LoopListener } from "../src/light-agent/loop/listener.ts";
 import { AgentLoop, LoopSession } from "../src/light-agent/loop/loop.ts";
@@ -26,7 +26,7 @@ const SHORT = '<html><head><title>Short page</title></head><body><p>Short and sw
 const fixture = (input: unknown, second: unknown): FakeClient =>
   FakeClient.fromText([JSON.stringify({ match: "fetch", text: "Looking.", tools: [{ name: "WebFetch", input }] }), JSON.stringify(second), JSON.stringify({ match: "result", text: "Finished." })].join("\n"));
 
-const run = async (client: FakeClient, web: WebSettings, folder: string, model: string, config = new HarnessConfig()): Promise<{ outs: ToolOutcome[]; subs: number[] }> => {
+const run = async (client: FakeClient, web: WebSettings, folder: string, model: string, config = new LightAgentConfig()): Promise<{ outs: ToolOutcome[]; subs: number[] }> => {
   const registry = registryFor(config, true);
   const loop = new AgentLoop(new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", client), new ToolSet(builtInTools()));
   loop.fetchModel = config.fetchModel;
@@ -97,7 +97,7 @@ const main = async (): Promise<void> => {
 
   const configPath = join(folder, "config.json");
   writeFileSync(configPath, JSON.stringify({ harness: { fetchModel: "fake/reader" } }));
-  const config = HarnessConfig.read(configPath);
+  const config = LightAgentConfig.read(configPath);
   eq("the config's fetch model read", config.fetchModel, "fake/reader");
   const readerClient = fixture({ url: longUrl, prompt: asked }, { match: "URL:", text: SECRET, input: 50, output: 4 });
   const reader = await run(readerClient, web, folder, "fake/fake", config);

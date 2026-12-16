@@ -13,11 +13,11 @@ import { errorMessage, listOf, parseJson, recordOf, str } from "@lightstart/lib/
 import { AcpAgent } from "./acp/agent.ts";
 import { AcpServer, Incoming } from "./acp/server.ts";
 import { Auth } from "./auth.ts";
-import { HarnessConfig } from "./config.ts";
+import { LightAgentConfig } from "./config.ts";
 import { ModelClient } from "./model/client.ts";
 import { FakeClient } from "./model/fake.ts";
 import { ModelInfo, ModelRegistry, NO_THINKING, Provider } from "./model/registry.ts";
-import { HarnessPaths } from "./paths.ts";
+import { LightAgentPaths } from "./paths.ts";
 import { scanSkills, skillsJson } from "./prompt/skills.ts";
 import { findBrowser } from "./tools/browser.ts";
 import { DenyRule, listingRules, parseRules, rulesIn } from "./tools/permissions.ts";
@@ -41,7 +41,7 @@ export const toolsListing = (mode: string, rules: DenyRule[], extra: string[] = 
 };
 
 /** Whether the store's `trusted.json` lists `folder` (the app's trust, which the ACP client otherwise passes per session). */
-const folderTrusted = (paths: HarnessPaths, folder: string): boolean => {
+const folderTrusted = (paths: LightAgentPaths, folder: string): boolean => {
   try {
     const list = parseJson(readTextOr(join(paths.storeRoot, "trusted.json"), ""));
     for (const v of listOf(list)) if (v === folder) return true;
@@ -55,7 +55,7 @@ const folderTrusted = (paths: HarnessPaths, folder: string): boolean => {
 const SEARCH_KEYS = ["brave", "tavily", "exa"];
 
 /** What the web tools have on this machine: the browser found, the search backends with their settings and keys. */
-export const webSettings = (config: HarnessConfig, auth: Auth, paths: HarnessPaths): WebSettings => {
+export const webSettings = (config: LightAgentConfig, auth: Auth, paths: LightAgentPaths): WebSettings => {
   const w = new WebSettings();
   w.browser = findBrowser(config.browserCommand, paths.userHome);
   w.profileRoot = join(paths.root(), "browser");
@@ -72,7 +72,7 @@ export const webSettings = (config: HarnessConfig, auth: Auth, paths: HarnessPat
 export const isLightAgentArgs = (args: string[]): boolean => args.some((a) => a === "--light-agent" || a.startsWith("--light-agent-"));
 
 /** The registry a run offers: the built-in providers, the config's, and the fake when a fixture is given. */
-export const registryFor = (config: HarnessConfig, fake: boolean): ModelRegistry => {
+export const registryFor = (config: LightAgentConfig, fake: boolean): ModelRegistry => {
   const r = ModelRegistry.builtIn();
   config.addProviders(r);
   if (fake) {
@@ -101,7 +101,7 @@ const readLine = (): Promise<string> =>
 /** Run what `args` ask for over the store at `storeRoot`; settles with the exit code. */
 export const lightAgentMain = (storeRoot: string, args: string[], build: string, builtins: PluginSource[] = []): Promise<number> => {
   const done = (code: number): Promise<number> => new Promise<number>((settle) => settle(code));
-  const paths = new HarnessPaths(storeRoot);
+  const paths = new LightAgentPaths(storeRoot);
   const tools = argValue(args, "--light-agent-tools");
   if (tools !== null) {
     // In the folder the command runs in: the user's rules and the project's, and the tools its extensions register.
@@ -128,7 +128,7 @@ export const lightAgentMain = (storeRoot: string, args: string[], build: string,
     new SessionStore(paths.sessionsDir(process.cwd())).remove(forget);
     return done(0);
   }
-  const config = HarnessConfig.read(paths.configPath());
+  const config = LightAgentConfig.read(paths.configPath());
   const auth = new Auth(paths.authPath());
   if (args.includes("--light-agent-models")) {
     const r = registryFor(config, false);

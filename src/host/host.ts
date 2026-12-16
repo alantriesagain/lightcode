@@ -2,7 +2,7 @@
 // holding the app's state, the screen (src/screen: the columns, tabs, band and segments, the
 // active column, the message, the focus), the folder (@lightstart/workspace/folder.ts: the files, the git status,
 // the compare base, the tree) and the session (controllers/session.ts: the conversation with the agent,
-// the agents, the trust, the store, the harness); the hooks announcing a change, reached here by
+// the agents, the trust, the store, the project folder); the hooks announcing a change, reached here by
 // name; the role slots one plugin fills for the others (the code column, the chat, the tools); the
 // keymaps; the log; and what crosses the three: the changes with the agent's edits marked, a
 // plugin's removal.
@@ -19,7 +19,7 @@ import { Roles } from "./roles.ts";
 import { buildHooks, hookOf, replayHook, type NamedHook } from "./hooks.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { FileChange } from "@lightstart/workspace/changes.ts";
-import { Harness } from "../services/harness.ts";
+import { ProjectFolder } from "../services/project-folder.ts";
 import type { Workspace } from "@lightstart/workspace/workspace.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
 import { ScreenController } from "../screen/screen.ts";
@@ -113,8 +113,8 @@ export class Host extends ConversationHolder {
     return this.session.conversation;
   }
 
-  get harness(): Harness {
-    return this.session.harness;
+  get projectFolder(): ProjectFolder {
+    return this.session.projectFolder;
   }
 
   /**

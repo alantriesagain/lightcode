@@ -89,7 +89,7 @@ const main = async (): Promise<void> => {
   ok("the CLI goes on with the turn", c.started && !logs.some((l) => l.includes("claude exited")));
   const sid = c.sessionId;
   w.chat.pane.panel.key(new KeyEvent("char", "1", false, false, false), true);
-  ok("the question answered, the turn ends and the CLI stops to pick the new tool up", await until(() => !c.started, 10000) && logs.some((l) => l.includes("claude stopped to pick up the harness")) && !logs.some((l) => l.includes("Claude exited during the turn")));
+  ok("the question answered, the turn ends and the CLI stops to pick the new tool up", await until(() => !c.started, 10000) && logs.some((l) => l.includes("claude stopped to pick up the project folder")) && !logs.some((l) => l.includes("Claude exited during the turn")));
   c.send("again", []);
   ok("the next message starts it again on the same session, with the server", await until(() => c.started && readFileSync(args, "utf8").includes("--resume\n" + sid) && readFileSync(args, "utf8").includes("--mcp-config"), 10000));
 

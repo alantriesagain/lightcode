@@ -37,7 +37,7 @@ Open issues found along the way, each with what is known.
   only today), a model or a read-only kind for its own Task, timed wake-ups, and PDF reading.
 - The app-layer redesign's last open item (REDESIGN.md, since removed as done otherwise): one
   settings merge for plugins, columns, permissions, keymap, agent and log. Today `mergePlugins`
-  (also used for columns) and `mergePermissions` (`src/services/harness.ts`) are separate merge
+  (also used for columns) and `mergePermissions` (`src/services/project-folder.ts`) are separate merge
   policies, and keymap, agent and log read only from the user's `config.json`, with no project
   merge at all.
 - `test/task-box.test.ts`'s "the idle box is stopped once after the last run" (through

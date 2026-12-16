@@ -1,13 +1,13 @@
-// The harness plugin: lightcode's tools for the agent to probe and reshape lightcode itself, served
-// over MCP like the ask plugin's (Claude Code sees them as mcp__lightcode__<name>, opencode as
-// lightcode_<name>). screen reads the screen as drawn (every column but the chat unless named: the
-// chat holds the agent's own text), state what runs (the columns, the tabs, every plugin with its
-// state, the harness folder), log the last notes, api the plugin guide and the API's types, check a
-// plugin source before it is saved, reload a plugin file (or every plugin) and say what it defined,
-// config the configuration in use and where each part came from. The agent writes the files itself
-// (.lightcode/plugins, prompt.md, config.json); these tools are how it sees the effect. For the user,
-// /harness says what the folder's harness holds and /harness init writes its skeleton with Claude
-// Code's skill for lightcode.
+// The harness plugin (named for /harness): lightcode's tools for the agent to probe and reshape
+// lightcode itself, served over MCP like the ask plugin's (Claude Code sees them as
+// mcp__lightcode__<name>, opencode as lightcode_<name>). screen reads the screen as drawn (every
+// column but the chat unless named: the chat holds the agent's own text), state what runs (the
+// columns, the tabs, every plugin with its state, the project folder), log the last notes, api the
+// plugin guide and the API's types, check a plugin source before it is saved, reload a plugin file
+// (or every plugin) and say what it defined, config the configuration in use and where each part
+// came from. The agent writes the files itself (.lightcode/plugins, prompt.md, config.json); these
+// tools are how it sees the effect. For the user, /harness says what the project folder holds and
+// /harness init writes its skeleton with Claude Code's skill for lightcode.
 
 const { str, num, strs } = lightcode.util;
 
@@ -27,7 +27,7 @@ const RELOAD = {
 const API = {
   type: "object",
   properties: {
-    part: { type: "string", description: "guide (PLUGINS.md's opening and its sections), a section of the guide by its heading (The harness, Agents, ...), or one part of the API by name: a namespace (tools, ui, state, agent, ...) or an interface (Tool, Plugin, Command, ...). types: the namespaces and interfaces to ask for. Left out, with no find: an index." },
+    part: { type: "string", description: "guide (PLUGINS.md's opening and its sections), a section of the guide by its heading (The project folder, Agents, ...), or one part of the API by name: a namespace (tools, ui, state, agent, ...) or an interface (Tool, Plugin, Command, ...). types: the namespaces and interfaces to ask for. Left out, with no find: an index." },
     find: { type: "string", description: "Text to look up in the guide and the types: the lines holding it, with where they are." },
   },
 };
@@ -82,11 +82,11 @@ const namesIn = (text: string, re: RegExp): string[] => {
   return out;
 };
 
-/** The folder's harness in a paragraph: trust, each plugin file with its state, the prompt, the config, the tools, the last errors. */
+/** The project folder in a paragraph: trust, each plugin file with its state, the prompt, the config, the tools, the last errors. */
 const report = (api: lightcode.Api): string => {
   const h = api.harness.info();
   const relative = (path: string): string => (path.startsWith(h.folder + "/") ? path.slice(h.folder.length + 1) : path);
-  if (!h.present) return "This folder has no harness: /harness init writes .lightcode/ (prompt.md, plugins/example.js, config.json) and Claude Code's skill for lightcode.";
+  if (!h.present) return "This folder has no project folder: /harness init writes .lightcode/ (prompt.md, plugins/example.js, config.json) and Claude Code's skill for lightcode.";
   const listed = api.plugins.list();
   const plugins = h.plugins.map((file) => {
     const states = listed.plugins.filter((p) => p.file === file).map((p) => p.id + " " + p.state + (p.problem.length > 0 ? ": " + p.problem : ""));
@@ -95,7 +95,7 @@ const report = (api: lightcode.Api): string => {
   const keys = Object.keys(h.config.project).filter((k) => (h.config.project as Record<string, unknown>)[k] !== null);
   const config = h.config.notice.length > 0 ? h.config.notice : !h.config.present ? "none" : !h.trusted ? "present, not in use" : keys.length > 0 ? keys.join(", ") : "nothing set";
   return (
-    "Harness of " + h.folder + ": " + (h.trusted ? "trusted" : "not trusted (/trust runs it)") + ". Plugins: " + (plugins.length > 0 ? plugins.join(", ") : "none") +
+    "Project folder of " + h.folder + ": " + (h.trusted ? "trusted" : "not trusted (/trust runs it)") + ". Plugins: " + (plugins.length > 0 ? plugins.join(", ") : "none") +
     ". prompt.md: " + (h.prompt.length > 0 ? String(h.prompt.length) + " characters" : "none") + ". config.json: " + config + ". Tools: " + (h.tools.length > 0 ? h.tools.join(", ") : "none") +
     ". Last plugin errors: " + (listed.errors.length > 0 ? listed.errors.slice(-3).join(" | ") : "none") + "."
   );
@@ -111,7 +111,7 @@ lightcode.plugin({
     api.commands.add({
       name: "/harness",
       usage: "[init]",
-      help: "this folder's harness (.lightcode: plugins, prompt, config, the agent's tools); init writes its skeleton and Claude Code's skill",
+      help: "this folder's project folder (.lightcode: plugins, prompt, config, the agent's tools); init writes its skeleton and Claude Code's skill",
       complete: (typed) => ["init"].filter((v) => v.startsWith(typed.trim())),
       run: (arg) => {
         if (arg.trim() !== "init") {
@@ -121,12 +121,12 @@ lightcode.plugin({
         const written = api.harness.init();
         const h = api.harness.info();
         if (written.length === 0) {
-          api.tell("the harness is already there: nothing written (/harness shows it)");
+          api.tell("the project folder is already there: nothing written (/harness shows it)");
           return;
         }
         for (const file of written) if (file.startsWith(h.dir + "/plugins/")) api.plugins.reload(file);
         const names = written.map((f) => (f.startsWith(h.folder + "/") ? f.slice(h.folder.length + 1) : f));
-        api.ui.notice("Harness written: " + names.join(", ") + ". " + (h.trusted ? "The example plugin runs; /harness shows the harness." : "/trust runs it."));
+        api.ui.notice("Project folder written: " + names.join(", ") + ". " + (h.trusted ? "The example plugin runs; /harness shows the project folder." : "/trust runs it."));
       },
     });
     api.tools.add({
@@ -140,7 +140,7 @@ lightcode.plugin({
     });
     api.tools.add({
       name: "state",
-      description: "What lightcode runs now: the folder, the active column, the columns and the side tabs, every plugin with its state (running, failed, off, replaced, stopped) and the last plugin errors, the keymap, the tools you have, and the harness folder (.lightcode: trusted or not, its plugin files, prompt and config).",
+      description: "What lightcode runs now: the folder, the active column, the columns and the side tabs, every plugin with its state (running, failed, off, replaced, stopped) and the last plugin errors, the keymap, the tools you have, and the project folder (.lightcode: trusted or not, its plugin files, prompt and config).",
       input: NONE,
       call: () => {
         const active = api.state.active();
@@ -208,7 +208,7 @@ lightcode.plugin({
           if (block.length === 0) throw new Error("the API has no part named " + part + ". The namespaces: " + namespaces.join(", ") + ". The interfaces: " + interfaces.join(", "));
           return block;
         }
-        return "The plugin API. part: guide (how plugins work, where they load from, the harness: its opening and its sections), a section of the guide by its heading, types (an index of the types), one of the namespaces (" + namespaces.join(", ") + ") or one of the interfaces (" + interfaces.join(", ") + "). find: text to look up in both.";
+        return "The plugin API. part: guide (how plugins work, where they load from, the project folder: its opening and its sections), a section of the guide by its heading, types (an index of the types), one of the namespaces (" + namespaces.join(", ") + ") or one of the interfaces (" + interfaces.join(", ") + "). find: text to look up in both.";
       },
     });
     api.tools.add({

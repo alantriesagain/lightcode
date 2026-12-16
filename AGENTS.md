@@ -27,7 +27,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 | `plugins/` | the built-in plugins, `plugins/<id>/index.ts`, typed against `lightcode.d.ts` (`PLUGINS.md`) |
 | `test/` | the tests (`test/*.test.ts`, the light agent's and the other folders' prefixed with theirs: `light-agent-*.test.ts`), their fixtures and fakes |
 | `box/` | the sandbox subagents run in: a bubblewrap jail or a VM (`box/README.md`) |
-| `.lightcode/` | this project's harness, which the agent edits |
+| `.lightcode/` | this project's project folder, which the agent edits |
 
 ## Git and commits
 
@@ -69,7 +69,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
   `light check`: a `package.json` (`"type": "module"`, `"private": true`), a
   `tsconfig.json` with `@lightstart/native`'s `templates/tsconfig.json` compiler options (scriptc reads the
   one nearest the entry for the whole program; its `include` names the app's folders, leaving out
-  the `light` link and the harness folder), a `README.md`, and `test/*.test.ts`.
+  the `light` link and the `.lightcode/` folder), a `README.md`, and `test/*.test.ts`.
 - `package.json` declares every package it imports as `workspace:*` (`@lightstart/light` and
   light's packages); `@lightstart/test` and `@types/node` are devDependencies. Light's packages are
   imported by name (`@lightstart/light/native/tui`, `@lightstart/lib/json.ts`), the app's own files by
@@ -97,7 +97,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
   which the views call for the change they want (`host.ts` is the facade its plugins and views are
   given, over `ScreenController`, `FolderController` and its own `SessionController`); `src/views/` are light
   `View`s with signals and `html` templates, composing the views of `src/chat` and `src/code`; `src/services/` is
-  what it keeps (its store, its harness folder); `src/compose.ts` builds the app; a theme
+  what it keeps (its store, its project folder); `src/compose.ts` builds the app; a theme
   module sets the palette's fields it wants otherwise (`@lightstart/tui`'s `palette`).
 - Long lists render through light's windowed `LineView` over a `LineSource` (light's
   `native/tui/README.md`), whose press and copy are events a parent handles; a view a template names by
@@ -153,7 +153,7 @@ part").
   error with what was open, the latest entries, the session and the turn, and the screen. A new
   place work runs from (a timer's callback, a process's lines) enters the trail too. The `crash`
   selftest checks the entry.
-- A project's `.lightcode/` is its harness (`src/services/harness.ts`, PLUGINS.md "The harness"):
+- A project's `.lightcode/` is its project folder (`src/services/project-folder.ts`, PLUGINS.md "The project folder"):
   `plugins/*.js`, `prompt.md` (appended to the agent's system prompt after a fixed paragraph that
   says the agent runs inside lightcode and names the tools it has) and `config.json` (over the
   user's), in use once the folder is trusted (asked on the first launch there, or `/trust`; the agent

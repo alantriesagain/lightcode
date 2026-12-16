@@ -100,9 +100,9 @@ const main = async (): Promise<void> => {
   const anthropic = registry.provider("anthropic");
   if (anthropic !== null) {
     anthropic.baseUrl = base;
-    anthropic.keyEnv = "HARNESS_HTTP_TEST_KEY";
+    anthropic.keyEnv = "LIGHT_AGENT_HTTP_TEST_KEY";
   }
-  process.env["HARNESS_HTTP_TEST_KEY"] = "sk-test";
+  process.env["LIGHT_AGENT_HTTP_TEST_KEY"] = "sk-test";
   const client = new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", null);
   const ask = async (text: string): Promise<string> => {
     const m = new Message("user", "u1");

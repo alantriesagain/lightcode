@@ -62,8 +62,8 @@ export class Lightcode {
   }
 
   /** The project's config read again over the user's: a plugin whose section or on/off changed starts again, the columns follow; answers a notice ("" for none). */
-  applyHarness(): string {
-    return pluginsController.current.applyHarness();
+  applyProjectConfig(): string {
+    return pluginsController.current.applyProjectConfig();
   }
 
   /** The project's own plugins folder among the plugin folders, watched; `sync` loads its files now. */
@@ -71,19 +71,19 @@ export class Lightcode {
     pluginsController.current.useProjectPlugins(sync);
   }
 
-  /** Put the folder's harness in use without keeping the trust (`--trust`): its plugins, config and prompt. Answers what to tell ("" for nothing). */
-  useHarnessNow(): string {
-    return pluginsController.current.useHarnessNow();
+  /** Put the folder's project folder in use without keeping the trust (`--trust`): its plugins, config and prompt. Answers what to tell ("" for nothing). */
+  useProjectFolderNow(): string {
+    return pluginsController.current.useProjectFolderNow();
   }
 
-  /** Trust the folder from now on: the agent works here (one that starts at launch starts now), and its harness is put in use: its plugins, its prompt, its config. Answers what to tell ("" without a store). */
+  /** Trust the folder from now on: the agent works here (one that starts at launch starts now), and its project folder is put in use: its plugins, its prompt, its config. Answers what to tell ("" without a store). */
   trust(): string {
     return pluginsController.current.trust();
   }
 
-  /** Follow the project's harness folder: its plugins reload as they change, its config is applied, its prompt reaches the agent at the next start. */
-  watchHarness(): void {
-    pluginsController.current.watchHarness();
+  /** Follow the project folder: its plugins reload as they change, its config is applied, its prompt reaches the agent at the next start. */
+  watchProjectFolder(): void {
+    pluginsController.current.watchProjectFolder();
   }
 }
 

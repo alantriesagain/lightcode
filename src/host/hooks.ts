@@ -39,7 +39,7 @@ export const buildHooks = (session: SessionController, folder: FolderController,
   new NamedHook("chooserChanged", hookOn("chooserChanged", screen.choosing)),
   new NamedHook("clipboardChanged", hookOn("clipboardChanged", screen.clipboardHistorySignal)),
   new NamedHook("toolsChanged", hookOn("toolsChanged", session.tools)),
-  new NamedHook("harnessChanged", hookOn("harnessChanged", session.harnessState)),
+  new NamedHook("harnessChanged", hookOn("harnessChanged", session.projectBrief)),
 ];
 
 /** The hook plugins listen to under `name`; null for an unknown name. */

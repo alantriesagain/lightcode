@@ -145,13 +145,13 @@ const main = async (): Promise<void> => {
   );
   const server = await startServer(fixture, log);
   const registry = new ModelRegistry();
-  const p = new Provider("local", "Local", "http://127.0.0.1:" + String(server.port) + "/v1/", "HARNESS_OPENAI_TEST_KEY", false);
+  const p = new Provider("local", "Local", "http://127.0.0.1:" + String(server.port) + "/v1/", "LIGHT_AGENT_OPENAI_TEST_KEY", false);
   p.api = OPENAI_API;
   registry.providers.push(p);
   const model = new ModelInfo("local", "small", "Small");
   model.maxOutput = 500;
   registry.models.push(model);
-  process.env["HARNESS_OPENAI_TEST_KEY"] = "sk-local";
+  process.env["LIGHT_AGENT_OPENAI_TEST_KEY"] = "sk-local";
   const client = new OpenAiClient(registry, new Auth(join(folder, "auth.json")), "node");
   const text: string[] = [];
   const l = new StreamListener();
@@ -165,9 +165,9 @@ const main = async (): Promise<void> => {
   eq("a 429 tried again", text.join("") + " " + retried.stopReason, "After a retry. end_turn");
   const refused = await client.stream(new ModelRequest("local/small", [], [user]), l, new Abort());
   eq("a 401's message", refused.stopReason + " " + refused.error, "error authentication_error: Invalid API key");
-  delete process.env["HARNESS_OPENAI_TEST_KEY"];
+  delete process.env["LIGHT_AGENT_OPENAI_TEST_KEY"];
   const nokey = await client.stream(new ModelRequest("local/small", [], [user]), l, new Abort());
-  eq("no key", nokey.error, "no key for Local: set HARNESS_OPENAI_TEST_KEY or run lightcode --light-agent-auth local");
+  eq("no key", nokey.error, "no key for Local: set LIGHT_AGENT_OPENAI_TEST_KEY or run lightcode --light-agent-auth local");
   server.child.stdin!.end();
   server.child.kill();
 

@@ -12,7 +12,7 @@ import { FakeClient } from "../src/light-agent/model/fake.ts";
 import { Message, Part, THINKING, TOOL_CALL, TOOL_RESULT, textPart } from "../src/light-agent/model/message.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
@@ -65,7 +65,7 @@ eq("no summary, the messages as they are", String(withSummary("", [user("u5", "n
 eq("the context after: the summary's share and the kept messages", String(contextAfter("abcdefgh", [user("u5", "next")])), String(2 + 24 + 4 + 1));
 
 const main = async (): Promise<void> => {
-  const config = new HarnessConfig();
+  const config = new LightAgentConfig();
   const registry = registryFor(config, true);
   const client = new ModelClient(registry, new Auth("/nonexistent/auth.json"), "node", FakeClient.fromText(""));
   const got = await summarize(client, "fake/fake", "", conversation.slice(0, 4), "the file names", new Abort());

@@ -9,7 +9,7 @@ import { AcpAgent } from "../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { Abort } from "../src/light-agent/loop/abort.ts";
 import { messagesJson } from "../src/light-agent/model/anthropic.ts";
 import { ModelClient } from "../src/light-agent/model/client.ts";
@@ -17,7 +17,7 @@ import { FakeClient } from "../src/light-agent/model/fake.ts";
 import { IMAGE, Message, Part, TOOL_RESULT } from "../src/light-agent/model/message.ts";
 import { chatMessagesJson } from "../src/light-agent/model/openai.ts";
 import { ModelRegistry } from "../src/light-agent/model/registry.ts";
-import { HarnessPaths } from "../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../src/light-agent/paths.ts";
 import { ToolContext, ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "./support/until.ts";
@@ -48,7 +48,7 @@ const main = async (): Promise<void> => {
   eq("Anthropic's models read images, DeepSeek's do not", ModelRegistry.builtIn().models.filter((m) => m.vision).map((m) => m.provider).filter((p, i, all) => all.indexOf(p) === i).join(","), "anthropic,opencode");
 
   // A prompt's image: a part of the user's message for a model that reads images, a note for another.
-  const config = new HarnessConfig();
+  const config = new LightAgentConfig();
   const registry = registryFor(config, true);
   const fake = registry.model("fake/fake");
   if (fake !== null) fake.vision = true;
@@ -56,7 +56,7 @@ const main = async (): Promise<void> => {
   const out: string[] = [];
   server.sink = (line: string) => out.push(line);
   const fixture = FakeClient.fromText("");
-  const agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", fixture), new ToolSet(builtInTools()), registry, config, "test", "linux", new HarnessPaths(join(folder, "home")));
+  const agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", fixture), new ToolSet(builtInTools()), registry, config, "test", "linux", new LightAgentPaths(join(folder, "home")));
   agent.receive(new Incoming("session/new", { cwd: folder, mcpServers: [] }, "1"));
   const sid = /"sessionId":"([^"]+)"/.exec(out[0])?.[1] ?? "";
   agent.receive(new Incoming("session/prompt", { sessionId: sid, prompt: [{ type: "text", text: "what is this" }, { type: "image", mimeType: "image/png", data: PNG }] }, "2"));

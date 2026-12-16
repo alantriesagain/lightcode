@@ -18,7 +18,7 @@ import { realPath } from "@lightstart/lib/fs.ts";
 import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
 import { existsSync } from "node:fs";
-import { HarnessConfig } from "../config.ts";
+import { LightAgentConfig } from "../config.ts";
 import { Abort } from "../loop/abort.ts";
 import { LoopListener } from "../loop/listener.ts";
 import { CompactionResult } from "../loop/compact.ts";
@@ -26,7 +26,7 @@ import { AgentLoop, LoopSession, TurnEnd, danglingResults } from "../loop/loop.t
 import { ModelClient } from "../model/client.ts";
 import { CANCELLED, FAILED, IMAGE, Message, Part, TOOL_RESULT, Usage, textPart } from "../model/message.ts";
 import { ModelInfo, ModelRegistry, costUsd } from "../model/registry.ts";
-import { HarnessPaths } from "../paths.ts";
+import { LightAgentPaths } from "../paths.ts";
 import { SystemFacts, systemBlocks } from "../prompt/system.ts";
 import { scanTemplates, expandTemplate, TemplateInfo } from "../prompt/templates.ts";
 import { COMPACTION, CUSTOM, Entry, MESSAGE, MODE, MODEL, TITLE, USAGE } from "../session/entries.ts";
@@ -103,13 +103,13 @@ class QueuedMessage {
   }
 }
 
-export class HarnessSession {
+export class LightAgentSession {
   readonly id: string;
   cwd = "";
   /** The MCP servers the client gave, as JSON text. */
   mcpServersText = "[]";
   /** The project's prompt text and trust, from `_meta.lightcode`. */
-  harnessText = "";
+  projectText = "";
   /** The project's instructions the client sends in remote mode (_meta.lightcode.context). */
   projectContext = "";
   trusted = false;
@@ -213,20 +213,20 @@ export class AcpAgent {
   readonly server: AcpServer;
   readonly loop: AgentLoop;
   readonly registry: ModelRegistry;
-  readonly config: HarnessConfig;
+  readonly config: LightAgentConfig;
   readonly build: string;
   readonly platform: string;
-  readonly paths: HarnessPaths;
+  readonly paths: LightAgentPaths;
   /** What the web tools have (the browser, the search backends), set by the daemon. */
   web = new WebSettings();
   /** Whether the agent runs on a worker whose folder holds nothing: its file and shell tools come from the client's `lightcode` MCP server. */
   readonly remoteTools: boolean;
   /** Whether the client said it takes `_lightcode/ui` (initialize's `clientCapabilities._meta.lightcode.ui`). */
   hasUI = false;
-  private readonly sessions = new Map<string, HarnessSession>();
+  private readonly sessions = new Map<string, LightAgentSession>();
   readonly extensions: ExtensionsRegistry;
 
-  constructor(server: AcpServer, client: ModelClient, tools: ToolSet, registry: ModelRegistry, config: HarnessConfig, build: string, platform: string, paths: HarnessPaths, builtins: PluginSource[] = [], remoteTools = false) {
+  constructor(server: AcpServer, client: ModelClient, tools: ToolSet, registry: ModelRegistry, config: LightAgentConfig, build: string, platform: string, paths: LightAgentPaths, builtins: PluginSource[] = [], remoteTools = false) {
     this.server = server;
     this.remoteTools = remoteTools;
     this.loop = new AgentLoop(client, remoteTools ? withoutRemote(tools) : tools);
@@ -280,7 +280,7 @@ export class AcpAgent {
   }
 
   /** The session's extension instance; a folder or trust that changed gets a new one for the new pair. */
-  private extFor(s: HarnessSession): ExtSession {
+  private extFor(s: LightAgentSession): ExtSession {
     const key = this.extensions.keyFor(s.cwd, s.trusted);
     if (s.ext === null || s.ext.key !== key) {
       // A closed session's instance stays in the engine until the daemon ends (the agent has no per-session close).
@@ -292,7 +292,7 @@ export class AcpAgent {
   }
 
   /** The session's callbacks: what an extension's pi appends, reads, sends and names. */
-  private wire(s: HarnessSession, ext: ExtSession): void {
+  private wire(s: LightAgentSession, ext: ExtSession): void {
     ext.onAppendEntry = (customType: string, dataJson: string) => this.appendCustom(s, customType, dataJson);
     ext.onSessionQuery = (query: string, arg: string) => this.sessionQuery(s, query, arg);
     ext.onSendUserMessage = (contentJson: string, optionsJson: string) => this.sendUserMessage(s, contentJson, optionsJson);
@@ -310,7 +310,7 @@ export class AcpAgent {
   }
 
   /** Every tool the session has, as JSON: the built-ins of its mode, its MCP tools and its plugins' tools. */
-  private allToolsJson(s: HarnessSession): string {
+  private allToolsJson(s: LightAgentSession): string {
     const base = this.loop.tools.forMode(s.loop.mode).plus(s.loop.extraTools);
     const mcpNames: string[] = [];
     for (const t of s.mcpTools) mcpNames.push(t.name);
@@ -326,12 +326,12 @@ export class AcpAgent {
   }
 
   /** The tools the next request offers: the mode's and the servers', filtered by a plugin's active set. */
-  private activeTools(s: HarnessSession): ToolSet {
+  private activeTools(s: LightAgentSession): ToolSet {
     return this.loop.tools.forMode(s.loop.mode).plus(s.loop.extraTools).only(s.loop.activeTools);
   }
 
   /** A plugin's active set: names of tools the session has, unknown ones left out; an empty list offers none. */
-  private setActiveTools(s: HarnessSession, namesJson: string): void {
+  private setActiveTools(s: LightAgentSession, namesJson: string): void {
     const known: string[] = [];
     for (const t of this.loop.tools.tools) known.push(t.name);
     for (const t of s.loop.extraTools) if (!known.includes(t.name)) known.push(t.name);
@@ -344,7 +344,7 @@ export class AcpAgent {
   }
 
   /** model_select and thinking_level_select: the option changed, from the client or a plugin. */
-  private async emitOption(s: HarnessSession, id: string, previous: string, source: string): Promise<void> {
+  private async emitOption(s: LightAgentSession, id: string, previous: string, source: string): Promise<void> {
     const ext = s.ext;
     if (ext === null || ext.engine === null) return;
     if (id === "model") await ext.modelSelect(this.extContext(s, null), s.options.model, previous, source);
@@ -352,7 +352,7 @@ export class AcpAgent {
   }
 
   /** A model or effort set from a plugin, as set_config_option does it: "" when taken, else why not. */
-  private setOptionFromPlugin(s: HarnessSession, id: string, value: string): string {
+  private setOptionFromPlugin(s: LightAgentSession, id: string, value: string): string {
     const previous = id === "model" ? s.options.model : s.options.effort;
     const why = s.options.set(id, value);
     if (why.length > 0) return why;
@@ -367,7 +367,7 @@ export class AcpAgent {
   }
 
   /** Appending a custom entry through the store, outside the context. */
-  private appendCustom(s: HarnessSession, customType: string, dataJson: string): void {
+  private appendCustom(s: LightAgentSession, customType: string, dataJson: string): void {
     const e = new Entry(CUSTOM);
     e.customType = customType;
     e.dataJson = dataJson;
@@ -375,7 +375,7 @@ export class AcpAgent {
   }
 
   /** A read-only session manager query, its answer as JSON text. */
-  private sessionQuery(s: HarnessSession, query: string, arg: string): string {
+  private sessionQuery(s: LightAgentSession, query: string, arg: string): string {
     if (query === "getSessionId") return JSON.stringify(s.id);
     if (query === "getCwd") return JSON.stringify(s.cwd);
     if (query === "getSessionName") return JSON.stringify(s.title.length > 0 ? s.title : null);
@@ -409,7 +409,7 @@ export class AcpAgent {
   }
 
   /** The context an extension callback gets. */
-  private extContext(s: HarnessSession, abort: Abort | null): ExtContext {
+  private extContext(s: LightAgentSession, abort: Abort | null): ExtContext {
     const c = new ExtContext();
     c.sessionId = s.id;
     c.instanceId = s.ext !== null ? s.ext.id : 0;
@@ -428,7 +428,7 @@ export class AcpAgent {
   }
 
   /** A session_start event to the session's extensions. */
-  private sessionStarted(s: HarnessSession, reason: string): void {
+  private sessionStarted(s: LightAgentSession, reason: string): void {
     const run = this.extFor(s).sessionStart(reason, this.extContext(s, null));
     s.started = run.then(
       () => {},
@@ -523,17 +523,17 @@ export class AcpAgent {
     }
   }
 
-  private sessionOf(p: Record<string, unknown> | null): HarnessSession | null {
+  private sessionOf(p: Record<string, unknown> | null): LightAgentSession | null {
     const id = p !== null ? str(p["sessionId"]) : "";
     const s = this.sessions.get(id);
     return s === undefined ? null : s;
   }
 
   /** What the client says in `_meta.lightcode`: the project's prompt and trust, kept on the session. */
-  private takeMeta(s: HarnessSession, p: Record<string, unknown> | null): void {
+  private takeMeta(s: LightAgentSession, p: Record<string, unknown> | null): void {
     const meta = p !== null ? recordOf(recordOf(p["_meta"])?.["lightcode"]) : null;
     if (meta === null) return;
-    if (typeof meta["systemPrompt"] === "string") s.harnessText = str(meta["systemPrompt"]);
+    if (typeof meta["systemPrompt"] === "string") s.projectText = str(meta["systemPrompt"]);
     if (typeof meta["context"] === "string") s.projectContext = str(meta["context"]);
     if (typeof meta["trusted"] === "boolean") s.trusted = meta["trusted"] === true;
     if (typeof meta["seed"] === "string") s.seed = str(meta["seed"]);
@@ -548,8 +548,8 @@ export class AcpAgent {
     return false;
   }
 
-  private make(p: Record<string, unknown> | null): HarnessSession {
-    const s = new HarnessSession(newId(), this.defaults());
+  private make(p: Record<string, unknown> | null): LightAgentSession {
+    const s = new LightAgentSession(newId(), this.defaults());
     s.cwd = realPath(p !== null ? str(p["cwd"]) : "");
     const servers = p !== null ? p["mcpServers"] : null;
     s.mcpServersText = Array.isArray(servers) ? JSON.stringify(servers) : "[]";
@@ -564,7 +564,7 @@ export class AcpAgent {
   }
 
   /** The session's MCP servers and their tools, listed again when the servers changed. */
-  private link(s: HarnessSession): void {
+  private link(s: LightAgentSession): void {
     if (s.mcpServersText === s.linkedText) return;
     s.linkedText = s.mcpServersText;
     const links = McpLink.fromSession(s.mcpServersText);
@@ -605,20 +605,20 @@ export class AcpAgent {
   }
 
   /** The extension tools as they stand plus the MCP ones last listed (a late registration). */
-  private refreshTools(s: HarnessSession): void {
+  private refreshTools(s: LightAgentSession): void {
     const extTools = s.ext !== null ? s.ext.tools() : [];
     s.loop.extraTools = extTools.concat(s.mcpTools);
   }
 
   /** A tool or command registered after the session opened: its commands and tools offered again. */
-  private afterRegistration(s: HarnessSession, _kind: string): void {
+  private afterRegistration(s: LightAgentSession, _kind: string): void {
     if (!s.announced) return;
     this.refreshTools(s);
     this.announceCommands(s);
   }
 
   /** The session's commands: the built-ins, its prompt templates, its extensions'. */
-  private commandsFor(s: HarnessSession): string[][] {
+  private commandsFor(s: LightAgentSession): string[][] {
     const commands = COMMANDS.slice();
     for (const t of s.templates) {
       if (commands.some((c) => c[0] === t.name)) continue;
@@ -632,26 +632,26 @@ export class AcpAgent {
     return commands;
   }
 
-  private announceCommands(s: HarnessSession): void {
+  private announceCommands(s: LightAgentSession): void {
     this.server.notify("session/update", commandsUpdate(s.id, this.commandsFor(s)));
   }
 
   /** The stable blocks of the session's system prompt. */
-  private blocksFor(s: HarnessSession): string[] {
+  private blocksFor(s: LightAgentSession): string[] {
     const f = new SystemFacts();
     f.cwd = s.cwd;
     f.platform = this.platform;
-    f.harnessText = s.harnessText;
+    f.projectText = s.projectText;
     f.trusted = s.trusted;
     f.home = this.paths.userHome;
-    f.harnessRoot = this.paths.root();
+    f.lightAgentRoot = this.paths.root();
     f.remote = this.remoteTools;
     f.context = s.projectContext;
     return systemBlocks(f);
   }
 
   /** The session's options onto its loop: the model, effort, mode, window, folder. */
-  private apply(s: HarnessSession): void {
+  private apply(s: LightAgentSession): void {
     const m0 = this.registry.model(s.options.model);
     s.loop.id = s.id;
     s.loop.hasUI = this.hasUI;
@@ -661,7 +661,7 @@ export class AcpAgent {
     s.loop.cwd = s.cwd;
     s.loop.trusted = this.remoteTools ? false : s.trusted;
     s.loop.home = this.paths.userHome;
-    s.loop.harnessRoot = this.paths.root();
+    s.loop.lightAgentRoot = this.paths.root();
     s.loop.web = this.web;
     s.loop.vision = m0 !== null && m0.vision;
     s.loop.ext = s.ext;
@@ -677,7 +677,7 @@ export class AcpAgent {
   }
 
   /** A session's answer to new, load, resume and fork: its id and options; then what it offers. */
-  private announce(idText: string, s: HarnessSession): void {
+  private announce(idText: string, s: LightAgentSession): void {
     s.templates = scanTemplates(s.cwd, s.trusted, this.paths.userHome, this.paths.root());
     s.loop.system = this.blocksFor(s);
     this.server.answer(idText, '{"sessionId":' + JSON.stringify(s.id) + ',"configOptions":' + s.options.text() + "}");
@@ -687,7 +687,7 @@ export class AcpAgent {
   }
 
   /** `e` into the session's file; a file that cannot be written is logged, the turn goes on. */
-  private write(s: HarnessSession, e: Entry): void {
+  private write(s: LightAgentSession, e: Entry): void {
     const f = s.file;
     if (f === null) return;
     try {
@@ -698,7 +698,7 @@ export class AcpAgent {
   }
 
   /** A message joined the session: kept, after the model and mode it runs on when it is the first. */
-  private kept(s: HarnessSession, m: Message): void {
+  private kept(s: LightAgentSession, m: Message): void {
     s.history.push(m);
     const f = s.file;
     if (f === null) return;
@@ -710,19 +710,19 @@ export class AcpAgent {
   }
 
   /** A request's usage kept in the session's file (once the file has its first message), so a client reading it, or the session resumed, has what it cost. */
-  private usageEntry(s: HarnessSession, usage: Usage, cost: number, side: boolean): void {
+  private usageEntry(s: LightAgentSession, usage: Usage, cost: number, side: boolean): void {
     const f = s.file;
     if (f === null || f.leaf.length === 0) return;
     this.write(s, Entry.ofUsage(usage.input, usage.output, usage.cacheRead, usage.cacheWrite, cost, side, Date.now()));
   }
 
   /** A model, mode or title entry. */
-  private note(s: HarnessSession, kind: string, value: string): void {
+  private note(s: LightAgentSession, kind: string, value: string): void {
     this.write(s, Entry.ofValue(kind, "", value, Date.now()));
   }
 
   /** A new session handed over from another agent: its transcript becomes the session's messages, written to its file as a load would read them. */
-  private seed(s: HarnessSession): void {
+  private seed(s: LightAgentSession): void {
     if (s.seed.length === 0) return;
     const text = s.seed;
     s.seed = "";
@@ -735,11 +735,11 @@ export class AcpAgent {
   }
 
   /** A session from its file: its messages, the model and mode it was last on, its title; a batch its process left unfinished gets its results. */
-  private restore(id: string, cwd: string, p: Record<string, unknown> | null): HarnessSession | null {
+  private restore(id: string, cwd: string, p: Record<string, unknown> | null): LightAgentSession | null {
     cwd = realPath(cwd);
     const got = this.storeFor(cwd).load(id);
     if (got === null) return null;
-    const s = new HarnessSession(id, this.defaults());
+    const s = new LightAgentSession(id, this.defaults());
     s.cwd = got.file.cwd.length > 0 ? got.file.cwd : cwd;
     s.file = got.file;
     const servers = p !== null ? p["mcpServers"] : null;
@@ -801,7 +801,7 @@ export class AcpAgent {
       this.server.refuse(idText, -32602, "no such session here" + (id.length > 0 ? ": " + id : ""));
       return;
     }
-    const s: HarnessSession = found;
+    const s: LightAgentSession = found;
     this.takeMeta(s, p);
     const servers = p !== null ? p["mcpServers"] : null;
     if (Array.isArray(servers)) s.mcpServersText = JSON.stringify(servers);
@@ -840,7 +840,7 @@ export class AcpAgent {
     }
     const s = this.make(p);
     s.cwd = from.cwd;
-    s.harnessText = from.harnessText;
+    s.projectText = from.projectText;
     s.trusted = from.trusted;
     s.loop.takeMessages(from.history.slice());
     s.loop.messages = from.loop.messages.slice();
@@ -898,7 +898,7 @@ export class AcpAgent {
     this.answerOption(s, idText, id, value);
   }
 
-  private answerOption(s: HarnessSession, idText: string, id: string, value: string): void {
+  private answerOption(s: LightAgentSession, idText: string, id: string, value: string): void {
     this.server.answer(idText, '{"configOptions":' + s.options.text() + "}");
     if (id === "mode") this.server.notify("session/update", modeUpdate(s.id, value));
     else if (id === "model" || id === "effort") this.server.notify("session/update", optionsUpdate(s.id, s.options.text()));
@@ -960,7 +960,7 @@ export class AcpAgent {
   }
 
   /** The input event: null when a handler answered the message without a turn. */
-  private async inputEvent(s: HarnessSession, text: string, images: Part[], source: string): Promise<QueuedMessage | null> {
+  private async inputEvent(s: LightAgentSession, text: string, images: Part[], source: string): Promise<QueuedMessage | null> {
     const ext = s.ext;
     if (ext === null || ext.engine === null) return new QueuedMessage(text, images);
     const answer = await ext.input(text, JSON.stringify(this.imageObjects(images)), source, this.extContext(s, s.abort));
@@ -969,7 +969,7 @@ export class AcpAgent {
   }
 
   /** A prompt after the built-in and plugin commands: the input event, then the template, then the turn. */
-  private async inputPrompt(s: HarnessSession, idText: string, p: Record<string, unknown>): Promise<void> {
+  private async inputPrompt(s: LightAgentSession, idText: string, p: Record<string, unknown>): Promise<void> {
     const got = await this.inputEvent(s, promptText(p["prompt"]), promptImages(p["prompt"]), "client");
     if (got === null) {
       this.server.answer(idText, '{"stopReason":"end_turn","usage":{"inputTokens":0,"outputTokens":0}}');
@@ -995,7 +995,7 @@ export class AcpAgent {
   }
 
   /** `/reload`: every plugin of the session's folder and trust again, as a save reloads one, then a line of what happened. */
-  private reloadPlugins(s: HarnessSession, idText: string): void {
+  private reloadPlugins(s: LightAgentSession, idText: string): void {
     if (s.running) {
       this.said(s, idText, "A turn is running: /reload when it ends.");
       return;
@@ -1042,12 +1042,12 @@ export class AcpAgent {
   }
 
   /** The client's user chunk for a message an extension sent. */
-  private notifyUser(s: HarnessSession, q: QueuedMessage): void {
+  private notifyUser(s: LightAgentSession, q: QueuedMessage): void {
     if (q.text.length === 0) return;
     this.server.notify("session/update", userChunkUpdate(s.id, "ext" + String(++s.sentSeq), q.text));
   }
 
-  private userMessage(s: HarnessSession, q: QueuedMessage): Message {
+  private userMessage(s: LightAgentSession, q: QueuedMessage): Message {
     const m = new Message("user", s.loop.nextUserId());
     if (q.text.length > 0) m.parts.push(textPart(q.text));
     for (const image of q.images) m.parts.push(image);
@@ -1055,7 +1055,7 @@ export class AcpAgent {
   }
 
   /** An extension's user message started as a turn, after the input event as a prompt is (source "plugin"). */
-  private async beginUserTurn(s: HarnessSession, q: QueuedMessage): Promise<void> {
+  private async beginUserTurn(s: LightAgentSession, q: QueuedMessage): Promise<void> {
     const got = await this.inputEvent(s, q.text, q.images, "plugin");
     if (got === null) return;
     this.notifyUser(s, got);
@@ -1063,7 +1063,7 @@ export class AcpAgent {
   }
 
   /** An extension's user message steered into the turn that runs. */
-  private steerUser(s: HarnessSession, q: QueuedMessage): void {
+  private steerUser(s: LightAgentSession, q: QueuedMessage): void {
     this.inputEvent(s, q.text, q.images, "plugin").then(
       (got: QueuedMessage | null) => {
         if (got === null) return;
@@ -1077,7 +1077,7 @@ export class AcpAgent {
   }
 
   /** pi.sendUserMessage: a turn at once when idle, steered or followed up when one runs. */
-  private sendUserMessage(s: HarnessSession, contentJson: string, optionsJson: string): void {
+  private sendUserMessage(s: LightAgentSession, contentJson: string, optionsJson: string): void {
     const q = this.contentOf(parseJson(contentJson));
     const opts = recordOf(parseJson(optionsJson));
     const deliver = opts !== null ? str(opts["deliverAs"]) : "";
@@ -1094,7 +1094,7 @@ export class AcpAgent {
   }
 
   /** A custom message as the light agent's user message, its type and details kept. */
-  private customMessageOf(s: HarnessSession, value: Record<string, unknown>): Message {
+  private customMessageOf(s: LightAgentSession, value: Record<string, unknown>): Message {
     const q = this.contentOf(value["content"] === undefined ? "" : value["content"]);
     const m = this.userMessage(s, q);
     m.customType = str(value["customType"]);
@@ -1104,7 +1104,7 @@ export class AcpAgent {
   }
 
   /** pi.sendMessage: a custom message the model reads as a user message, steered or kept for the next turn. */
-  private sendMessage(s: HarnessSession, messageJson: string, optionsJson: string): void {
+  private sendMessage(s: LightAgentSession, messageJson: string, optionsJson: string): void {
     const value = recordOf(parseJson(messageJson));
     if (value === null) return;
     const opts = recordOf(parseJson(optionsJson));
@@ -1133,7 +1133,7 @@ export class AcpAgent {
   }
 
   /** A turn waiting for the session to be idle: a queued user message, else a custom one's trigger. */
-  private pumpPending(s: HarnessSession): void {
+  private pumpPending(s: LightAgentSession): void {
     if (s.running || s.turnActive) return;
     if (s.pendingCustomStarts.length > 0) {
       const m = s.pendingCustomStarts[0];
@@ -1150,7 +1150,7 @@ export class AcpAgent {
   }
 
   /** A follow-up an extension sent while a turn ran starts after it. */
-  private pumpFollowUps(s: HarnessSession): void {
+  private pumpFollowUps(s: LightAgentSession): void {
     if (s.running || s.turnActive || s.followUps.length === 0) return;
     const q = s.followUps[0];
     s.followUps.splice(0, 1);
@@ -1158,7 +1158,7 @@ export class AcpAgent {
   }
 
   /** A turn: the model asked with `text`, its events to the client, the prompts `ids` answered at its end. */
-  private startTurn(s: HarnessSession, text: string, ids: string[], images: Part[], skipUser = false): void {
+  private startTurn(s: LightAgentSession, text: string, ids: string[], images: Part[], skipUser = false): void {
     s.running = true;
     s.turnActive = true;
     s.promptIds = ids;
@@ -1179,7 +1179,7 @@ export class AcpAgent {
   }
 
   /** The extension's before_agent_start before the turn's first request. */
-  private async beforeTurn(s: HarnessSession, text: string, images: Part[], ext: ExtSession): Promise<void> {
+  private async beforeTurn(s: LightAgentSession, text: string, images: Part[], ext: ExtSession): Promise<void> {
     const attached: Record<string, unknown>[] = [];
     for (const image of images) attached.push({ type: "image", data: image.data, mimeType: image.mediaType });
     const answer = await ext.beforeAgentStart(text, attached, s.loop.system.join("\n\n"), this.extContext(s, s.abort));
@@ -1188,14 +1188,14 @@ export class AcpAgent {
     await ext.agentStart(this.extContext(s, s.abort));
   }
 
-  private turnFailed(s: HarnessSession, err: unknown): void {
+  private turnFailed(s: LightAgentSession, err: unknown): void {
     const end = new TurnEnd();
     end.stopReason = FAILED;
     end.error = err instanceof Error ? err.message : "the turn failed";
     this.turnEnded(s, end);
   }
 
-  private runTurn(s: HarnessSession, text: string, skipUser = false): void {
+  private runTurn(s: LightAgentSession, text: string, skipUser = false): void {
     const listener = this.listenerFor(s);
     // The session's MCP tools first, when they are still being listed.
     s.toolsReady.then(
@@ -1205,7 +1205,7 @@ export class AcpAgent {
   }
 
   /** `/name args` for an extension's command: the handler runs instead of a turn, the prompt answered when it settles. */
-  private async runExtensionCommand(s: HarnessSession, idText: string, command: ExtCommand, args: string): Promise<void> {
+  private async runExtensionCommand(s: LightAgentSession, idText: string, command: ExtCommand, args: string): Promise<void> {
     if (s.running) {
       this.said(s, idText, "A turn is running: try the command when it ends.");
       return;
@@ -1225,7 +1225,7 @@ export class AcpAgent {
   }
 
   /** The loop's events to the client and the session's file. */
-  private listenerFor(s: HarnessSession): LoopListener {
+  private listenerFor(s: LightAgentSession): LoopListener {
     const listener = new LoopListener();
     listener.onText = (messageId: string, delta: string) => this.server.notify("session/update", chunkUpdate(s.id, "agent_message_chunk", messageId, delta));
     listener.onThinking = (messageId: string, delta: string) => this.server.notify("session/update", chunkUpdate(s.id, "agent_thought_chunk", messageId, delta));
@@ -1270,7 +1270,7 @@ export class AcpAgent {
   }
 
   /** `/compact [hint]`: everything so far summarized, the summary the context from now on; a prompt arriving meanwhile starts a turn after. */
-  private compactRequested(s: HarnessSession, idText: string, hint: string): void {
+  private compactRequested(s: LightAgentSession, idText: string, hint: string): void {
     if (s.running) {
       this.said(s, idText, "A turn is running: /compact when it ends.");
       return;
@@ -1303,7 +1303,7 @@ export class AcpAgent {
   }
 
   /** The turn is over: its extensions hear agent_end, every prompt of it is answered, then agent_settled; the first turn that ended well names the session. */
-  private async turnEnded(s: HarnessSession, end: TurnEnd): Promise<void> {
+  private async turnEnded(s: LightAgentSession, end: TurnEnd): Promise<void> {
     s.running = false;
     s.turnActive = false;
     const ids = s.promptIds;
@@ -1344,7 +1344,7 @@ export class AcpAgent {
   }
 
   /** The session's title from the model, from its opening; `idText` is a `/title` prompt to answer with the outcome. */
-  private entitle(s: HarnessSession, idText: string | null): void {
+  private entitle(s: LightAgentSession, idText: string | null): void {
     const first = firstExchange(s.loop.messages);
     if (first[0].length === 0) {
       if (idText !== null) this.said(s, idText, "Nothing to name yet: send a message first.");
@@ -1362,21 +1362,21 @@ export class AcpAgent {
     );
   }
 
-  private setTitle(s: HarnessSession, title: string): void {
+  private setTitle(s: LightAgentSession, title: string): void {
     s.title = title;
     s.titled = true;
     this.note(s, TITLE, title);
   }
 
   /** pi.setSessionName: the title entry `/title words` writes, and a session_info_update for the client. */
-  private setSessionName(s: HarnessSession, name: string): void {
+  private setSessionName(s: LightAgentSession, name: string): void {
     const title = name.replace(/[\r\n]+/g, " ").trim();
     this.setTitle(s, title);
     this.server.notify("session/update", sessionInfoUpdate(s.id, title));
   }
 
   /** `/title <words>` names the session so; `/title` alone asks the model again. */
-  private retitle(s: HarnessSession, idText: string, words: string): void {
+  private retitle(s: LightAgentSession, idText: string, words: string): void {
     if (words.length > 0) {
       if (s.file !== null && s.file.leaf.length === 0) {
         this.said(s, idText, "Nothing to name yet: send a message first.");
@@ -1390,7 +1390,7 @@ export class AcpAgent {
   }
 
   /** A line of the agent's as the answer to prompt `idText`, outside the conversation. */
-  private said(s: HarnessSession, idText: string, text: string): void {
+  private said(s: LightAgentSession, idText: string, text: string): void {
     this.server.notify("session/update", chunkUpdate(s.id, "agent_message_chunk", "note-" + idText, text));
     this.server.answer(idText, '{"stopReason":"end_turn","usage":{"inputTokens":0,"outputTokens":0}}');
   }
@@ -1401,7 +1401,7 @@ export class AcpAgent {
   }
 
   /** What a request cost: what the provider said, else the model's prices applied (below 0: unknown). */
-  private costOf(s: HarnessSession, usage: Usage): number {
+  private costOf(s: LightAgentSession, usage: Usage): number {
     if (usage.reportedCost >= 0) return usage.reportedCost;
     const m = this.registry.model(s.loop.model);
     return m !== null ? costUsd(m, usage.input, usage.output, usage.cacheRead, usage.cacheWrite) : -1;

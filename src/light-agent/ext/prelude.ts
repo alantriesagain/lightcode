@@ -7,7 +7,7 @@
 import { buildPrelude } from "@lightstart/plugins/prelude.ts";
 
 /** The theme a plugin's top level sees: the fields the builder reads, and the names plugins use. */
-const HARNESS_THEME = '{"dim":"#666666","ok":"#5fd75f","bad":"#ff5f5f","warn":"#ffd75f","think":"#878787","link":"#5fafff","code":"#c0c0c0","prompt":"#ffffff","selected":"#303030","shown":"#202020","fresh":"#ffffff","band":"#101010","marks":{},"frames":["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"],"tick":80}';
+const LIGHT_AGENT_THEME = '{"dim":"#666666","ok":"#5fd75f","bad":"#ff5f5f","warn":"#ffd75f","think":"#878787","link":"#5fafff","code":"#c0c0c0","prompt":"#ffffff","selected":"#303030","shown":"#202020","fresh":"#ffffff","band":"#101010","marks":{},"frames":["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"],"tick":80}';
 
 /** A plugin's `agent` part over the engine: evaluated after light's prelude, in the same context. */
 const AGENT_RUNTIME: string = `"use strict";
@@ -348,4 +348,4 @@ const AGENT_RUNTIME: string = `"use strict";
 })();`;
 
 /** The prelude of a plugin engine: light's `__lightcodeBase`, then the light agent's `lightcode` and agent. */
-export const EXT_PRELUDE: string = buildPrelude("__lightcodeBase", HARNESS_THEME, "") + "\n" + AGENT_RUNTIME;
+export const EXT_PRELUDE: string = buildPrelude("__lightcodeBase", LIGHT_AGENT_THEME, "") + "\n" + AGENT_RUNTIME;

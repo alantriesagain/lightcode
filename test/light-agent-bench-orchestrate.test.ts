@@ -1,7 +1,7 @@
 // node-only
 // The orchestration benchmark's parts the test can reach without a model: its tasks load and their
 // repositories assemble (each part in a subfolder the prompt names); each part's check fails on the
-// assembled repository and passes with the part's solution; the measures read a fake harness
+// assembled repository and passes with the part's solution; the measures read a fake light agent
 // session, a fake Claude transcript and a fake opencode export and session list; the done signal
 // reads a sample log; a record round-trips; the report draws its tables. The pty run itself needs
 // dist/lightcode and a real orchestrator, so it is not run here.
@@ -12,7 +12,7 @@ import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { OrchestrateRecord } from "../src/light-agent/bench/orchestrate/record.ts";
 import { reportText } from "../src/light-agent/bench/orchestrate/report.ts";
-import { SubagentUse, pendingBackground, readClaudeTranscript, readHarnessSession, readLogSignal, subagentFromExport, subagentSessions } from "../src/light-agent/bench/orchestrate/measures.ts";
+import { SubagentUse, pendingBackground, readClaudeTranscript, readLightAgentSession, readLogSignal, subagentFromExport, subagentSessions } from "../src/light-agent/bench/orchestrate/measures.ts";
 import { PartVerdict, assembleRepo, checkParts, copySolutions, loadTasks } from "../src/light-agent/bench/orchestrate/tasks.ts";
 import { SetupSpec, createSetup } from "../src/light-agent/bench/orchestrate/setup.ts";
 
@@ -59,15 +59,15 @@ const main = (): void => {
   const tasksConfig = acp !== null ? recordOf(acp["tasks"]) : null;
   const targets = tasksConfig !== null ? recordOf(tasksConfig["targets"]) : null;
   const deepseek = targets !== null ? recordOf(targets["deepseek"]) : null;
-  eq("its config names the orchestrator, the harness model and the target", [config !== null ? str(config["agent"]) : "", config !== null ? str(recordOf(config["lightAgent"])?.["model"]) : "", deepseek !== null ? str(deepseek["agent"]) + " " + str(deepseek["model"]) : "", tasksConfig !== null && tasksConfig["replaceClaudeSubagents"] === true ? "replaced" : ""].join(","), "light-agent,opencode-go/deepseek-v4.1-flash,opencode opencode-go/deepseek-v4.1-flash,replaced");
+  eq("its config names the orchestrator, the light agent model and the target", [config !== null ? str(config["agent"]) : "", config !== null ? str(recordOf(config["lightAgent"])?.["model"]) : "", deepseek !== null ? str(deepseek["agent"]) + " " + str(deepseek["model"]) : "", tasksConfig !== null && tasksConfig["replaceClaudeSubagents"] === true ? "replaced" : ""].join(","), "light-agent,opencode-go/deepseek-v4.1-flash,opencode opencode-go/deepseek-v4.1-flash,replaced");
   ok("the folder is trusted", listOf(JSON.parse(readFileSync(join(setup.store, "trusted.json"), "utf8"))).includes(setup.folder));
   ok("a key is linked, never copied", !existsSync(join(setup.store, "auth.json")) || lstatSync(join(setup.store, "auth.json")).isSymbolicLink());
   rmSync(setup.folder, { recursive: true, force: true });
   rmSync(setup.store, { recursive: true, force: true });
 
-  const harness = readHarnessSession(readFileSync(join(cwd, "test", "harness", "fixtures", "orchestrate-harness-session.jsonl"), "utf8"));
-  eq("a harness session: its usage entries", [harness.usage.requests, harness.usage.input, harness.usage.output, harness.usage.cacheRead, harness.usage.cacheWrite, harness.usage.costUsd.toFixed(3)].join(","), "2,300,70,40,5,0.003");
-  eq("a harness session: its own edits, writes and Task calls", [harness.edits, harness.writes, harness.taskCalls, harness.taskBackground, harness.backgroundIds.join("+")].join(","), "1,1,2,1,call_1");
+  const harness = readLightAgentSession(readFileSync(join(cwd, "test", "harness", "fixtures", "orchestrate-harness-session.jsonl"), "utf8"));
+  eq("a light agent session: its usage entries", [harness.usage.requests, harness.usage.input, harness.usage.output, harness.usage.cacheRead, harness.usage.cacheWrite, harness.usage.costUsd.toFixed(3)].join(","), "2,300,70,40,5,0.003");
+  eq("a light agent session: its own edits, writes and Task calls", [harness.edits, harness.writes, harness.taskCalls, harness.taskBackground, harness.backgroundIds.join("+")].join(","), "1,1,2,1,call_1");
 
   const claude = readClaudeTranscript(readFileSync(join(cwd, "test", "harness", "fixtures", "orchestrate-claude-session.jsonl"), "utf8"));
   eq("a Claude transcript: its assistant usage and result cost", [claude.usage.requests, claude.usage.input, claude.usage.output, claude.usage.cacheRead, claude.usage.cacheWrite, claude.usage.costUsd.toFixed(3)].join(","), "2,14,5,6,2,0.010");

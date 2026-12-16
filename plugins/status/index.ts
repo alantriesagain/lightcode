@@ -540,7 +540,7 @@ lightcode.plugin({
     api.on("approvalChanged", () => {
       for (const t of tables) t.refresh();
     });
-    // A changed harness config (a target's model or effort) redraws the subagents cells.
+    // A changed project config (a target's model or effort) redraws the subagents cells.
     api.on("harnessChanged", () => {
       for (const t of tables) t.refresh();
     });

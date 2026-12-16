@@ -59,7 +59,7 @@ export class RecordedCall {
 }
 
 /** The orchestrator's own session as the session file records it. */
-export class HarnessMeasures {
+export class LightAgentMeasures {
   usage = new TokenUse();
   edits = 0;
   writes = 0;
@@ -101,8 +101,8 @@ const taskInput = (inputJson: string): Record<string, unknown> | null => {
 };
 
 /** A light agent session file read: its usage entries, its tool calls and its background Task runs. */
-export const readHarnessSession = (text: string): HarnessMeasures => {
-  const out = new HarnessMeasures();
+export const readLightAgentSession = (text: string): LightAgentMeasures => {
+  const out = new LightAgentMeasures();
   for (const line of text.split("\n")) {
     const r = parseLine(line);
     if (r === null) continue;
@@ -139,7 +139,7 @@ export const readHarnessSession = (text: string): HarnessMeasures => {
 };
 
 /** The orchestrator's own Claude Code transcript: its usage, its cost, its calls and its Task runs. */
-export class ClaudeMeasures extends HarnessMeasures {
+export class ClaudeMeasures extends LightAgentMeasures {
   constructor() {
     super();
   }

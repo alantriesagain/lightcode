@@ -43,10 +43,10 @@ by path, Claude's tool calls and subagents in a column of their own, and the cod
 the file Claude edits with its changes against HEAD). The first run welcomes you and asks which
 agent to talk to, which model, and which keys to use (default, emacs, vi). A folder is used once you
 trust it: the first launch there asks, with what the folder carries, as Claude Code does. A folder's
-`.lightcode/` is its harness: plugins, a prompt appended to the agent's, a config over the user's,
+`.lightcode/` is its project folder: plugins, a prompt appended to the agent's, a config over the user's,
 run once the folder is trusted; `/harness init` writes its skeleton and a skill, and the agent
 reshapes lightcode from inside through lightcode's own tools (`PLUGINS.md`, "The
-harness"):
+project folder"):
 
 ```
 pnpm light install                      # builds it, installs it as `lightcode` in ~/.local/bin and its plugins in ~/.lightcode/plugins; then `lightcode` in any folder
@@ -349,7 +349,7 @@ forward and `lightcode --relay` on the worker holds the key.
 Its tools are named as Claude Code names them: Read, Write, Edit, Bash, Grep, Glob, LS, Skill,
 WebFetch, WebSearch and Task (a subagent: the task run as a session of its own on the same model,
 its report the call's result), and lightcode's own over its MCP server (AskUser and PresentPlan in the
-request panel, the harness folder's tools). It asks no permission: every call runs, as in pi,
+request panel, the project folder's tools). It asks no permission: every call runs, as in pi,
 but those `permissions.deny` in config.json refuses (the user's and a trusted project's, in Claude
 Code's syntax: `Bash(git push *)`, `Read(./.env)`, `Edit(/etc/**)`, `WebFetch(domain:example.com)`,
 a tool's name, `mcp__lightcode__reload`). Plan

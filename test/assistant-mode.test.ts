@@ -70,7 +70,7 @@ const main = async (): Promise<void> => {
 
   w.host.kernel.stop();
   w.js.stopWatching();
-  w.host.harness.stopWatching();
+  w.host.projectFolder.stopWatching();
   w.host.workspace.close();
 
   // --prompt: sent once, as the session's first message.
@@ -90,7 +90,7 @@ const main = async (): Promise<void> => {
   eq("--prompt sends it once", agent.sent.join("|"), "the first message");
   prompted.host.kernel.stop();
   prompted.js.stopWatching();
-  prompted.host.harness.stopWatching();
+  prompted.host.projectFolder.stopWatching();
   prompted.host.workspace.close();
   rmSync(promptFolder, { recursive: true, force: true });
 

@@ -15,13 +15,13 @@ import { AcpAgent } from "../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { ExtensionsRegistry } from "../src/light-agent/ext/extensions.ts";
 import { ModelClient, ModelRequest } from "../src/light-agent/model/client.ts";
 import { ModelInfo } from "../src/light-agent/model/registry.ts";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { HarnessPaths } from "../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../src/light-agent/paths.ts";
 import { SessionStore } from "../src/light-agent/session/store.ts";
 import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
@@ -47,13 +47,13 @@ const notifyStarting = async (rig: Rig, prefix: string): Promise<string> => {
 
 class Rig {
   folder = "";
-  /** `folder` as the harness names it: its links resolved, which the session's commands and files use. */
+  /** `folder` as the light agent names it: its links resolved, which the session's commands and files use. */
   real = "";
   home = "";
   out: string[] = [];
   client: FakeClient | null = null;
   agent: AcpAgent | null = null;
-  paths: HarnessPaths | null = null;
+  paths: LightAgentPaths | null = null;
   server: AcpServer;
   private readonly encoder = new TextEncoder();
   private n = 0;
@@ -62,12 +62,12 @@ class Rig {
     this.folder = mkdtempSync(join(tmpdir(), "harness-ext-"));
     this.real = realpathSync(this.folder);
     this.home = join(this.folder, "home");
-    this.paths = new HarnessPaths(this.home);
+    this.paths = new LightAgentPaths(this.home);
     openLog(join(this.folder, "log.txt"));
     const server = new AcpServer();
     this.server = server;
     server.sink = (line: string) => this.out.push(line);
-    const config = new HarnessConfig();
+    const config = new LightAgentConfig();
     const registry = registryFor(config, true);
     this.client = FakeClient.fromText(fixture);
     this.agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(this.folder, "auth.json")), "node", this.client), new ToolSet(builtInTools()), registry, config, "test", "linux", this.paths, builtins);
@@ -692,11 +692,11 @@ const main = async (): Promise<void> => {
     rig.close();
   }
 
-  // A plugin with only activate makes no engine: the harness runs agent parts alone.
+  // A plugin with only activate makes no engine: the light agent runs agent parts alone.
   {
     const folder = mkdtempSync(join(tmpdir(), "harness-plugin-activate-"));
     const root = join(folder, "home");
-    const paths = new HarnessPaths(root);
+    const paths = new LightAgentPaths(root);
     mkdirSync(join(root, "plugins"), { recursive: true });
     writeFileSync(join(root, "plugins", "ext.js"), 'lightcode.plugin({ id: "ext", activate(api) {} });');
     const one = new ExtensionsRegistry(paths).forSession(folder, true);
@@ -719,7 +719,7 @@ const main = async (): Promise<void> => {
   {
     const folder = mkdtempSync(join(tmpdir(), "harness-plugin-off-"));
     const root = join(folder, "home");
-    const paths = new HarnessPaths(root);
+    const paths = new LightAgentPaths(root);
     mkdirSync(join(root, "plugins"), { recursive: true });
     writeFileSync(join(root, "plugins", "ext.js"), 'lightcode.plugin({ id: "ext", agent(agent) { agent.registerCommand("off", { handler() {} }); } });');
     writeFileSync(join(root, "config.json"), '{"plugins":{"ext":false}}');
@@ -775,7 +775,7 @@ const main = async (): Promise<void> => {
   // No file, no engine; the same pair stays one.
   {
     const folder = mkdtempSync(join(tmpdir(), "harness-ext-empty-"));
-    const registry = new ExtensionsRegistry(new HarnessPaths(join(folder, "home")));
+    const registry = new ExtensionsRegistry(new LightAgentPaths(join(folder, "home")));
     const one = registry.forSession(folder, true);
     const two = registry.forSession(folder, true);
     ok("no extension file makes no engine, and the pair stays one", one.engine === null && one === two);
@@ -805,7 +805,7 @@ const main = async (): Promise<void> => {
     const out2: string[] = [];
     const server2 = new AcpServer();
     server2.sink = (line: string) => out2.push(line);
-    const config = new HarnessConfig();
+    const config = new LightAgentConfig();
     const registry = registryFor(config, true);
     const agent2 = new AcpAgent(server2, new ModelClient(registry, new Auth(join(rig.folder, "auth.json")), "node", FakeClient.fromText('{"match":"hello","text":"Again."}')), new ToolSet(builtInTools()), registry, config, "test", "linux", rig.paths!);
     agent2.receive(new Incoming("session/load", { sessionId: sid, cwd: rig.folder, mcpServers: [] }, "1"));

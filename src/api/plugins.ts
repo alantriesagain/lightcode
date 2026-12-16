@@ -1,12 +1,12 @@
 // The plugin API's `plugins` and `harness` calls, answered for the runtime (runtime.ts dispatches by
 // namespace), for the harness plugin's tools: the plugins as the runtime holds them, a file
 // reloaded, a source checked in a context of its own with nothing registered, the plugin guide and
-// the API's types the binary carries (js/docs.ts, generated), and the project's harness folder.
+// the API's types the binary carries (js/docs.ts, generated), and the project folder.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { PLUGIN_GUIDE, PLUGIN_TYPES } from "../runtime/docs.ts";
 import { HostAnswer, HostHandler, JsEngine, OK } from "@lightstart/plugins/engine.ts";
-import { mergeColumns, mergePlugins } from "../services/harness.ts";
+import { mergeColumns, mergePlugins } from "../services/project-folder.ts";
 import { str, strs, json, answer, answerText, objectText, refuse, listText } from "./values.ts";
 
 /** How a checked file's calls are answered: its registrations recorded, every other call refused (nothing runs). */
@@ -98,9 +98,9 @@ export const answerPlugins = (rt: JsRuntime, name: string, a: unknown[]): HostAn
     case "plugins.api":
       return answerText(objectText(["guide", "types"], [json(PLUGIN_GUIDE), json(PLUGIN_TYPES)]));
     case "harness.init":
-      return answer(h.harness.init());
+      return answer(h.projectFolder.init());
     case "harness.info": {
-      const hz = h.harness;
+      const hz = h.projectFolder;
       const cfg = hz.config();
       const summary = hz.summary();
       const project = objectText(["plugins", "columns", "permissions"], [json(cfg.plugins), json(cfg.columns), json(cfg.permissions)]);

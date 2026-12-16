@@ -15,10 +15,10 @@ import { AcpAgent } from "../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { ModelClient } from "../src/light-agent/model/client.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
-import { HarnessPaths } from "../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../src/light-agent/paths.ts";
 import { Entry } from "../src/light-agent/session/entries.ts";
 import { SessionStore } from "../src/light-agent/session/store.ts";
 import { ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
@@ -42,9 +42,9 @@ const main = async (): Promise<void> => {
   const server = new AcpServer();
   const out: string[] = [];
   server.sink = (line: string) => out.push(line);
-  const config = new HarnessConfig();
+  const config = new LightAgentConfig();
   const registry = registryFor(config, true);
-  const agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(FIXTURE)), new ToolSet(builtInTools()), registry, config, "test", "linux", new HarnessPaths(join(folder, "home")));
+  const agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(FIXTURE)), new ToolSet(builtInTools()), registry, config, "test", "linux", new LightAgentPaths(join(folder, "home")));
   let n = 0;
   const send = (method: string, params: unknown, notification = false): string => {
     const id = notification ? "" : String(++n);
@@ -134,7 +134,7 @@ const main = async (): Promise<void> => {
   ok("an unknown method", taken()[0].includes('"code":-32601'));
 
   // The session's file: every message, the model it started on, the changes, the title the first turn brought.
-  const paths = new HarnessPaths(join(folder, "home"));
+  const paths = new LightAgentPaths(join(folder, "home"));
   const store = new SessionStore(paths.sessionsDir(folder));
   await until(() => agent.titleOf(sid).length > 0);
   const kinds = readFileSync(store.pathOf(sid), "utf8").split("\n").filter((l) => l.length > 0).map((l) => Entry.parse(l)).map((e) => (e === null ? "?" : e.kind === "message" ? e.role[0] + e.id : e.kind + (e.value.length > 0 ? ":" + e.value : "")));

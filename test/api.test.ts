@@ -108,14 +108,14 @@ eq(
   PANEL_SLOTS.join(","),
 );
 
-// The agent API's three sides agree: the harness prelude's agentFor and ctxOf, and lightcode.d.ts's
+// The agent API's three sides agree: the light agent prelude's agentFor and ctxOf, and lightcode.d.ts's
 // AgentApi, AgentContext and AgentUi.
 const interfaceNames = (name: string): string[] => {
   const at = dts.indexOf("interface " + name + " {");
   return at >= 0 ? namesIn(blockAt(dts, dts.indexOf("{", at)), /^ {4}([a-zA-Z]\w*)\??[(:]/gm) : [];
 };
 const agentAt = EXT_PRELUDE.indexOf("const agentFor =");
-ok("the harness prelude defines agentFor and ctxOf", agentAt >= 0 && EXT_PRELUDE.indexOf("const ctxOf =") >= 0);
+ok("the light agent prelude defines agentFor and ctxOf", agentAt >= 0 && EXT_PRELUDE.indexOf("const ctxOf =") >= 0);
 const agentFor = blockAt(EXT_PRELUDE, EXT_PRELUDE.indexOf("{", EXT_PRELUDE.indexOf("=> (", agentAt)));
 const apiNames = namesIn(agentFor, /^ {4}([a-zA-Z]\w*)\s*:/gm);
 const ctxAt = EXT_PRELUDE.indexOf("const ctxOf =");

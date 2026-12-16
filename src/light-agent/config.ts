@@ -14,7 +14,7 @@ import { rulesIn } from "./tools/permissions.ts";
 import { listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { ADAPTIVE, BUDGET, EFFORT, ModelInfo, ModelRegistry, NO_THINKING, OPENAI_API, Provider, TOGGLE, effortsFor } from "./model/registry.ts";
 
-export class HarnessConfig {
+export class LightAgentConfig {
   /** `provider/model`; "" for the first model the registry offers. */
   model = "";
   effort = "";
@@ -34,8 +34,8 @@ export class HarnessConfig {
   denyRules: string[] = [];
 
   /** The section as config.json at `path` has it; defaults where it says nothing. */
-  static read(path: string): HarnessConfig {
-    const c = new HarnessConfig();
+  static read(path: string): LightAgentConfig {
+    const c = new LightAgentConfig();
     c.denyRules = rulesIn(path);
     const root = recordOf(parseJson(readTextOr(path, "{}")));
     const section = root !== null ? (recordOf(root["lightAgent"]) ?? recordOf(root["harness"])) : null;

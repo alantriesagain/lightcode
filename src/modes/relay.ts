@@ -4,9 +4,9 @@
 import { BUILD } from "../build.ts";
 import { log, nameLog, openLogIn } from "@lightstart/lib/log.ts";
 import { Auth } from "../light-agent/auth.ts";
-import { HarnessConfig } from "../light-agent/config.ts";
+import { LightAgentConfig } from "../light-agent/config.ts";
 import { ModelRegistry } from "../light-agent/model/registry.ts";
-import { HarnessPaths } from "../light-agent/paths.ts";
+import { LightAgentPaths } from "../light-agent/paths.ts";
 import { Relay, RelayOptions } from "../services/relay.ts";
 import { Store } from "../services/store.ts";
 
@@ -49,8 +49,8 @@ export const main = async (argv: readonly string[]): Promise<number> => {
     console.error("lightcode relay: " + (err instanceof Error ? err.message : String(err)));
     return 2;
   }
-  const paths = new HarnessPaths(Store.defaultRoot());
-  const config = HarnessConfig.read(paths.configPath());
+  const paths = new LightAgentPaths(Store.defaultRoot());
+  const config = LightAgentConfig.read(paths.configPath());
   const registry = ModelRegistry.builtIn();
   config.addProviders(registry);
   const auth = new Auth(paths.authPath());

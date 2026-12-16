@@ -425,7 +425,7 @@ export class Store {
     return c;
   }
 
-  /** Whether the user trusts `folder`: the agent works there, and its own harness (.lightcode) runs. */
+  /** Whether the user trusts `folder`: the agent works there, and its own project folder (.lightcode) runs. */
   trusted(folder: string): boolean {
     return this.trustStore.trusted(folder);
   }

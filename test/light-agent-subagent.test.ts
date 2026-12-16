@@ -9,14 +9,14 @@ import { AcpAgent } from "../src/light-agent/acp/agent.ts";
 import { AcpServer, Incoming } from "../src/light-agent/acp/server.ts";
 import { Auth } from "../src/light-agent/auth.ts";
 import { registryFor } from "../src/light-agent/cli.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { Abort } from "../src/light-agent/loop/abort.ts";
 import { LoopListener } from "../src/light-agent/loop/listener.ts";
 import { AgentLoop, LoopSession } from "../src/light-agent/loop/loop.ts";
 import { ModelClient } from "../src/light-agent/model/client.ts";
 import { FakeClient } from "../src/light-agent/model/fake.ts";
 import { Usage } from "../src/light-agent/model/message.ts";
-import { HarnessPaths } from "../src/light-agent/paths.ts";
+import { LightAgentPaths } from "../src/light-agent/paths.ts";
 import { ToolOutcome, ToolSet, builtInTools } from "../src/light-agent/tools/tool.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "./support/until.ts";
@@ -33,7 +33,7 @@ const FIXTURE = [
 const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "harness-sub-"));
   writeFileSync(join(folder, "a.txt"), "port = 8443\n");
-  const config = new HarnessConfig();
+  const config = new LightAgentConfig();
   const registry = registryFor(config, true);
   const client = new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(FIXTURE));
   const loop = new AgentLoop(client, new ToolSet(builtInTools()));
@@ -58,7 +58,7 @@ const main = async (): Promise<void> => {
   const server = new AcpServer();
   const out: string[] = [];
   server.sink = (line: string) => out.push(line);
-  const agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(FIXTURE)), new ToolSet(builtInTools()), registry, config, "test", "linux", new HarnessPaths(join(folder, "home")));
+  const agent = new AcpAgent(server, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", FakeClient.fromText(FIXTURE)), new ToolSet(builtInTools()), registry, config, "test", "linux", new LightAgentPaths(join(folder, "home")));
   agent.receive(new Incoming("session/new", { cwd: folder, mcpServers: [] }, "1"));
   const sid = /"sessionId":"([^"]+)"/.exec(out[0])?.[1] ?? "";
   agent.receive(new Incoming("session/prompt", { sessionId: sid, prompt: [{ type: "text", text: "delegate it" }] }, "2"));

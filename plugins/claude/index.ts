@@ -70,7 +70,7 @@ const SKIP_RECORDS = ['{"type":"file-history-snapshot"', '{"type":"file-history-
 const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: string, keepSubagents: boolean): lightcode.AgentAdapter => {
   let proc: lightcode.ProcessHandle | null = null;
   let processes = 0;
-  /** lightcode's MCP server as this plugin's agent sees it, and whether the CLI restarts at the turn's end to pick up a change to the harness. */
+  /** lightcode's MCP server as this plugin's agent sees it, and whether the CLI restarts at the turn's end to pick up a change to the project folder. */
   let server: { url: string; headers: { name: string; value: string }[]; tools: { name: string; category: string }[]; file: string } | null = null;
   let restartWanted = false;
   /** The permission prompts open in the request panel, by the CLI's request id, with the folder each may add ("" for none, else as shown); the calls the user allowed for the session (tool and argument), or every call (`allowAll`); the folders added to the session's, given again to each start. */
@@ -462,7 +462,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     );
   };
 
-  /** Stop the CLI between turns so the next message starts it again with what changed (its tools, the harness), on the same session. */
+  /** Stop the CLI between turns so the next message starts it again with what changed (its tools, the project folder), on the same session. */
   const restart = (): void => {
     restartWanted = false;
     const p = proc;
@@ -476,7 +476,7 @@ const claudeAgent = (api: lightcode.Api, id: string, projects: string, config: s
     if (sid.length > 0) resumed = sid;
     emit({ type: "process", state: "ended" });
     flush();
-    api.note("claude stopped to pick up the harness" + (sid.length > 0 ? "; resumes " + sid + " on the next message" : ""));
+    api.note("claude stopped to pick up the project folder" + (sid.length > 0 ? "; resumes " + sid + " on the next message" : ""));
   };
 
   /** The CLI to start: `--claude`'s path, one on PATH, the installer's default, else the bare name. */

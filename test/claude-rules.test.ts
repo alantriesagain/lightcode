@@ -1,5 +1,5 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The claude-rules plugin's agent part over the harness: the Markdown files of the session
+// The claude-rules plugin's agent part over the light agent: the Markdown files of the session
 // folder's .claude/rules/ reach the model in the system prompt, each under a heading with its
 // file name, and a folder without that directory leaves the system prompt alone.
 import { mkdirSync, writeFileSync } from "node:fs";

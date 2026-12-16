@@ -63,7 +63,7 @@ prefers `session/resume` and drops the updates a `session/load` replays. The fol
 is the records' (`sessionsOfFolder`, every agent, newest first), with the chosen agent's own list
 appended only for sessions lightcode never recorded. The agents' own transcripts
 (`~/.claude/projects`, `~/.lightcode/harness/sessions`) are still where each agent keeps its file,
-and `meta.json` points at them; they are read on resume only when the record has no transcript. A folder's `.lightcode/` stays its harness (plugins, `prompt.md`,
+and `meta.json` points at them; they are read on resume only when the record has no transcript. A folder's `.lightcode/` stays its project folder (plugins, `prompt.md`,
 `config.json`); its `sessions.jsonl`, `skills.jsonl` and `history.jsonl` are imported once into the
 records (`records.ts`, a marker under `records/imported/`) and left in place. `RECORDS.md` is the
 generated guide to all of it.
@@ -224,7 +224,7 @@ folder is trusted.
 `lightcode --assistant` opens lightcode as the user's assistant: the interface as usual, in the
 assistant's own folder, with the run's assistant flag set. The folder is `<store>/assistant/`, made
 and trusted on first use (`src/services/assistant.ts`); `--assistant` cannot be combined with
-`--dir`. Its harness gets `{"assistant": {"enabled": true}}` merged into a `config.json` the user may
+`--dir`. Its project folder gets `{"assistant": {"enabled": true}}` merged into a `config.json` the user may
 have edited, and a `prompt.md` written when there is none; an edited prompt and the user's keys are
 kept.
 

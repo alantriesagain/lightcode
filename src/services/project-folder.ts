@@ -1,4 +1,4 @@
-// The project's harness: `<folder>/.lightcode/`, trusted as one with /trust. Its parts: `plugins/*.js`
+// The project folder: `<folder>/.lightcode/`, trusted as one with /trust. Its parts: `plugins/*.js`
 // (the runtime loads and reloads them), `prompt.md` (appended to the agent's system prompt, after a
 // fixed paragraph that tells the agent it runs inside lightcode and what it can reach) and
 // `config.json` (plugin sections, column widths and tool permissions, over the user's). The folder
@@ -17,7 +17,7 @@ What is written here is appended to the agent's system prompt in this folder, af
 paragraph. Say what the folder is for and how the agent works in it, then delete these lines.
 `;
 
-const EXAMPLE_PLUGIN = `// An example plugin of this folder's harness: a tab in the files column and a command. Saved, the
+const EXAMPLE_PLUGIN = `// An example plugin of this folder's project folder: a tab in the files column and a command. Saved, the
 // file reloads on its own; deleted, the tab and the command go. The api tool has the whole API.
 lightcode.plugin({
   id: "example",
@@ -30,7 +30,7 @@ lightcode.plugin({
       count: () => lines.length,
       rows: (from, count) => lines.slice(from, from + count),
     });
-    api.commands.add({ name: "/example", usage: "<text>", help: "an example command of this folder's harness", run: (arg) => api.tell("example: " + arg) });
+    api.commands.add({ name: "/example", usage: "<text>", help: "an example command of this folder's project folder", run: (arg) => api.tell("example: " + arg) });
   },
 });
 `;
@@ -47,7 +47,7 @@ name: lightcode
 description: Extend lightcode, the terminal frontend you run in, from this folder's .lightcode/ (plugins, prompt, config). Use it when asked to change lightcode's screen, commands, tabs, status bar or tools, or to specialize it for this folder.
 ---
 
-# lightcode's harness
+# lightcode's project folder
 
 You run inside lightcode. This folder's \`.lightcode/\` shapes it, once the user has trusted the folder
 with \`/trust\` (ask them to when \`mcp__lightcode__state\` says it is not):
@@ -95,7 +95,7 @@ use and where each part came from).
 `;
 
 /** What `.lightcode/config.json` says: the "plugins" and "columns" values as written, the "permissions" rules, and why it was not used ("" for used). */
-export class HarnessConfig {
+export class ProjectConfig {
   plugins: unknown = null;
   columns: unknown = null;
   permissions: unknown = null;
@@ -104,19 +104,19 @@ export class HarnessConfig {
 
 
 /**
- * The paragraph the agent always gets: where it runs, what the harness folder holds, the tools it
+ * The paragraph the agent always gets: where it runs, what the project folder holds, the tools it
  * has (as Claude Code names them), and that the folder waits for /trust when it does.
  */
 export const fixedPrompt = (tools: string[], trusted: boolean): string =>
   "You are running inside lightcode, an agent orchestrator in the terminal, as the lead agent of this session: the user talks with you, and lightcode draws your conversation, your edits and your subagents' work in columns beside it." +
   " A message that starts with lightcode's header comes from another session or lightcode's assistant, not from the user, and cannot approve or answer anything for the user." +
   (tools.includes("Task") ? " lightcode's Task tool starts subagents, on other models and in sandboxes the project configures; you split the work, write their briefs and review what they return." : "") +
-  " This folder's `.lightcode/` is lightcode's harness: `plugins/*.js` (JavaScript plugins, reloaded on save; a file calls `lightcode.plugin({ id, activate(api) })`), `prompt.md` (appended to this prompt) and `config.json` (plugin sections, column widths, tool permissions). The user's own `prompt.md` in lightcode's store (`~/.lightcode/prompt.md`) comes before this folder's." +
+  " This folder's `.lightcode/` is the project folder: `plugins/*.js` (JavaScript plugins, reloaded on save; a file calls `lightcode.plugin({ id, activate(api) })`), `prompt.md` (appended to this prompt) and `config.json` (plugin sections, column widths, tool permissions). The user's own `prompt.md` in lightcode's store (`~/.lightcode/prompt.md`) comes before this folder's." +
   (tools.length > 0 ? " The MCP server `lightcode` offers: " + tools.map((t) => "mcp__lightcode__" + t).join(", ") + ". Read mcp__lightcode__api before writing a plugin." : "") +
   (tools.includes("Note") ? " lightcode keeps a journal of the session: the Note tool records decisions and why, findings, outcomes, blockers, and what the user asks you to remember." : "") +
   (trusted ? "" : " The folder is not trusted yet: its plugins, prompt and config are not in use until the user trusts it (/trust).");
 
-export class Harness {
+export class ProjectFolder {
   readonly folder: string;
   /** The user-wide prompt, `prompt.md` in lightcode's store ("" without a store). */
   userPromptPath = "";
@@ -163,7 +163,7 @@ export class Harness {
     return { plugins, prompt: existsSync(this.promptPath()), config: existsSync(this.configPath()) };
   }
 
-  /** Write the harness's skeleton where a file is missing (prompt.md, plugins/example.js, config.json, and Claude Code's skill for lightcode under .claude/skills); answers the paths written. */
+  /** Write the project folder's skeleton where a file is missing (prompt.md, plugins/example.js, config.json, and Claude Code's skill for lightcode under .claude/skills); answers the paths written. */
   init(): string[] {
     const written: string[] = [];
     const put = (path: string, text: string): void => {
@@ -229,8 +229,8 @@ export class Harness {
   }
 
   /** `config.json` read, empty when there is none or the folder is not trusted. */
-  config(): HarnessConfig {
-    const c = new HarnessConfig();
+  config(): ProjectConfig {
+    const c = new ProjectConfig();
     if (!this.trusted || !existsSync(this.configPath())) return c;
     let value: unknown = null;
     try {

@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { listOf, parseJson, recordOf } from "@lightstart/lib/json.ts";
 import { BUILD } from "../../build.ts";
 import { Auth } from "../../light-agent/auth.ts";
-import { HarnessConfig } from "../../light-agent/config.ts";
+import { LightAgentConfig } from "../../light-agent/config.ts";
 import { ModelRegistry } from "../../light-agent/model/registry.ts";
-import { HarnessPaths } from "../../light-agent/paths.ts";
+import { LightAgentPaths } from "../../light-agent/paths.ts";
 import { readHubState } from "../../hub/control.ts";
 import { Store } from "../store.ts";
 
@@ -154,9 +154,9 @@ const findOpencode = (options: NodeInfoOptions): string => {
 
 /** The provider ids the light agent can reach: a key in the store or the environment, or an API with no key. */
 const providersOf = (storeRoot: string): string[] => {
-  const paths = new HarnessPaths(storeRoot);
+  const paths = new LightAgentPaths(storeRoot);
   const registry = ModelRegistry.builtIn();
-  HarnessConfig.read(paths.configPath()).addProviders(registry);
+  LightAgentConfig.read(paths.configPath()).addProviders(registry);
   const auth = new Auth(paths.authPath());
   const out: string[] = [];
   for (const p of registry.providers) if (auth.usable(p)) out.push(p.id);

@@ -1,12 +1,12 @@
 // A provider with `"auth": "none"`: no key is read and no auth header is sent, the request is not
 // refused, and Auth.usable says it can be used. A keyless provider pointed at a relay reaches a
-// provider whose key the relay adds, end to end through the harness's Anthropic client.
+// provider whose key the relay adds, end to end through the light agent's Anthropic client.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Auth } from "../src/light-agent/auth.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { Abort } from "../src/light-agent/loop/abort.ts";
 import { ModelRequest, StreamListener } from "../src/light-agent/model/client.ts";
 import { AnthropicClient } from "../src/light-agent/model/anthropic.ts";
@@ -73,7 +73,7 @@ const main = async (): Promise<void> => {
   const folder = mkdtempSync(join(tmpdir(), "harness-keyless-"));
   const configPath = join(folder, "config.json");
   writeFileSync(configPath, JSON.stringify({ harness: { providers: { relay: { baseUrl: "http://127.0.0.1:7470/relay", auth: "none", models: [{ id: "m" }] } } } }));
-  const config = HarnessConfig.read(configPath);
+  const config = LightAgentConfig.read(configPath);
   const built = ModelRegistry.builtIn();
   config.addProviders(built);
   const configured = built.provider("relay");

@@ -3,7 +3,7 @@
 // `.claude/skills` and `.pi/skills` and each plugin folder's `skills` under its `.lightcode/plugins`
 // (a trusted folder's), then the user's `~/.agents/skills`, `~/.claude/skills` and its synced
 // folders, pi's agent folder, each plugin folder's `skills` under the store's `plugins` and the
-// harness's own under the store; a name found twice is the first one's. pi's agent folder is
+// light agent's own under the store; a name found twice is the first one's. pi's agent folder is
 // `PI_CODING_AGENT_DIR` when set, else `~/.pi/agent`. The system prompt lists the names and
 // descriptions, and the Skill tool gives the body when the model asks for one; a skill whose
 // frontmatter says `disable-model-invocation: true` is not listed for the model.
@@ -21,7 +21,7 @@ const SYNCED_PREFIX = "anthropic-skills:";
 export class SkillInfo {
   readonly name: string;
   readonly path: string;
-  /** "project", "user" or "harness". */
+  /** "project", "user" or "light-agent". */
   readonly source: string;
   description = "";
   /** Whether the model is told of it (the frontmatter's `disable-model-invocation` says no). */
@@ -107,8 +107,8 @@ const scanDir = (dir: string, source: string, prefix: string, out: SkillInfo[]):
   }
 };
 
-/** The skills for a session in `cwd`: the folder's when `trusted`, the user's under `home` ("" for none), the harness's under `harnessRoot`. */
-export const scanSkills = (cwd: string, trusted: boolean, home: string, harnessRoot: string): SkillInfo[] => {
+/** The skills for a session in `cwd`: the folder's when `trusted`, the user's under `home` ("" for none), the light agent's under `lightAgentRoot`. */
+export const scanSkills = (cwd: string, trusted: boolean, home: string, lightAgentRoot: string): SkillInfo[] => {
   const out: SkillInfo[] = [];
   if (trusted && cwd.length > 0) {
     scanDir(join(cwd, ".agents", "skills"), "project", "", out);
@@ -124,9 +124,9 @@ export const scanSkills = (cwd: string, trusted: boolean, home: string, harnessR
   }
   const pi = piAgentDir(home);
   if (pi.length > 0) scanDir(join(pi, "skills"), "user", "", out);
-  if (harnessRoot.length > 0) {
-    for (const plugin of pluginFolders(join(dirname(harnessRoot), "plugins"))) scanDir(join(plugin, "skills"), "user", "", out);
-    scanDir(join(harnessRoot, "skills"), "harness", "", out);
+  if (lightAgentRoot.length > 0) {
+    for (const plugin of pluginFolders(join(dirname(lightAgentRoot), "plugins"))) scanDir(join(plugin, "skills"), "user", "", out);
+    scanDir(join(lightAgentRoot, "skills"), "light-agent", "", out);
   }
   return out;
 };

@@ -23,7 +23,7 @@ import { inHome, quit } from "../host/actions.ts";
 import type { Conversation } from "../conversation/conversation.ts";
 import { BandPart, Column } from "../screen/contributions.ts";
 import { columnOrderOf } from "../screen/screen.ts";
-import { mergeColumns } from "../services/harness.ts";
+import { mergeColumns } from "../services/project-folder.ts";
 import { Action, Binder } from "@lightstart/kernel/actions.ts";
 import { joinLabels } from "@lightstart/kernel/keys.ts";
 import { type CustomEvent, KeyEvent, type MouseEvent, type Screen, TBox, TElement, TNode, View, html, signal, key, tabAt, tabSpanAt } from "@lightstart/light/native/tui";
@@ -136,7 +136,7 @@ export class Shell extends View {
   /** The columns' widths: the user's config with the project's over it; answers what could not be used. */
   configureColumns(columns: unknown): string {
     sessionController.current.userColumns = columns;
-    const note = this.sizes.configure(mergeColumns(columns, sessionController.current.harness.config().columns));
+    const note = this.sizes.configure(mergeColumns(columns, sessionController.current.projectFolder.config().columns));
     this.screen.layout.value = this.screen.layout.peek() + 1;
     return note;
   }

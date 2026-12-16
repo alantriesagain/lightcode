@@ -14,7 +14,7 @@ import { composeLightcode, Lightcode } from "../compose.ts";
 import { Shell } from "../views/shell.ts";
 import { NoStateFile } from "@lightstart/kernel/settings.ts";
 import { checkSource } from "../api/plugins.ts";
-import { AgentChoice, HarnessFile, Onboarding, folderCarries, runOnboarding } from "../views/onboarding.ts";
+import { AgentChoice, ProjectFile, Onboarding, folderCarries, runOnboarding } from "../views/onboarding.ts";
 import { FLUSH_AFTER, FLUSH_RENDER, FLUSH_VIEWS, Renderer, TInput, frames } from "@lightstart/light/native/tui";
 import { Selftest } from "../selftest.ts";
 import { Store } from "../services/store.ts";
@@ -239,7 +239,7 @@ export class LightcodeController extends Controller {
     // folder (the built-ins `light install` wrote among them, read with --ephemeral too), and the
     // project's own once the user trusts it.
     w.js.dirs.push(join(Store.defaultRoot(), "plugins"));
-    if (store !== null && store.trusted(where)) w.js.dirs.push(w.host.harness.pluginsDir());
+    if (store !== null && store.trusted(where)) w.js.dirs.push(w.host.projectFolder.pluginsDir());
     plugins.seed();
     this.w = w;
     this.closed = false;
@@ -270,9 +270,9 @@ export class LightcodeController extends Controller {
     logger.registerCommands(host.kernel);
     this.mountOverview(w);
     // --trust: the folder trusted for this run, nothing asked and nothing kept (scripts, selftests).
-    // Its harness goes in use now: start loaded the plugins and config while the folder was untrusted.
+    // Its project folder goes in use now: start loaded the plugins and config while the folder was untrusted.
     if (app.args.flag("trust")) {
-      const note = w.useHarnessNow();
+      const note = w.useProjectFolderNow();
       if (note.length > 0) host.screen.tell(note);
     }
     this.agentNote = host.session.useAgent(host.session.agentId.peek());
@@ -282,7 +282,7 @@ export class LightcodeController extends Controller {
       plugins.current.registerCommands();
       session.registerCommands();
       w.js.watchFolders();
-      w.watchHarness();
+      w.watchProjectFolder();
     }
     // Without a store (--ephemeral) titles would have nowhere to go.
     if (store === null) host.session.titler.allowed = false;
@@ -322,18 +322,18 @@ export class LightcodeController extends Controller {
     this.w.host.screen.tell("--prompt was not sent: the folder was not trusted");
   }
 
-  /** A harness plugin file as the trust question lists it: the ids it registers, or why it does not load (checked in a context of its own, nothing run). */
-  private checkPlugin(file: string): HarnessFile {
+  /** A project folder plugin file as the trust question lists it: the ids it registers, or why it does not load (checked in a context of its own, nothing run). */
+  private checkPlugin(file: string): ProjectFile {
     const w = this.w;
     const current = w.host.workspace.folder;
     let code = "";
     try {
       code = readFileSync(file, "utf8");
     } catch (err) {
-      return new HarnessFile(file.slice(current.length + 1), [], errorMessage(err, "cannot read"));
+      return new ProjectFile(file.slice(current.length + 1), [], errorMessage(err, "cannot read"));
     }
     const c = checkSource(w.js, code, file);
-    return new HarnessFile(file.slice(current.length + 1), c.ids, c.errors.length > 0 ? c.errors[0] : "");
+    return new ProjectFile(file.slice(current.length + 1), c.ids, c.errors.length > 0 ? c.errors[0] : "");
   }
 
   /** The questions of the first run with this store and of a folder not yet trusted, one after the other. */
@@ -444,7 +444,7 @@ export class LightcodeController extends Controller {
       host.kernel.stop();
       host.workspace.close();
       w.js.stopWatching();
-      host.session.harness.stopWatching();
+      host.session.projectFolder.stopWatching();
       // Back on the normal screen: how to come back to this conversation (sessions are Claude
       // Code's own files, so `claude --resume` opens it too). The session records are flushed first.
       const finish = (): void => {

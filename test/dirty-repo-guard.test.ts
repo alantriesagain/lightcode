@@ -1,5 +1,5 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The dirty-repo-guard plugin's agent part over the harness: a clean repository forks, a dirty one
+// The dirty-repo-guard plugin's agent part over the light agent: a clean repository forks, a dirty one
 // asks and forks on yes, is refused on no, a side question's fork does not ask, and a folder that
 // is not a repository forks.
 import { spawnSync } from "node:child_process";

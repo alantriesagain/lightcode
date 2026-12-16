@@ -38,14 +38,14 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
   let toolReads = 0;
   let skillReads = 0;
   /** What the light agent is told in `_meta.lightcode` with each session and prompt: the project's prompt text and whether the folder is trusted (an entry with `own`). */
-  let harnessPrompt = "";
+  let projectPrompt = "";
   /** A device entry's project instructions, gathered here and sent in `_meta.lightcode.context` ("" for a local entry). */
   let projectContext = "";
   /** lightcode's _meta for its own agent: the project's prompt and trust, `side` on a side question's fork, and a device's project instructions. */
   const metaOf = (side = false): Record<string, unknown> => {
     const lightcode: Record<string, unknown> = {};
     if (entry.own) {
-      lightcode["systemPrompt"] = harnessPrompt;
+      lightcode["systemPrompt"] = projectPrompt;
       lightcode["trusted"] = api.harness.info().trusted;
       if (side) lightcode["side"] = true;
     }
@@ -1414,7 +1414,7 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
     device: entry.device,
     start(o) {
       const folder = o.cwd;
-      harnessPrompt = o.systemPrompt;
+      projectPrompt = o.systemPrompt;
       startSeed = o.seed;
       if (proc !== null) {
         // The process runs with no session (after /new): a new one, on the model and effort chosen.

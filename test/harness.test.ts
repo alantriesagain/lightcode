@@ -1,10 +1,10 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// The project's harness, `.lightcode/` trusted as one: its config.json over the user's (a plugin
+// The project folder, `.lightcode/` trusted as one: its config.json over the user's (a plugin
 // switched off, a section, the columns' widths), its plugins, its prompt.md appended to Claude
 // Code's system prompt after the fixed paragraph that says the agent runs inside lightcode (with
 // --system-prompt-snapshot off, so an edit reaches a resumed session); prompt.md edited during a
 // turn restarts the CLI at the turn's end on the same session; config.json edited applies without
-// a reload; an untrusted folder's harness stays out, the prompt saying so. The harness plugin's
+// a reload; an untrusted folder's project folder stays out, the prompt saying so. The harness plugin's
 // tools, called with Claude's token over a painted screen; /harness and /harness init. Against the
 // fake CLI.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
-import { fixedPrompt, mergePlugins } from "../src/services/harness.ts";
+import { fixedPrompt, mergePlugins } from "../src/services/project-folder.ts";
 import { Store } from "../src/services/store.ts";
 import type { Lightcode } from "../src/compose.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
@@ -29,9 +29,9 @@ const greeter = `lightcode.plugin({ id: "greeter", defaults: () => ({ greeting: 
   api.commands.add({ name: "/greet", usage: "<name>", run: (name) => api.tell(greeting + " " + name) });
 } });`;
 const probe = `lightcode.plugin({ id: "probe", activate(api) {
-  let harness = 0;
-  api.on("harnessChanged", () => { harness++; });
-  api.commands.add({ name: "/hc", run: () => api.tell(String(harness)) });
+  let changes = 0;
+  api.on("harnessChanged", () => { changes++; });
+  api.commands.add({ name: "/hc", run: () => api.tell(String(changes)) });
 } });`;
 
 /** A JSON-RPC POST to the server with `token`: the status, a space, the body's text. */
@@ -88,7 +88,7 @@ const main = async (): Promise<void> => {
   const c = w.host.conversation;
   w.host.onLog = (text: string) => logs.push(text);
   eq("the project's columns over the user's", w.configureColumns({ chat: "30%" }), "");
-  w.watchHarness();
+  w.watchProjectFolder();
   await w.host.session.load(w.host.folder, w.host.hooks);
   w.shell.resize(200);
   const tell = (text: string): string => {
@@ -108,10 +108,10 @@ const main = async (): Promise<void> => {
   const sid = c.sessionId;
 
   writeFileSync(join(dir, "prompt.md"), "Be terse. Prefer lists.\n");
-  ok("prompt.md edited: the harness says so", await until(() => tell("/hc") === "1", 3000));
+  ok("prompt.md edited: the project folder says so", await until(() => tell("/hc") === "1", 3000));
   ok("the CLI goes on with its turn", c.started && !logs.some((l) => l.includes("claude exited")));
   w.chat.pane.panel.key(new KeyEvent("char", "1", false, false, false), true);
-  ok("at the turn's end the CLI stops to take the new prompt", await until(() => !c.started, 10000) && logs.some((l) => l.includes("claude stopped to pick up the harness")));
+  ok("at the turn's end the CLI stops to take the new prompt", await until(() => !c.started, 10000) && logs.some((l) => l.includes("claude stopped to pick up the project folder")));
   rmSync(args, { force: true });
   c.send("again", []);
   ok("the next message starts it on the same session with the new prompt", await until(() => c.started && existsSync(args) && flag(argvOf(args), "--resume") === sid, 10000) && flag(argvOf(args), "--append-system-prompt").endsWith("Be terse. Prefer lists."));
@@ -121,7 +121,7 @@ const main = async (): Promise<void> => {
   writeFileSync(join(dir, "config.json"), JSON.stringify({ plugins: { greeter: { greeting: "olá" } }, columns: { chat: "40%" }, permissions: { ask: ["Bash(git push *)"], deny: ["Bash(rm -rf *)"], allow: ["Bash"] } }));
   ok("config.json edited: the plugin switched on starts, the one whose section changed starts again, the CLI stays", await until(() => w.host.kernel.has("git") && tell("/greet Bo") === "olá Bo", 3000) && c.started && exits() === exitsBefore && tell("/hc") === "1");
   writeFileSync(join(dir, "config.json"), JSON.stringify({ plugins: { greeter: { greeting: "olá" } }, columns: { chat: "40%" }, permissions: { ask: ["Bash(git push *)"], deny: ["Bash(rm -rf *)", "WebFetch"], allow: ["Bash"] } }));
-  ok("its permissions edited: the harness changed for the agent, the CLI goes on with its turn", (await until(() => tell("/hc") === "2", 3000)) && c.started && exits() === exitsBefore);
+  ok("its permissions edited: the project folder changed for the agent, the CLI goes on with its turn", (await until(() => tell("/hc") === "2", 3000)) && c.started && exits() === exitsBefore);
   w.chat.pane.panel.key(new KeyEvent("char", "1", false, false, false), true);
   ok("at the turn's end the CLI stops to take the new rules", await until(() => !c.started, 10000));
   rmSync(args, { force: true });
@@ -129,9 +129,9 @@ const main = async (): Promise<void> => {
   ok("the next message starts it on the same session with them", await until(() => c.started && existsSync(args) && flag(argvOf(args), "--resume") === sid, 10000) && flag(argvOf(args), "--settings") === '{"permissions":{"allow":["Bash(npm test *)"],"ask":["Bash(git push *)"],"deny":["Read(./.env)","Bash(rm -rf *)","WebFetch"]}}');
 
   writeFileSync(join(home, "prompt.md"), "Be kind. Be brief.\n");
-  ok("the user's prompt edited during a turn: the harness says so", await until(() => c.model.openRequests().length > 0 && tell("/hc") === "3", 10000));
+  ok("the user's prompt edited during a turn: the project folder says so", await until(() => c.model.openRequests().length > 0 && tell("/hc") === "3", 10000));
   w.chat.pane.panel.key(new KeyEvent("char", "1", false, false, false), true);
-  ok("at the turn's end the CLI stops to take the new user prompt", await until(() => !c.started, 10000) && logs.some((l) => l.includes("claude stopped to pick up the harness")));
+  ok("at the turn's end the CLI stops to take the new user prompt", await until(() => !c.started, 10000) && logs.some((l) => l.includes("claude stopped to pick up the project folder")));
 
   eq("the project's sections over the user's, per id", JSON.stringify(mergePlugins({ a: { x: 1 }, b: false, d: true }, { b: { y: 2 }, c: true })), '{"a":{"x":1},"b":{"y":2},"d":true,"c":true}');
   eq("one side alone is the other", JSON.stringify([mergePlugins(null, { a: 1 }), mergePlugins({ a: 1 }, null), mergePlugins(null, null)]), "[{\"a\":1},{\"a\":1},null]");
@@ -174,9 +174,9 @@ const main = async (): Promise<void> => {
   const chatOnly = await callTool("screen", '{"columns":["chat"]}');
   ok("the chat alone when named: the messages sent, the tabs not", !chatOnly.error && chatOnly.text.includes("third") && !chatOnly.text.includes("Files"));
   const state = JSON.parse((await callTool("state", "{}")).text) as { active: { column: string }; plugins: { id: string; state: string; file: string }[]; harness: { trusted: boolean; plugins: string[] }; tools: string[]; columns: { id: string }[] };
-  ok("state: the active column, the plugins with their states and files, the harness folder, the tools", state.active.column.length > 0 && state.plugins.some((p) => p.id === "harness" && p.state === "running") && state.plugins.some((p) => p.id === "greeter" && p.state === "running" && p.file.endsWith("greeter.js")) && state.harness.trusted && state.harness.plugins.length === 1 && state.tools.includes("screen") && state.columns.some((c) => c.id === "chat"));
+  ok("state: the active column, the plugins with their states and files, the project folder, the tools", state.active.column.length > 0 && state.plugins.some((p) => p.id === "harness" && p.state === "running") && state.plugins.some((p) => p.id === "greeter" && p.state === "running" && p.file.endsWith("greeter.js")) && state.harness.trusted && state.harness.plugins.length === 1 && state.tools.includes("screen") && state.columns.some((c) => c.id === "chat"));
   const log = await callTool("log", '{"n":0}');
-  ok("log: the status bar's messages and the notes", log.text.includes("the project's permissions.allow is not used") && log.text.includes("olá Bo") && log.text.includes("claude stopped to pick up the harness"));
+  ok("log: the status bar's messages and the notes", log.text.includes("the project's permissions.allow is not used") && log.text.includes("olá Bo") && log.text.includes("claude stopped to pick up the project folder"));
   const good = JSON.parse((await callTool("check", JSON.stringify({ code: 'lightcode.plugin({ id: "zed", requires: ["nope"], activate(api) { globalThis.z = 1; } });', file: ".lightcode/plugins/zed.js" }))).text) as { ok: boolean; plugins: { id: string; requires: string[] }[]; errors: string[]; warnings: string[] };
   eq("check: a source that loads, its plugin, a requirement nobody provides and a globalThis write as warnings", [good.ok, good.plugins.map((p) => p.id + ":" + p.requires.join("+")).join(","), good.errors.length, good.warnings.join(" | ")].join(" / "), "true / zed:nope / 0 / zed requires nope, which no plugin provides | a write to globalThis reaches every plugin and outlives a reload of the file");
   const broken = JSON.parse((await callTool("check", JSON.stringify({ code: "lightcode.plugin({ id: " }))).text) as { ok: boolean; errors: string[] };
@@ -197,8 +197,8 @@ const main = async (): Promise<void> => {
   ok("api: one namespace of the types", toolsPart.text.startsWith("    tools: {") && toolsPart.text.includes("add(tool: Tool): void;"));
   ok("an interface", (await callTool("api", '{"part":"Tool"}')).text.includes("interface Tool {"));
   const guide = (await callTool("api", '{"part":"guide"}')).text;
-  ok("the guide: its opening and its sections", guide.startsWith("# lightcode's plugins") && guide.includes("The harness, ") && !guide.includes("[lightcode cut this result:"));
-  ok("a section of the guide", (await callTool("api", '{"part":"The harness"}')).text.startsWith("## The harness"));
+  ok("the guide: its opening and its sections", guide.startsWith("# lightcode's plugins") && guide.includes("The project folder, ") && !guide.includes("[lightcode cut this result:"));
+  ok("a section of the guide", (await callTool("api", '{"part":"The project folder"}')).text.startsWith("## The project folder"));
   ok("the types by part", (await callTool("api", '{"part":"types"}')).text.includes("interfaces: "));
   const found = (await callTool("api", '{"find":"harnessChanged"}')).text;
   ok("looked up in both", found.split("\n").some((l) => l.startsWith("PLUGINS.md:")) && found.includes("lightcode.d.ts:"));
@@ -208,7 +208,7 @@ const main = async (): Promise<void> => {
   const config = JSON.parse((await callTool("config", "{}")).text) as { present: boolean; project: { plugins: { greeter: { greeting: string } } }; user: { columns: { chat: string } }; effective: { plugins: { greeter: { greeting: string } }; columns: { chat: string }; permissions: { deny: string[] }; notice: string } };
   eq("config: the project's, the user's and the result of one over the other, the permissions as the agent gets them", [config.present, config.project.plugins.greeter.greeting, config.user.columns.chat, config.effective.plugins.greeter.greeting, config.effective.columns.chat, config.effective.permissions.deny.join("+"), config.effective.notice].join(" "), "true olá 30% olá 40% Read(./.env)+Bash(rm -rf *)+WebFetch the project's permissions.allow is not used: a project adds ask and deny rules only");
 
-  // The same folder without trust: nothing of the harness is in use, and the agent is told.
+  // The same folder without trust: nothing of the project folder is in use, and the agent is told.
   const other = new Store(mkdtempSync(join(tmpdir(), "lightcode-harness-home2-")));
   writeFileSync(join(other.root, "prompt.md"), "Be kind.\n");
   const args2 = join(folder, "args2.txt");
@@ -222,8 +222,8 @@ const main = async (): Promise<void> => {
     },
   });
   const c2 = w2.host.conversation;
-  ok("untrusted: the project's plugins and config stay out", !w2.host.kernel.has("greeter") && w2.host.kernel.has("git") && w2.host.harness.hasFolder() && !w2.host.harness.trusted);
-  eq("and the folder's harness is summed up for the notice", JSON.stringify(w2.host.harness.summary()), '{"plugins":2,"prompt":true,"config":true}');
+  ok("untrusted: the project's plugins and config stay out", !w2.host.kernel.has("greeter") && w2.host.kernel.has("git") && w2.host.projectFolder.hasFolder() && !w2.host.projectFolder.trusted);
+  eq("and the folder's project folder is summed up for the notice", JSON.stringify(w2.host.projectFolder.summary()), '{"plugins":2,"prompt":true,"config":true}');
   c2.send("go", []);
   ok("a turn ran", await until(() => !c2.model.running && c2.model.turns.length === 1, 10000));
   const prompt2 = flag(argvOf(args2), "--append-system-prompt");
@@ -246,7 +246,7 @@ const main = async (): Promise<void> => {
       await w4.host.session.useStore(null);
     },
   });
-  ok("no store: no user prompt, only the trusted folder's", w4.host.harness.userPromptPath === "" && !w4.host.harness.systemPrompt([]).includes("Be kind.") && w4.host.harness.systemPrompt([]).endsWith("Be terse. Prefer lists."));
+  ok("no store: no user prompt, only the trusted folder's", w4.host.projectFolder.userPromptPath === "" && !w4.host.projectFolder.systemPrompt([]).includes("Be kind.") && w4.host.projectFolder.systemPrompt([]).endsWith("Be terse. Prefer lists."));
 
   // /harness and /harness init on a folder of its own, trusted from the start.
   const folder3 = mkdtempSync(join(tmpdir(), "lightcode-harness-init-"));
@@ -266,15 +266,15 @@ const main = async (): Promise<void> => {
     return w3.host.screen.message.peek();
   };
   run3("/harness");
-  ok("/harness on a folder without one: says so and how to start", chatOf(w3).includes("This folder has no harness") && chatOf(w3).includes("/harness init"));
+  ok("/harness on a folder without one: says so and how to start", chatOf(w3).includes("This folder has no project folder") && chatOf(w3).includes("/harness init"));
   const skeleton = [".lightcode/prompt.md", ".lightcode/plugins/example.js", ".lightcode/config.json", ".claude/skills/lightcode/SKILL.md"];
   const told = run3("/harness init");
-  ok("/harness init writes the four files, names them in the chat, and the example plugin loads at once", skeleton.every((f) => existsSync(join(folder3, f))) && chatOf(w3).includes("Harness written: .lightcode/prompt.md, .lightcode/plugins/example.js, .lightcode/config.json, .claude/skills/lightcode/SKILL.md. The example plugin runs") && told === "reloaded example.js: example");
+  ok("/harness init writes the four files, names them in the chat, and the example plugin loads at once", skeleton.every((f) => existsSync(join(folder3, f))) && chatOf(w3).includes("Project folder written: .lightcode/prompt.md, .lightcode/plugins/example.js, .lightcode/config.json, .claude/skills/lightcode/SKILL.md. The example plugin runs") && told === "reloaded example.js: example");
   const skill = readFileSync(join(folder3, ".claude", "skills", "lightcode", "SKILL.md"), "utf8");
   ok("the skill: its frontmatter, the loop, the tools", skill.startsWith("---\nname: lightcode\ndescription: Extend lightcode") && skill.split("\n---\n").length === 2 && skill.includes("mcp__lightcode__api") && skill.includes("mcp__lightcode__check"));
   eq("the config skeleton parses", JSON.stringify(JSON.parse(readFileSync(join(folder3, ".lightcode", "config.json"), "utf8"))), '{"plugins":{},"columns":{},"permissions":{"allow":[],"ask":[],"deny":[]}}');
   ok("the example plugin loads: its tab and its command", (await until(() => w3.host.kernel.has("example"), 3000)) && w3.host.screen.panelsIn("side").some((p) => p.id === "example") && run3("/example hi") === "example: hi");
-  eq("run again: nothing written", run3("/harness init"), "the harness is already there: nothing written (/harness shows it)");
+  eq("run again: nothing written", run3("/harness init"), "the project folder is already there: nothing written (/harness shows it)");
   run3("/harness");
   const report3 = chatOf(w3);
   ok("/harness: trusted, the plugin file and its state, the prompt, the config, the tools", report3.includes("trusted. Plugins: .lightcode/plugins/example.js (example running)") && report3.includes("prompt.md: ") && report3.includes("config.json: plugins, columns") && report3.includes("Tools: RequestAccess, Devices, DeviceRun, DevicePush, DevicePull, DeviceSync, screen, state, log, reload, api, check, config"));
@@ -283,9 +283,9 @@ const main = async (): Promise<void> => {
 
   c.kill();
   closeLightcode(w2);
-  w.host.harness.stopWatching();
+  w.host.projectFolder.stopWatching();
   w.js.stopWatching();
-  w4.host.harness.stopWatching();
+  w4.host.projectFolder.stopWatching();
   w4.host.kernel.stop();
   w4.js.killProcesses();
   w4.host.workspace.close();

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Auth } from "../src/light-agent/auth.ts";
-import { HarnessConfig } from "../src/light-agent/config.ts";
+import { LightAgentConfig } from "../src/light-agent/config.ts";
 import { ModelInfo, ModelRegistry, Provider, budgetFor, costUsd } from "../src/light-agent/model/registry.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
@@ -22,7 +22,7 @@ eq("the budgets by effort", ["off", "low", "medium", "high", "max"].map(budgetFo
 eq("the first model of a provider", r.firstOf("deepseek")?.id ?? "none", "deepseek-v4-pro");
 
 const folder = mkdtempSync(join(tmpdir(), "harness-registry-"));
-const config = new HarnessConfig();
+const config = new LightAgentConfig();
 config.providersJson = JSON.stringify({ mine: { name: "Mine", baseUrl: "https://mine.example/anthropic", models: [{ id: "big", name: "Big", context: 300000, price: [1, 4] }, { id: "plain", thinking: "none" }] }, deepseek: { baseUrl: "http://127.0.0.1:9/anthropic" } });
 config.addProviders(r);
 const mine = r.provider("mine");
@@ -30,14 +30,14 @@ ok("a configured provider with its models and key variable", mine !== null && mi
 eq("a built-in provider's URL replaced", r.provider("deepseek")?.baseUrl ?? "", "http://127.0.0.1:9/anthropic");
 
 const auth = new Auth(join(folder, "auth.json"));
-const p = new Provider("mine", "Mine", "", "HARNESS_TEST_KEY", true);
+const p = new Provider("mine", "Mine", "", "LIGHT_AGENT_TEST_KEY", true);
 eq("no key anywhere", auth.keyFor(p), "");
 auth.writeKey("mine", "sk-file");
 eq("the file's key", auth.keyFor(p), "sk-file");
 eq("readable by the user alone", (statSync(join(folder, "auth.json")).mode & 0o777).toString(8), "600");
 auth.writeKey("other", "sk-other");
 eq("another provider's key beside it", readFileSync(join(folder, "auth.json"), "utf8"), '{"mine":{"key":"sk-file"},"other":{"key":"sk-other"}}\n');
-process.env["HARNESS_TEST_KEY"] = "sk-env";
+process.env["LIGHT_AGENT_TEST_KEY"] = "sk-env";
 eq("the environment first", auth.keyFor(p), "sk-env");
 rmSync(folder, { recursive: true, force: true });
 done();
