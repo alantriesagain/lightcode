@@ -19,6 +19,7 @@ import { realPath } from "@lightstart/lib/fs.ts";
 import { ProjectFolder, mergePermissions, PermissionRules } from "../services/project-folder.ts";
 import { PromptHistory } from "../conversation/history.ts";
 import { Journal, TurnDigest } from "../conversation/journal.ts";
+import { GitCommitSource } from "../services/git-commits.ts";
 import { Records } from "../services/records.ts";
 import { SessionRecords } from "../services/sessions.ts";
 import { Store } from "../services/store.ts";
@@ -198,6 +199,7 @@ export class SessionController extends Controller {
     if (store !== null && this.recordsRoot.length > 0) historyDir = records.historyPath(record.id);
     const realFolder = realPath(folder);
     const journal = new Journal(records, this.conversation, this.agentId.peek(), record.id, [realFolder], app.args.string("task") ?? "");
+    journal.commits = new GitCommitSource();
     this.journal = journal;
     const config = store !== null ? store.readConfig() : null;
     journal.summaries = config !== null ? config.summaries : "session";

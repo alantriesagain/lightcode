@@ -43,7 +43,7 @@ export class ScreenController extends Controller {
   /** The active column's id, the message in the status bar ("" for the key hints). */
   readonly active: Signal<string>;
   readonly message = signal("");
-  /** What the code column shows: a file, a subagent's steps or a call (null for nothing). */
+  /** What a detail view shows: a file, a subagent's steps, a call or a plugin's content (null for nothing). */
   readonly shown = signal<object | null>(null);
   /** Moves when the tab a tab column shows changes; when columns, tabs or band strips come or go (the shell lays out again). */
   readonly tabs = signal(0);

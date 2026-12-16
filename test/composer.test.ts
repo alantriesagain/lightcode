@@ -17,7 +17,6 @@ import { attachImages } from "../src/conversation/attach.ts";
 import { osc52 } from "@lightstart/tui/clipboard.ts";
 import { ChatHost } from "../src/chat/host.ts";
 import { ChatTarget, ToolsTarget } from "../src/chat/roles.ts";
-import { CodeTarget } from "../src/code/target.ts";
 import { Composer } from "../src/chat/composer.ts";
 import { Conversation } from "../src/conversation/conversation.ts";
 import { PromptHistory } from "../src/conversation/history.ts";
@@ -67,9 +66,7 @@ class PasteHost extends ChatHost {
     return new ToolsTarget();
   }
 
-  override code(): CodeTarget {
-    return new CodeTarget();
-  }
+  override openCall(_id: string): void {}
 
   override paths(): string[] {
     return [];

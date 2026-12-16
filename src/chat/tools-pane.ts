@@ -194,6 +194,6 @@ export class ToolsPanel extends Panel {
     const row = index >= 0 && index < this.source.rows.length ? this.source.rows[index] : null;
     if (row === null || row.kind !== CALL || row.item === null) return;
     this.select(index, false);
-    this.host.code().openCall(row.item.id);
+    this.host.openCall(row.item.id);
   }
 }

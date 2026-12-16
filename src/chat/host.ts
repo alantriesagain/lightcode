@@ -6,7 +6,6 @@
 import { ConversationHolder } from "../conversation/model-source.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { PromptHistory } from "../conversation/history.ts";
-import { CodeTarget } from "../code/target.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { ScreenController } from "../screen/screen.ts";
 import { ChatTarget, ToolsTarget } from "./roles.ts";
@@ -18,7 +17,8 @@ export abstract class ChatHost extends ConversationHolder {
   abstract kernel(): Kernel;
   abstract chat(): ChatTarget;
   abstract tools(): ToolsTarget;
-  abstract code(): CodeTarget;
+  /** Show tool call `id` whole (the detail column, when the app has one). */
+  abstract openCall(id: string): void;
   /** The folder's files, folder-relative. */
   abstract paths(): string[];
   abstract history(): PromptHistory;

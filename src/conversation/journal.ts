@@ -3,9 +3,9 @@
 // lightcode names the session itself when it starts, so its events are written from the first one;
 // the agent's own id is a field of the meta, filled when the agent names it. A resumed session's
 // history is read through the same path and produces nothing.
-import { spawnSync } from "node:child_process";
 import { listOf, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
+import { CommitSource, NoCommitSource } from "./commits.ts";
 import type { Conversation } from "./conversation.ts";
 import type { ChatModel, Item } from "./model.ts";
 import { AGENT, EDIT, READ, RUN, SEARCH, TOOL } from "./model.ts";
@@ -159,78 +159,6 @@ const relativeTo = (folder: string, path: string): string => {
 
 const delta = (now: number, then: number): number => (now > then ? now - then : 0);
 
-/** What git in `folder` says, and whether it succeeded. `-C` is the working directory a native run's spawnSync takes. */
-class GitRun {
-  readonly ok: boolean;
-  readonly text: string;
-
-  constructor(ok: boolean, text: string) {
-    this.ok = ok;
-    this.text = text;
-  }
-}
-
-const gitIn = (folder: string, args: string[]): GitRun => {
-  const run = spawnSync("git", ["-C", folder, ...args]);
-  const out = run.stdout;
-  const text = out === null || out === undefined ? "" : out.toString("utf8");
-  return new GitRun(run.status === 0, text);
-};
-
-/** HEAD's commit in `folder`, "" when it is not a repository or has none. */
-const headOf = (folder: string): string => {
-  const run = gitIn(folder, ["rev-parse", "HEAD"]);
-  return run.ok ? run.text.trim() : "";
-};
-
-/** One commit git log listed, as it was read. */
-class GitCommit {
-  sha = "";
-  subject = "";
-  added = 0;
-  removed = 0;
-  files = 0;
-}
-
-/** The commits between `old` and `new` (the newest 50), as `log --format=%H%x09%s --numstat` wrote them. */
-const commitsBetween = (folder: string, old: string, now: string): GitCommit[] => {
-  const run = gitIn(folder, ["log", "-n", "50", "--format=%H%x09%s", "--numstat", old + ".." + now]);
-  const out: GitCommit[] = [];
-  if (!run.ok) return out;
-  let current: GitCommit | null = null;
-  for (const line of run.text.split("\n")) {
-    if (line.length === 0) continue;
-    const tab = line.indexOf("\t");
-    let header = false;
-    if (tab === 40) {
-      header = true;
-      for (let i = 0; i < 40; i++) {
-        const c = line.charAt(i);
-        if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
-          header = false;
-          break;
-        }
-      }
-    }
-    if (header) {
-      current = new GitCommit();
-      current.sha = line.slice(0, tab);
-      current.subject = line.slice(tab + 1);
-      out.push(current);
-      continue;
-    }
-    if (current === null) continue;
-    const parts = line.split("\t");
-    if (parts.length < 3) continue;
-    const add = Number(parts[0]);
-    const del = Number(parts[1]);
-    if (!Number.isNaN(add) && add > 0) current.added += add;
-    if (!Number.isNaN(del) && del > 0) current.removed += del;
-    current.files++;
-  }
-  return out;
-};
-
 /** The category a turn's tool call counts under: the six the journal keeps, anything else other. */
 const toolKey = (category: string): string => {
   if (category === READ) return "read";
@@ -275,6 +203,8 @@ export class Journal {
   private calls: string[] = [];
   /** Each call's category, from the block that opened it (its adapter's facts); the turn's tools are counted from these. */
   private callCategories = new Map<string, string>();
+  /** Where commit events come from; no commits unless the app gives a source. */
+  commits: CommitSource = new NoCommitSource();
   /** HEAD when the session's first turn started, and whether that was read; commits it gained are written per turn end. */
   private head = "";
   private headKnown = false;
@@ -759,7 +689,7 @@ export class Journal {
     this.interrupted = false;
     // The first look at HEAD is the session's baseline: the commits it gains after it are the session's.
     if (!this.headKnown) {
-      this.head = headOf(this.meta.folder);
+      this.head = this.commits.head(this.meta.folder);
       this.headKnown = true;
     }
     const digest = new TurnDigest();
@@ -926,12 +856,12 @@ export class Journal {
   /** The commits HEAD gained since the last look (the first is the session's baseline): one event each. */
   private writeCommits(at: number): void {
     const folder = this.meta.folder;
-    const head = headOf(folder);
+    const head = this.commits.head(folder);
     if (head.length === 0) return;
     const from = this.head;
     this.head = head;
     if (from.length === 0 || from === head) return;
-    for (const commit of commitsBetween(folder, from, head)) {
+    for (const commit of this.commits.commitsSince(folder, from, head)) {
       this.emit(COMMIT, at, { sha: commit.sha, subject: commit.subject, added: commit.added, removed: commit.removed, files: commit.files });
     }
   }

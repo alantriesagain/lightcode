@@ -2,13 +2,13 @@
 // columns side by side; a Panel a tab of a tab column; a BandPart a strip of the status band under
 // the columns; a SegmentDef a segment the status table can show (by its name in the app's config),
 // drawn from a SegmentContext.
-import { StatusInfo } from "../agent/status-info.ts";
+import { StatusInfo } from "../conversation/status-info.ts";
 import { LineView } from "@lightstart/tui/line-view.ts";
 import { Run } from "@lightstart/light/native/tui/lines.ts";
 import { TInput, View, signal } from "@lightstart/light/native/tui";
 import { Keyed } from "@lightstart/kernel/registry.ts";
 
-/** What a column's own tabs answer instead of its panels (the code column's Code tab and the calls and subagents beside it); its labels and active tab read signals, so the shell draws again when they change. */
+/** What a column's own tabs answer instead of its panels (a column whose tabs are its own views); its labels and active tab read signals, so the shell draws again when they change. */
 export abstract class ColumnTabHost {
   /** The labels on the column's top edge, left to right. */
   abstract labels(): string[];
@@ -80,7 +80,7 @@ export abstract class Panel {
   readonly version = signal(0);
   /** The plugin that added it (set by the host). */
   owner = "";
-  /** The tab column it shows in: a declared tab column's id ("side", the files column, by default). */
+  /** The tab column it shows in: a declared tab column's id ("side" by default). */
   column = "side";
 
   constructor(id: string, title: string, order: number) {

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Reply } from "../src/conversation/requests.ts";
 import { Journal } from "../src/conversation/journal.ts";
+import { GitCommitSource } from "../src/services/git-commits.ts";
 import { applyEvents } from "../src/conversation/events.ts";
 import { FAILED, IDLE, JournalSink, LIMITED, SessionRecordMeta, WAITING, WORKING } from "../src/conversation/journal-types.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
@@ -62,6 +63,7 @@ const main = async (): Promise<void> => {
   const c = app.host.conversation;
   const sink = new FakeSink();
   const journal = new Journal(sink, c, "claude", "project-1", [folder]);
+  journal.commits = new GitCommitSource();
 
   /** A record as the CLI wrote it, into the conversation. */
   const feed = (value: unknown): void => c.receive(JSON.stringify(value));
@@ -288,6 +290,31 @@ const main = async (): Promise<void> => {
     eq("a folder that is no repository writes no commit", kinds.join(","), "turn.start,turn.end,files");
     closeLightcode(app2);
     rmSync(bare, { recursive: true, force: true });
+  }
+
+  // A journal with the default commit source records no commits, even in a repository.
+  {
+    const quiet = mkdtempSync(join(tmpdir(), "lightcode-journal-nosource-"));
+    writeFileSync(join(quiet, "base.txt"), "base\n");
+    spawnSync("git", ["init", "-q", "-b", "main", quiet], { encoding: "utf8" });
+    spawnSync("git", ["-C", quiet, "add", "."], { encoding: "utf8" });
+    spawnSync("git", ["-C", quiet, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"], { encoding: "utf8" });
+    const app3 = await openLightcode({ folder: quiet, plugins: { claude: { projects: join(quiet, ".projects") } } });
+    const c3 = app3.host.conversation;
+    const sink3 = new FakeSink();
+    new Journal(sink3, c3, "claude", "project-3", [quiet]);
+    c3.send("go", []);
+    c3.receive(JSON.stringify({ type: "system", subtype: "init", session_id: "nosource", cwd: quiet, model: "claude-test", permissionMode: "default", tools: [], slash_commands: [] }));
+    c3.receive(JSON.stringify(userRecord("go")));
+    writeFileSync(join(quiet, "q.txt"), "line\n");
+    spawnSync("git", ["-C", quiet, "add", "q.txt"], { encoding: "utf8" });
+    spawnSync("git", ["-C", quiet, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "quiet"], { encoding: "utf8" });
+    c3.receive(JSON.stringify(resultRecord(false, 5, 0, "completed", "success", "done")));
+    const kinds3: string[] = [];
+    for (const e of sink3.events) if (e.kind !== "process") kinds3.push(e.kind);
+    eq("a journal with the default commit source records no commits", kinds3.join(","), "turn.start,turn.end,files");
+    closeLightcode(app3);
+    rmSync(quiet, { recursive: true, force: true });
   }
 
   // A turn that ends in error.

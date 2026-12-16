@@ -2,7 +2,6 @@
 // the moment, over the controllers that hold it.
 import { ChatHost } from "../chat/host.ts";
 import { ChatTarget, ToolsTarget } from "../chat/roles.ts";
-import { CodeTarget } from "../code/target.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { PromptHistory } from "../conversation/history.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
@@ -57,8 +56,8 @@ export class HostChat extends ChatHost {
     return this.roles.tools;
   }
 
-  override code(): CodeTarget {
-    return this.roles.code;
+  override openCall(id: string): void {
+    this.roles.code.openCall(id);
   }
 
   override paths(): string[] {

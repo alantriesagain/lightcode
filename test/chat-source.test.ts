@@ -3,7 +3,6 @@
 import { ChatSource } from "../src/chat/chat-pane.ts";
 import { ChatHost } from "../src/chat/host.ts";
 import { ChatTarget, ToolsTarget } from "../src/chat/roles.ts";
-import { CodeTarget } from "../src/code/target.ts";
 import { Conversation } from "../src/conversation/conversation.ts";
 import { PromptHistory } from "../src/conversation/history.ts";
 import { ScreenController } from "../src/screen/screen.ts";
@@ -42,7 +41,7 @@ class FakeHost extends ChatHost {
     throw new Error("unused");
   }
 
-  code(): CodeTarget {
+  openCall(_id: string): void {
     throw new Error("unused");
   }
 
