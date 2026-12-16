@@ -7,11 +7,7 @@
 import { HostChat } from "../host/chat-host.ts";
 import { HubClient } from "../hub/client.ts";
 import { SessionViewer } from "./session-viewer.ts";
-import screenController from "../controllers/screen.ts";
-import kernelController from "../controllers/kernel.ts";
-import sessionController from "../controllers/session.ts";
-import folderController from "../controllers/folder.ts";
-import hostController from "../controllers/host.ts";
+import { current } from "../kit/current.ts";
 import { Column } from "@lightstart/harness/screen/contributions.ts";
 import { ChatTarget } from "@lightstart/harness/chat/roles.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
@@ -34,14 +30,14 @@ export class ChatWidget extends ChatTarget {
 
   constructor() {
     super();
-    this.chatHost = new HostChat(sessionController.current, screenController.current, kernelController.current, hostController.current.roles, folderController.current);
+    this.chatHost = new HostChat(current.session, current.screen, current.kernel, current.host.roles, current.folder);
     this.pane = new ChatPane(this.chatHost);
   }
 
   /** Show it as plugin `owner`'s column named `title`, at `order`, `widthAt` cells wide, and play the chat role; what the owner added goes when it does. */
   mount(owner: string, title: string, order: number, widthAt: (cols: number) => number): void {
-    const screen = screenController.current;
-    const host = hostController.current;
+    const screen = current.screen;
+    const host = current.host;
     const pane = this.pane;
     screen.addColumn(owner, new Column("chat", title, order, pane, widthAt, 2, 1, pane.input, pane.view));
     this.owner = owner;
@@ -49,7 +45,7 @@ export class ChatWidget extends ChatTarget {
     this.composer = pane.composer;
     host.roles.chat = this;
     host.hook("conversationChanged")?.on(() => this.refreshConversation(), owner);
-    const bind = new Binder(kernelController.current.actions, owner, "chat");
+    const bind = new Binder(current.kernel.actions, owner, "chat");
     // The agent's question or plan takes the keys it uses while it is open (first, so the strip's and the history's come before).
     const panel = (key: KeyEvent): boolean => pane.panel.active && pane.panel.key(key, pane.input.isEmpty());
     bind.add("chat.panel.up", ["up"], "", panel);
@@ -75,7 +71,7 @@ export class ChatWidget extends ChatTarget {
       return true;
     });
     // The composer's editing, in the "input" scope (after every other).
-    pane.composer.addActions(new HostChat(sessionController.current, screen, kernelController.current, host.roles, folderController.current), owner);
+    pane.composer.addActions(new HostChat(current.session, screen, current.kernel, host.roles, current.folder), owner);
   }
 
   override showChat(): void {
@@ -118,11 +114,11 @@ export class ChatWidget extends ChatTarget {
     }
     const viewer = new SessionViewer(new HubClient(hubRoot), key, project, title);
     viewer.onUpdate = () => this.refreshViewer();
-    viewer.onTell = (text: string) => screenController.current.tell(text);
+    viewer.onTell = (text: string) => current.screen.tell(text);
     this.viewer = viewer;
     this.pendingCall = callId;
     this.chatHost.viewerConversation = viewer;
-    screenController.current.retitle("chat", "Chat · " + (project.length > 0 ? project : key) + " / " + viewer.title);
+    current.screen.retitle("chat", "Chat · " + (project.length > 0 ? project : key) + " / " + viewer.title);
     viewer.start();
     this.pane.showChat();
     this.pane.refresh();
@@ -133,7 +129,7 @@ export class ChatWidget extends ChatTarget {
   unwatch(): void {
     if (this.viewer === null) return;
     this.closeViewer();
-    screenController.current.retitle("chat", this.baseTitle);
+    current.screen.retitle("chat", this.baseTitle);
     this.pane.showChat();
     this.pane.refresh();
   }
@@ -164,7 +160,7 @@ export class ChatWidget extends ChatTarget {
       this.panelOpenedWith = pane.input.value();
       panel.agentName = viewer.title;
       panel.open(open[0]);
-      screenController.current.focus("chat");
+      current.screen.focus("chat");
     } else if (panel.item !== null) {
       panel.$requestUpdate();
     }
@@ -188,7 +184,7 @@ export class ChatWidget extends ChatTarget {
   override typed(text: string): void {
     const pane = this.pane;
     const before = pane.panel.active && text === this.panelOpenedWith;
-    if (!pane.panel.active || before) sessionController.current.remember(text, folderController.current.workspace.folder);
+    if (!pane.panel.active || before) current.session.remember(text, current.folder.workspace.folder);
     pane.leaveHistory();
     if (pane.panel.active && !before) {
       pane.panel.submitText(text);
@@ -199,21 +195,21 @@ export class ChatWidget extends ChatTarget {
 
   /** Show request `id` in the panel (a desktop notification's click): the chat column, its question open. */
   override showRequest(id: string): void {
-    const conversation = sessionController.current.conversation;
+    const conversation = current.session.conversation;
     const item = conversation.model.openRequests().find((r) => r.requestId === id) ?? null;
     if (item === null) return;
     const panel = this.pane.panel;
     this.panelOpenedWith = this.pane.input.value();
     panel.agentName = conversation.agent.name();
     panel.open(item);
-    screenController.current.focus("chat");
+    current.screen.focus("chat");
   }
 
   private refreshConversation(): void {
     // A watched session's chat is drawn from its own model; the orchestrator's changes wait until it is back.
     if (this.viewer !== null) return;
     const pane = this.pane;
-    const conversation = sessionController.current.conversation;
+    const conversation = current.session.conversation;
     pane.refresh();
     pane.takeWithdrawn();
     const open = conversation.model.openRequests();
@@ -224,7 +220,7 @@ export class ChatWidget extends ChatTarget {
       this.panelOpenedWith = pane.input.value();
       panel.agentName = conversation.agent.name();
       panel.open(open[0]);
-      screenController.current.focus("chat");
+      current.screen.focus("chat");
     } else if (panel.item !== null) {
       // The shown request's title says how many others wait.
       panel.$requestUpdate();

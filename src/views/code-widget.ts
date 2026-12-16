@@ -18,11 +18,7 @@ import { CodePane } from "../code/code-view.ts";
 import { CodeFile, loadCode, loadCommitFile } from "../code/diff.ts";
 import { CodeTab, CodeTabHost } from "../code/tabs.ts";
 import { afterChange } from "../host/after-change.ts";
-import screenController from "../controllers/screen.ts";
-import kernelController from "../controllers/kernel.ts";
-import sessionController from "../controllers/session.ts";
-import folderController from "../controllers/folder.ts";
-import hostController from "../controllers/host.ts";
+import { current } from "../kit/current.ts";
 import { computed } from "@lightstart/light/signals";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
@@ -41,15 +37,15 @@ export class CodeWidget extends CodeTarget {
 
   /** Show it as plugin `owner`'s column named `title`, at `order`, and play the code role; what the owner added goes when it does. */
   mount(owner: string, title: string, order: number): void {
-    const screen = screenController.current;
-    const host = hostController.current;
+    const screen = current.screen;
+    const host = current.host;
     const pane = this.pane;
     const column = new Column("code", title, order, this.tabs.view, (_cols: number) => 0, 0, 1, null, pane.view);
     column.tabHost = this.tabs;
     screen.addColumn(owner, column);
     this.owner = owner;
     host.roles.code = this;
-    const bind = new Binder(kernelController.current.actions, owner, "code");
+    const bind = new Binder(current.kernel.actions, owner, "code");
     // Tab shows the next tab once a call or subagent is open beside Code; no hint, the tab bar shows them.
     bind.add("code.tab.next", ["tab"], "", (_key: KeyEvent) => {
       if (this.tabs.items.peek().length === 0) return false;
@@ -58,16 +54,16 @@ export class CodeWidget extends CodeTarget {
     });
     host.hook("statusLoaded")?.on(() => {
       const open = pane.path.peek();
-      if (open.length > 0 && pane.commit.peek().length === 0) pane.mark.value = folderController.current.markOf(open);
+      if (open.length > 0 && pane.commit.peek().length === 0) pane.mark.value = current.folder.markOf(open);
     }, owner);
   }
 
   override openAgent(id: string): void {
-    const host = hostController.current;
-    const conversation = sessionController.current.conversation;
+    const host = current.host;
+    const conversation = current.session.conversation;
     const item = findAgent(conversation.model, id);
     if (item === null) {
-      screenController.current.tell("no such subagent in this session");
+      current.screen.tell("no such subagent in this session");
       return;
     }
     const found = this.tabs.indexOf(id);
@@ -88,11 +84,11 @@ export class CodeWidget extends CodeTarget {
   }
 
   override openCall(id: string): void {
-    const host = hostController.current;
-    const conversation = sessionController.current.conversation;
+    const host = current.host;
+    const conversation = current.session.conversation;
     const item = findCall(conversation.model, id);
     if (item === null) {
-      screenController.current.tell("no such call in this session");
+      current.screen.tell("no such call in this session");
       return;
     }
     if (item.category === AGENT) {
@@ -105,7 +101,7 @@ export class CodeWidget extends CodeTarget {
       return;
     }
     const ctx = new RenderContext();
-    ctx.folder = folderController.current.workspace.folder;
+    ctx.folder = current.folder.workspace.folder;
     const summary = toolSummary(item, ctx).replace(/\s+/g, " ");
     const source = new CallSource(host, id);
     const pane = new CodePane();
@@ -141,7 +137,7 @@ export class CodeWidget extends CodeTarget {
 
   /** The active tab changed: catch its view up and tell the host what it shows. */
   private activeChanged(tab: CodeTab): void {
-    const shown = screenController.current.shown;
+    const shown = current.screen.shown;
     if (tab !== this.tabs.code) {
       const view = tab.view;
       if (view instanceof CodePane) view.view.refresh();
@@ -163,8 +159,8 @@ export class CodeWidget extends CodeTarget {
     const line = pane.view.lineAt(index);
     const tag = line !== null ? line.tag : null;
     if (!(tag instanceof Item)) return;
-    const why = sessionController.current.conversation.toggle(tag);
-    if (why.length > 0) screenController.current.tell(why);
+    const why = current.session.conversation.toggle(tag);
+    if (why.length > 0) current.screen.tell(why);
   }
 
   override open(path: string): void {
@@ -193,8 +189,8 @@ export class CodeWidget extends CodeTarget {
 
   /** Show `path` with its changes against the base; a later call wins over one still loading. */
   async load(path: string): Promise<void> {
-    const folder = folderController.current;
-    const screen = screenController.current;
+    const folder = current.folder;
+    const screen = current.screen;
     const ticket = this.loads.next();
     if (path.length === 0) {
       this.pane.clear();
@@ -205,19 +201,19 @@ export class CodeWidget extends CodeTarget {
     const file = await loadCode(folder.workspace.repo, folder.workspace.folder, path, mark === "U", folder.base.peek().base);
     if (!this.loads.is(ticket)) return;
     this.pane.show(file, folder.markOf(path));
-    hostController.current.note("code " + path + " hunks=" + String(file.hunks.length));
+    current.host.note("code " + path + " hunks=" + String(file.hunks.length));
     screen.shown.value = file;
   }
 
   /** Show `path` as `commit` changed it. */
   async loadCommit(commit: Commit, path: string, mark: string): Promise<void> {
-    const folder = folderController.current;
-    const screen = screenController.current;
+    const folder = current.folder;
+    const screen = current.screen;
     const ticket = this.loads.next();
     const file = await loadCommitFile(folder.workspace.repo, folder.workspace.folder, commit, path);
     if (!this.loads.is(ticket)) return;
     this.pane.showCommit(file, mark, commit.short + " " + commit.subject);
-    hostController.current.note("commit " + commit.short + " " + path + " hunks=" + String(file.hunks.length));
+    current.host.note("commit " + commit.short + " " + path + " hunks=" + String(file.hunks.length));
     screen.shown.value = file;
   }
 }

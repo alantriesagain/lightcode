@@ -2,7 +2,7 @@
 // tabs are on the column's top edge, column-view.ts). A press on the info row goes to the panel.
 // The start's screen keeps which tab each column shows; each panel keeps its own view, so its scroll position
 // survives a switch.
-import screen from "../controllers/screen.ts";
+import { current } from "../kit/current.ts";
 import { Panel } from "@lightstart/harness/screen/contributions.ts";
 import { type CustomEvent, type MouseEvent, View, html } from "@lightstart/light/native/tui";
 import { LinePress } from "@lightstart/tui/line-view.ts";
@@ -20,11 +20,11 @@ export class TabColumn extends View {
 
   /** The panel shown (the first one when the host names none). */
   current(): Panel | null {
-    return screen.current.shownPanel(this.column);
+    return current.screen.shownPanel(this.column);
   }
 
   override render(): unknown {
-    screen.current.tabs.value;
+    current.screen.tabs.value;
     const panel = this.current();
     const info = panel !== null ? panel.info() : [];
     return html`<div flex=1 @press=${(e: CustomEvent) => {

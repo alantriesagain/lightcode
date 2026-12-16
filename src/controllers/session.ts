@@ -14,6 +14,7 @@ import kernel from "./kernel.ts";
 import run from "./run.ts";
 import screen from "./screen.ts";
 import settings from "./settings.ts";
+import { current } from "../kit/current.ts";
 
 export class SessionHolder extends Controller {
   /** This start's; set once the start made its conversation. */
@@ -36,6 +37,7 @@ export class SessionHolder extends Controller {
       conversation.modelName = app.args.string("model") ?? "";
     }
     this.current = new SessionController(conversation, where, run.current.recordsRoot);
+    current.session = this.current;
     return null;
   }
 

@@ -10,8 +10,7 @@ import type { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { Records } from "../services/records.ts";
 import { HubClient } from "../hub/client.ts";
 import { Column, MenuEntry } from "@lightstart/harness/screen/contributions.ts";
-import screenController from "../controllers/screen.ts";
-import kernelController from "../controllers/kernel.ts";
+import { current } from "../kit/current.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
 import { Tree, TreeNode, TreeSource } from "@lightstart/tui/tree.ts";
@@ -289,7 +288,7 @@ export class AgentsWidget {
   showSession(key: string): void {
     if (key.length === 0) return;
     if ((process.env["LIGHTCODE_IN_HOME"] ?? "") !== "1") return;
-    const write = screenController.current.clipboard.onWrite;
+    const write = current.screen.clipboard.onWrite;
     if (write !== null) write("\x1b]" + String(OSC_SHOW) + ";show;" + key + "\x07");
   }
 
@@ -301,12 +300,12 @@ export class AgentsWidget {
 
   /** Add the Agents column as plugin `owner`'s, titled `title` at `order`, `width` cells wide; binds F5, the Pane row and the keys. */
   mount(owner: string, title: string, order: number, width: (cols: number) => number, onSelect: (key: string, callId: string) => void): void {
-    const screen = screenController.current;
+    const screen = current.screen;
     this.onSelect = onSelect;
     const column = new Column("agents", title, order, this.view, width, 0, 0, null, null);
     screen.addColumn(owner, column);
     screen.addMenuEntry(owner, new MenuEntry("Pane", title, "app.focus.agents", 8.4));
-    const bind = new Binder(kernelController.current.actions, owner, "agents");
+    const bind = new Binder(current.kernel.actions, owner, "agents");
     bind.add("app.focus.agents", ["f5"], "agents", (_key: KeyEvent) => {
       screen.focus("agents");
       return true;

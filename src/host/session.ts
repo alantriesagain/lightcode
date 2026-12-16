@@ -29,7 +29,7 @@ import { LiveLightcode } from "../hub/protocol.ts";
 import { Titler } from "@lightstart/harness/agent/titles.ts";
 import { SessionText, Summarizer, TurnText } from "@lightstart/harness/agent/summaries.ts";
 import { ProviderCompleter } from "../services/completer.ts";
-import run from "../controllers/run.ts";
+import { current } from "../kit/current.ts";
 import type { McpTool } from "@lightstart/harness/agent/mcp.ts";
 import type { SessionsRow, SkillsRow } from "../../.light/models.ts";
 import type { FolderController } from "@lightstart/workspace/folder.ts";
@@ -145,7 +145,7 @@ export class SessionController extends Controller {
     const summarizer = this.summarizer;
     summarizer.completer = this.completer;
     // A test or a selftest never starts a real model for this; a test turns it on with a fake.
-    summarizer.enabled = run.current.real && (app.args.string("selftest") ?? "").length === 0;
+    summarizer.enabled = current.run.real && (app.args.string("selftest") ?? "").length === 0;
     summarizer.allowed = this.store !== null;
     summarizer.onNote = (text: string) => this.note(text);
     summarizer.onSummary = (scope: string, text: string) => {
@@ -181,7 +181,7 @@ export class SessionController extends Controller {
     this.store = store;
     // A test or a selftest never reaches a provider: its completer is null (a test that wants titles
     // or summaries sets a fake on the titler and the summarizer itself).
-    this.completer = store !== null && run.current.real && (app.args.string("selftest") ?? "").length === 0 ? new ProviderCompleter(store.root, store.configPath) : null;
+    this.completer = store !== null && current.run.real && (app.args.string("selftest") ?? "").length === 0 ? new ProviderCompleter(store.root, store.configPath) : null;
     // The titler keeps a fake a test gave it; the app's titler takes each store's completer.
     if (this.completer !== null) this.titler.completer = this.completer;
     this.projectFolder.userPromptPath = this.userPromptPath();
@@ -340,7 +340,7 @@ export class SessionController extends Controller {
     l.agent = this.agentId.peek();
     l.session = c.sessionId;
     l.title = c.title;
-    l.assistant = run.current.assistant;
+    l.assistant = current.run.assistant;
     const j = this.journal;
     if (j !== null) {
       l.project = j.meta.project;

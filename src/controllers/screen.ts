@@ -3,6 +3,7 @@
 import { Controller } from "@lightstart/light/controller/class.ts";
 import { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import kernel from "./kernel.ts";
+import { current } from "../kit/current.ts";
 
 export class ScreenHolder extends Controller {
   /** This start's. */
@@ -10,10 +11,12 @@ export class ScreenHolder extends Controller {
 
   constructor() {
     super("screen");
+    current.screen = this.current;
   }
 
   override connected(): Promise<void> | null {
     this.current = new ScreenController(kernel.current, "chat");
+    current.screen = this.current;
     return null;
   }
 }

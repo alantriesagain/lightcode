@@ -8,7 +8,7 @@ import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import type { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import run from "../../controllers/run.ts";
+import { current } from "../current.ts";
 import { HubClient } from "../../hub/client.ts";
 import type { HubStatus } from "../../hub/client.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
@@ -29,7 +29,7 @@ const clientOf = (root: string): HubClient | null => {
 };
 
 /** Who a message or a task change comes from: the assistant, or this session's key. */
-const senderOf = (rt: JsRuntime): string => (run.current.assistant ? "assistant" : rt.host.session.live().key());
+const senderOf = (rt: JsRuntime): string => (current.run.assistant ? "assistant" : rt.host.session.live().key());
 
 const liveText = (l: LiveLightcode): string =>
   objectText(
@@ -100,14 +100,14 @@ const dispatchWhy = (why: string): string => {
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
-  const root = run.current.hubRoot;
+  const root = current.run.hubRoot;
   const client = clientOf(root);
   switch (name) {
     case "hub.ensure": {
       const owner = str(a[0]);
       const fn = Number(a[2]);
       if (client === null) return rt.settled(owner, fn, Promise.resolve(json(false)));
-      const executable = run.current.real && a[1] === true ? process.execPath : "";
+      const executable = current.run.real && a[1] === true ? process.execPath : "";
       return rt.settled(owner, fn, client.ensure(executable).then((ok: boolean) => json(ok)));
     }
     case "hub.live": {
@@ -161,7 +161,7 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
       const path = str(a[2]);
       const grant = a[3] === true;
       const reason = str(a[4]);
-      if (!run.current.assistant) return rt.settled(owner, fn, Promise.resolve(accessText(false, "only the assistant answers access requests")));
+      if (!current.run.assistant) return rt.settled(owner, fn, Promise.resolve(accessText(false, "only the assistant answers access requests")));
       if (client === null) return rt.settled(owner, fn, Promise.resolve(accessText(false, "no hub")));
       const answer = new AccessAnswer();
       answer.target = target;
@@ -203,7 +203,7 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
       if (client === null) return rt.settled(owner, fn, Promise.resolve("null"));
       const change = TaskChange.of(a[1]);
       change.by = senderOf(rt);
-      const executable = run.current.real ? process.execPath : "";
+      const executable = current.run.real ? process.execPath : "";
       return rt.settled(
         owner,
         fn,
@@ -216,7 +216,7 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
       if (client === null) return rt.settled(owner, fn, Promise.resolve("null"));
       const change = TaskChange.of(a[1]);
       change.by = senderOf(rt);
-      const executable = run.current.real ? process.execPath : "";
+      const executable = current.run.real ? process.execPath : "";
       return rt.settled(
         owner,
         fn,

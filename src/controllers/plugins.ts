@@ -5,6 +5,7 @@ import { Plugins } from "../plugins.ts";
 import host from "./host.ts";
 import run from "./run.ts";
 import settings from "./settings.ts";
+import { current } from "../kit/current.ts";
 
 export class PluginsHolder extends Controller {
   /** This start's; set once the start made it. */
@@ -18,6 +19,7 @@ export class PluginsHolder extends Controller {
     const plugins = new Plugins(host.current);
     plugins.js.builtinDir = run.current.builtinDir;
     this.current = plugins;
+    current.plugins = this.current;
     return null;
   }
 

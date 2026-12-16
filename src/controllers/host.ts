@@ -8,6 +8,7 @@ import keymap from "./keymap.ts";
 import screen from "./screen.ts";
 import session from "./session.ts";
 import approval from "./approval.ts";
+import { current } from "../kit/current.ts";
 
 export class HostHolder extends Controller {
   /** This start's; set once the start made it. */
@@ -19,6 +20,7 @@ export class HostHolder extends Controller {
 
   override connected(): Promise<void> | null {
     this.current = new Host(folder.current, session.current, kernel.current, screen.current, keymap.current, approval.current);
+    current.host = this.current;
     return null;
   }
 }

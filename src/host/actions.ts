@@ -4,7 +4,7 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { expandHome } from "@lightstart/lib/paths.ts";
-import hostController from "../controllers/host.ts";
+import { current } from "../kit/current.ts";
 
 /** The private sequence a session in `--home` writes to close home (src/home/screen.ts reads it). */
 const HOME_QUIT = "\x1b]7737;quit\x07";
@@ -18,7 +18,7 @@ export const inHome = (): boolean => process.env["LIGHTCODE_IN_HOME"] === "1";
 
 /** Kill the conversation, then quit (the app's onQuit, set once mounted). Inside home, close home and leave the session running. */
 export function quit(): void {
-  const host = hostController.current;
+  const host = current.host;
   if (inHome()) {
     const write = host.screen.clipboard.onWrite;
     if (write !== null) write(HOME_QUIT);
@@ -34,7 +34,7 @@ export function quit(): void {
  * effort (the lightcode controller's `reopen`). While the agent works, the first `/open` only warns.
  */
 export async function openFolder(path: string): Promise<void> {
-  const host = hostController.current;
+  const host = current.host;
   const target = resolve(host.workspace.folder, expandHome(path));
   if (!existsSync(target) || !statSync(target).isDirectory()) {
     host.screen.tell("not a folder: " + target);

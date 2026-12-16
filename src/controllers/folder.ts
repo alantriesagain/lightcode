@@ -5,6 +5,7 @@ import { Controller } from "@lightstart/light/controller/class.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
 import { openWorkspace } from "@lightstart/workspace/workspace.ts";
 import run from "./run.ts";
+import { current } from "../kit/current.ts";
 
 export class FolderHolder extends Controller {
   /** This start's; set once the start opened the folder. */
@@ -21,6 +22,7 @@ export class FolderHolder extends Controller {
   private async open(): Promise<void> {
     const workspace = await openWorkspace(run.current.folder, run.current.batchMs);
     this.current = new FolderController(workspace);
+    current.folder = this.current;
   }
 
   override disconnected(): Promise<void> | null {

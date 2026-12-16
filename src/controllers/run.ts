@@ -13,6 +13,7 @@ import { harnessNamed, harnessNames } from "../harnesses/index.ts";
 import { projectFolder } from "../services/rename.ts";
 import { Store, harnessAt } from "../services/store.ts";
 import { TrustStore } from "../services/trust.ts";
+import { current } from "../kit/current.ts";
 
 export class RunController extends Controller {
   /** The run the next start takes, set by a test; the real app's when null. */
@@ -24,12 +25,14 @@ export class RunController extends Controller {
 
   constructor() {
     super("run");
+    current.run = this.current;
   }
 
   override connected(): Promise<void> | null {
     const given = this.next;
     this.next = null;
     this.current = given !== null ? given : this.real();
+    current.run = this.current;
     return null;
   }
 

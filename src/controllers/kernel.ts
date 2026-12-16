@@ -3,6 +3,7 @@
 // after it; disposing stops its plugins.
 import { Controller } from "@lightstart/light/controller/class.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
+import { current } from "../kit/current.ts";
 
 export class KernelHolder extends Controller {
   /** This start's. */
@@ -10,10 +11,12 @@ export class KernelHolder extends Controller {
 
   constructor() {
     super("kernel");
+    current.kernel = this.current;
   }
 
   override connected(): Promise<void> | null {
     this.current = new Kernel();
+    current.kernel = this.current;
     return null;
   }
 

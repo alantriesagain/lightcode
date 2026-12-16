@@ -3,6 +3,7 @@
 import { Controller } from "@lightstart/light/controller/class.ts";
 import { KeymapController } from "../host/keymaps.ts";
 import kernel from "./kernel.ts";
+import { current } from "../kit/current.ts";
 
 export class KeymapHolder extends Controller {
   /** This start's. */
@@ -10,10 +11,12 @@ export class KeymapHolder extends Controller {
 
   constructor() {
     super("keymap");
+    current.keymap = this.current;
   }
 
   override connected(): Promise<void> | null {
     this.current = new KeymapController(kernel.current);
+    current.keymap = this.current;
     return null;
   }
 }

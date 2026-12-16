@@ -10,8 +10,7 @@ import { Records } from "../services/records.ts";
 import { HubClient } from "../hub/client.ts";
 import { Column } from "@lightstart/harness/screen/contributions.ts";
 import { MenuEntry } from "@lightstart/harness/screen/contributions.ts";
-import screenController from "../controllers/screen.ts";
-import kernelController from "../controllers/kernel.ts";
+import { current } from "../kit/current.ts";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
 import { palette } from "@lightstart/tui/palette.ts";
@@ -86,13 +85,13 @@ export class OverviewWidget extends AnalyticsView {
   /** Ask home to show session `key`, where this lightcode runs inside home. */
   showSession(key: string): void {
     if ((process.env["LIGHTCODE_IN_HOME"] ?? "") !== "1") return;
-    const write = screenController.current.clipboard.onWrite;
+    const write = current.screen.clipboard.onWrite;
     if (write !== null) write("\x1b]" + String(OSC_SHOW) + ";show;" + key + "\x07");
   }
 
   /** Add the Overview column as plugin `owner`'s, titled `title` at `order`, `colsAt` cells wide at a terminal's columns; binds F4 and the Pane row. */
   mount(owner: string, title: string, order: number, colsAt: (cols: number) => number): void {
-    const screen = screenController.current;
+    const screen = current.screen;
     const widget = this;
     const host = new OverviewHost(this.analytics, this, (key: string) => this.showSession(key), this.hub, this.peersRoot);
     this.host = host;
@@ -104,7 +103,7 @@ export class OverviewWidget extends AnalyticsView {
     column.tabHost = host;
     screen.addColumn(owner, column);
     screen.addMenuEntry(owner, new MenuEntry("Pane", title, "app.focus.overview", 8.5));
-    const bind = new Binder(kernelController.current.actions, owner, "overview");
+    const bind = new Binder(current.kernel.actions, owner, "overview");
     bind.add("app.focus.overview", ["f4"], "overview", (_key: KeyEvent) => {
       screen.focus("overview");
       return true;

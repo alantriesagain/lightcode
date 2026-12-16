@@ -11,11 +11,7 @@ import { join } from "node:path";
 import type { Kernel } from "@lightstart/kernel/kernel.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
 import { Ask } from "@lightstart/harness/conversation/requests.ts";
-import folderController from "../controllers/folder.ts";
-import kernelController from "../controllers/kernel.ts";
-import keymapController from "../controllers/keymap.ts";
-import screenController from "../controllers/screen.ts";
-import sessionController from "../controllers/session.ts";
+import { current } from "../kit/current.ts";
 import { identity } from "../kit/identity.ts";
 
 /** A plugin file of a project folder as the trust question lists it: its path from the folder, the ids it registers, why it does not load ("" when it does). */
@@ -92,14 +88,14 @@ const chosen = (reply: string): string => {
 const askOne = (name: string, header: string, question: string, options: { label: string; description: string }[], then: (label: string) => void): void => {
   const ask = new Ask();
   ask.onReplied = (reply: string) => then(chosen(reply));
-  sessionController.current.conversation.ask(ask, { category: "question", name, questions: [{ question, header, options }] });
+  current.session.conversation.ask(ask, { category: "question", name, questions: [{ question, header, options }] });
 };
 
 /** The welcome: where things are, the keys that matter first, the commands to start with. */
 export const welcomeText = (kernel: Kernel): string => {
   const k = kernel.keys;
   const label = (id: string): string => k.label(id);
-  const agent = sessionController.current.conversation.agent.name();
+  const agent = current.session.conversation.agent.name();
   return (
     "Welcome to lightcode. The chat with " + agent + " is on the left; the tools column shows its calls, the files column this folder and its sessions, the code column the file it edits with the changes. " +
     label("app.focus.chat") + " " + label("app.focus.tools") + " " + label("app.focus.side") + " " + label("app.focus.code") + " go to a column, " + label("app.column.previous") + "/" + label("app.column.next") + " move between them. " +
@@ -112,7 +108,7 @@ export const welcomeText = (kernel: Kernel): string => {
 
 /** Put the welcome in the chat. */
 export const welcome = (kernel: Kernel): void => {
-  const conversation = sessionController.current.conversation;
+  const conversation = current.session.conversation;
   conversation.model.notice(welcomeText(kernel), "info", "", "");
   conversation.changed();
 };
@@ -125,9 +121,9 @@ export const registerWelcome = (kernel: Kernel): void => {
 /** What `folder` carries that the agent reads or lightcode runs; `checkPlugin(file)` says what a project folder plugin file registers or why it does not load. */
 export const folderCarries = (checkPlugin: (file: string) => ProjectFile): FolderCarries => {
   const out = new FolderCarries();
-  const folder = folderController.current.workspace.folder;
+  const folder = current.folder.workspace.folder;
   for (const f of AGENT_FILES) if (existsSync(join(folder, f))) out.agentFiles.push(f);
-  const h = sessionController.current.projectFolder;
+  const h = current.session.projectFolder;
   for (const file of h.pluginFiles()) out.projectFiles.push(checkPlugin(file));
   out.promptLength = h.rawPrompt().length;
   const s = h.summary();
@@ -166,10 +162,10 @@ const carriesText = (c: FolderCarries): string => {
  * `onLookOnly` keeps the agent out until /trust (also for Esc); `onExit` quits.
  */
 export const askTrust = (carries: FolderCarries, onTrust: () => void, onLookOnly: () => void, onExit: () => void): void => {
-  const agent = sessionController.current.conversation.agent.name();
+  const agent = current.session.conversation.agent.name();
   const what = carriesText(carries);
   const question =
-    "Do you trust this folder, " + folderController.current.workspace.folder + "? Trusted, " + agent + " works here with your permission rules and nothing else asked, reads the folder's instruction files, settings and hooks, and runs its MCP servers; the folder's own project folder (" + identity.projectFolder + ") runs inside lightcode, with your files and processes" +
+    "Do you trust this folder, " + current.folder.workspace.folder + "? Trusted, " + agent + " works here with your permission rules and nothing else asked, reads the folder's instruction files, settings and hooks, and runs its MCP servers; the folder's own project folder (" + identity.projectFolder + ") runs inside lightcode, with your files and processes" +
     (what.length > 0 ? ". It carries: " + what : "") +
     ". A repository you cloned may carry files you did not write. Your answer holds on every launch here.";
   askOne(
@@ -191,7 +187,7 @@ export const askTrust = (carries: FolderCarries, onTrust: () => void, onLookOnly
 
 /** Ask which keymap to use among the ones there are; the choice is kept (setKeymap). */
 export const askKeymap = (then: () => void): void => {
-  const keys = keymapController.current;
+  const keys = current.keymap;
   const names = keys.names();
   const options = KEYMAPS.filter((m) => names.includes(m.name)).map((m) => ({ label: m.label, description: m.description }));
   if (options.length < 2) {
@@ -202,7 +198,7 @@ export const askKeymap = (then: () => void): void => {
     const m = KEYMAPS.find((x) => x.label === label);
     if (m !== undefined) {
       keys.set(m.name);
-      screenController.current.tell("keymap " + m.name + "; /keymap changes it");
+      current.screen.tell("keymap " + m.name + "; /keymap changes it");
     }
     then();
   });
@@ -247,14 +243,14 @@ export const runOnboarding = (o: Onboarding): void => {
       folder();
     });
   };
-  if (o.firstRun) welcome(kernelController.current);
+  if (o.firstRun) welcome(current.kernel);
   if (!o.firstRun || o.agents.length < 2) {
-    model(sessionController.current.agentId.peek());
+    model(current.session.agentId.peek());
     return;
   }
   askAgent(o.agents, (id: string) => {
     const fn = o.onAgent;
     if (id.length > 0 && fn !== null) fn(id);
-    model(id.length > 0 ? id : sessionController.current.agentId.peek());
+    model(id.length > 0 ? id : current.session.agentId.peek());
   });
 };

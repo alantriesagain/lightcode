@@ -3,7 +3,7 @@
 // does nothing: every member is a getter or a one-line delegation to where the work now is. It is
 // what src/run.ts, src/selftest.ts and the tests read; the app itself reaches the controllers.
 import { Host } from "./host/host.ts";
-import pluginsController from "./controllers/plugins.ts";
+import { current } from "./kit/current.ts";
 import { JsRuntime } from "./runtime/runtime.ts";
 import { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
@@ -25,29 +25,29 @@ export class Lightcode {
 
   /** The chat column's widget, mounted by the chat plugin. */
   get chat(): ChatWidget {
-    return pluginsController.current.chat;
+    return current.plugins.chat;
   }
   /** The code column's widget, mounted by the code plugin. */
   get code(): CodeWidget {
-    return pluginsController.current.code;
+    return current.plugins.code;
   }
   /** The tools column's Tools tab, mounted by the tools plugin. */
   get tools(): ToolsWidget {
-    return pluginsController.current.tools;
+    return current.plugins.tools;
   }
   /** The JS plugins: built-in, the user's, the project's. */
   get js(): JsRuntime {
-    return pluginsController.current.js;
+    return current.plugins.js;
   }
 
   /** Each plugin's section as a new config.json gets it, the JS plugins' included. */
   defaults(): PluginDefault[] {
-    return pluginsController.current.defaults();
+    return current.plugins.defaults();
   }
 
   /** Start: `plugins` is config.json's "plugins" (null for none), `state` what plugins keep, `extra` compiled plugins added after the JS ones. */
   start(plugins: unknown, state: StateFile, extra: Plugin[]): void {
-    pluginsController.current.start(plugins, state, extra);
+    current.plugins.start(plugins, state, extra);
     this.shell.finish();
   }
 
@@ -63,27 +63,27 @@ export class Lightcode {
 
   /** The project's config read again over the user's: a plugin whose section or on/off changed starts again, the columns follow; answers a notice ("" for none). */
   applyProjectConfig(): string {
-    return pluginsController.current.applyProjectConfig();
+    return current.plugins.applyProjectConfig();
   }
 
   /** The project's own plugins folder among the plugin folders, watched; `sync` loads its files now. */
   useProjectPlugins(sync: boolean): void {
-    pluginsController.current.useProjectPlugins(sync);
+    current.plugins.useProjectPlugins(sync);
   }
 
   /** Put the folder's project folder in use without keeping the trust (`--trust`): its plugins, config and prompt. Answers what to tell ("" for nothing). */
   useProjectFolderNow(): string {
-    return pluginsController.current.useProjectFolderNow();
+    return current.plugins.useProjectFolderNow();
   }
 
   /** Trust the folder from now on: the agent works here (one that starts at launch starts now), and its project folder is put in use: its plugins, its prompt, its config. Answers what to tell ("" without a store). */
   trust(): string {
-    return pluginsController.current.trust();
+    return current.plugins.trust();
   }
 
   /** Follow the project folder: its plugins reload as they change, its config is applied, its prompt reaches the agent at the next start. */
   watchProjectFolder(): void {
-    pluginsController.current.watchProjectFolder();
+    current.plugins.watchProjectFolder();
   }
 }
 

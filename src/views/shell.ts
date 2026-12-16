@@ -12,13 +12,7 @@
 import type { KeymapController } from "../host/keymaps.ts";
 import type { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import type { Kernel } from "@lightstart/kernel/kernel.ts";
-import hostController from "../controllers/host.ts";
-import kernelController from "../controllers/kernel.ts";
-import keymapController from "../controllers/keymap.ts";
-import screenController from "../controllers/screen.ts";
-import sessionController from "../controllers/session.ts";
-import pluginsController from "../controllers/plugins.ts";
-import run from "../controllers/run.ts";
+import { current } from "../kit/current.ts";
 import { inHome, quit } from "../host/actions.ts";
 import type { Conversation } from "@lightstart/harness/conversation/conversation.ts";
 import { BandPart, Column, TabColumnDecl } from "@lightstart/harness/screen/contributions.ts";
@@ -104,7 +98,7 @@ export class Shell extends View {
     this.box.flex = 1;
     this.menuBar.brand.value = "◆ lightcode";
     this.addKeys();
-    pluginsController.current.configureSizes = (columns: unknown) => this.configureSizes(columns);
+    current.plugins.configureSizes = (columns: unknown) => this.configureSizes(columns);
     this.screen.chooseAnchor = (): { x: number; y: number } => {
       const p = this.lastPress;
       if (p !== null && Date.now() - p.at < 800) return { x: p.x, y: p.y };
@@ -124,8 +118,8 @@ export class Shell extends View {
 
   /** The columns' widths: the harness's, the user's config over them, the project's over both; answers what could not be used. */
   configureColumns(columns: unknown): string {
-    sessionController.current.userColumns = columns;
-    const note = this.sizes.configure(mergeColumns(this.harnessColumns, mergeColumns(columns, sessionController.current.projectFolder.config().columns)));
+    current.session.userColumns = columns;
+    const note = this.sizes.configure(mergeColumns(this.harnessColumns, mergeColumns(columns, current.session.projectFolder.config().columns)));
     this.screen.layout.value = this.screen.layout.peek() + 1;
     return note;
   }
@@ -159,20 +153,20 @@ export class Shell extends View {
 
   /** The start's screen, kernel and keymaps. */
   private get screen(): ScreenController {
-    return screenController.current;
+    return current.screen;
   }
 
   private get kernel(): Kernel {
-    return kernelController.current;
+    return current.kernel;
   }
 
   private get keys(): KeymapController {
-    return keymapController.current;
+    return current.keymap;
   }
 
   /** The conversation with the agent. */
   private get conversation(): Conversation {
-    return sessionController.current.conversation;
+    return current.session.conversation;
   }
 
   /** Once the plugins started: the /help hint last, the tab columns that have tabs, the widths a drag left, and the shell's commands. */
@@ -237,7 +231,7 @@ export class Shell extends View {
   side(): void {
     for (const owned of this.screen.columns.slice()) {
       // A tab column whose declaration went (its plugin was switched off) goes with it.
-      if (owned.owner.startsWith("shell:") && this.tabs.has(owned.id) && this.screen.tabColumn(owned.id) === null) hostController.current.removeOwner(owned.owner);
+      if (owned.owner.startsWith("shell:") && this.tabs.has(owned.id) && this.screen.tabColumn(owned.id) === null) current.host.removeOwner(owned.owner);
     }
     for (const spec of this.screen.tabColumns.slice()) {
       const tabs = this.tabColumnView(spec.id);
@@ -245,7 +239,7 @@ export class Shell extends View {
       const owner = "shell:" + spec.id;
       const has = this.screen.column(spec.id) !== null;
       if (this.screen.panelsIn(spec.id).length === 0) {
-        if (has) hostController.current.removeOwner(owner);
+        if (has) current.host.removeOwner(owner);
         continue;
       }
       if (has) continue;
@@ -278,7 +272,7 @@ export class Shell extends View {
       trail.leave(d);
       return true;
     }
-    const composer = hostController.current.roles.chat.composer;
+    const composer = current.host.roles.chat.composer;
     const before = composer !== null ? composer.snapshot() : null;
     const id = this.kernel.keys.dispatch(e, this.screen.scopes());
     if (composer !== null && before !== null) composer.record(before, id);
@@ -531,7 +525,7 @@ export class Shell extends View {
       return true;
     });
     app.add("app.dump", ["f12"], "", (_key: KeyEvent) => {
-      const fn = hostController.current.onDump;
+      const fn = current.host.onDump;
       if (fn !== null) fn();
       return true;
     });
@@ -644,7 +638,7 @@ export class Shell extends View {
     const widths = this.laidOut(cols);
     // In the assistant, the files and code columns are gone and their strips mean nothing here: a
     // band part whose own column is missing stays out.
-    const band = this.screen.band.filter((b) => !run.current.assistant || b.under.length === 0 || this.screen.column(b.under) !== null);
+    const band = this.screen.band.filter((b) => !current.run.assistant || b.under.length === 0 || this.screen.column(b.under) !== null);
     // The band in parts as wide as the columns above them: each strip under the column it names,
     // or across the columns it spans from `under` through `to`.
     const last = columns.length > 0 ? columns[columns.length - 1].id : "";

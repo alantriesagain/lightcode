@@ -41,6 +41,7 @@ import run from "./run.ts";
 import session from "./session.ts";
 import settings from "./settings.ts";
 import { identity } from "../kit/identity.ts";
+import { current as start } from "../kit/current.ts";
 
 /** How often the log says the run is alive. */
 const ALIVE_MS = 5 * 60 * 1000;
@@ -73,6 +74,7 @@ export class LightcodeController extends Controller {
 
   constructor() {
     super(identity.name);
+    start.onMounted = (renderer: Renderer) => this.mounted(renderer);
   }
 
   /** This start's store and config.json (none for a test's run). */
@@ -219,6 +221,7 @@ export class LightcodeController extends Controller {
     this.useHarness(w, current);
     w.host.keys.tell = (text: string) => w.host.screen.tell(text);
     this.w = w;
+    start.lightcode = w;
     this.closed = false;
     await this.startControl(w);
     w.host.onOpen = (target: string) => this.reopen(target);
@@ -257,6 +260,7 @@ export class LightcodeController extends Controller {
     if (store !== null && store.trusted(where)) w.js.dirs.push(w.host.projectFolder.pluginsDir());
     plugins.seed();
     this.w = w;
+    start.lightcode = w;
     this.closed = false;
     await this.startControl(w);
     host.onOpen = (next: string) => this.reopen(next);
