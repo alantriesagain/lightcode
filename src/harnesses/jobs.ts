@@ -22,6 +22,9 @@ jobs.layout = [
   new LayoutColumn("code", "", 2, false, "f6"),
 ];
 
+// A job search is its own project, with its own tasks, though its folder sits in a repository.
+jobs.projectByPath = true;
+
 // The chat narrower than coding's, so a posting's page has room beside the two lists.
 jobs.columns = { chat: "30%" };
 

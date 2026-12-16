@@ -70,11 +70,13 @@ export class ProjectRecord {
 /**
  * The project `folder` belongs to: its real path, the repository's oldest root commit as the id
  * (`git-<sha>`, shared by worktrees and clones) or a hash of the real path (`path-<hash>`), the
- * checkout's basename as the name, and the real path as its one folder.
+ * checkout's basename as the name, and the real path as its one folder. `byPath` names it by its
+ * path alone, the folder a project of its own though it sits in a repository (a harness whose
+ * folder is its own work, as the jobs harness's is).
  */
-export const projectOf = (folder: string): ProjectRecord => {
+export const projectOf = (folder: string, byPath: boolean = false): ProjectRecord => {
   const real = realPath(folder);
-  const top = toplevelOf(real);
+  const top = byPath ? "" : toplevelOf(real);
   const commit = top.length > 0 ? rootCommitOf(real) : "";
   const p = new ProjectRecord();
   p.rootCommit = commit;

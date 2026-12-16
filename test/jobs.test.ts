@@ -2,12 +2,13 @@
 // The jobs harness (src/harnesses/jobs.ts, plugins/jobs) over a copy of a small job search: its
 // columns, the Needs you tabs from today.md and questions.json, the pipeline by stage, a posting's
 // page in the code column, the JobStatus tool, and the views following a change on disk.
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Lightcode } from "../src/compose.ts";
+import { projectOf } from "../src/services/projects.ts";
 import { Store } from "../src/services/store.ts";
 import { Caret, Clip, DEFAULT_STYLE, Screen, TRoot, frames, layout, mount, paint, unmount } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
@@ -61,7 +62,7 @@ const main = async (): Promise<void> => {
     };
 
     eq("the columns: the chat, what needs you, the pipeline, the code", w.host.screen.columns.map((c) => c.id).join(","), "chat,now,pipeline,code");
-    eq("Needs you's tabs", w.host.screen.panelsIn("now").map((p) => p.id).join(","), "jobs-today,jobs-questions");
+    eq("Needs you's tabs", w.host.screen.panelsIn("now").map((p) => p.id).join(","), "jobs-tasks,jobs-questions");
     ok("no git or files plugin", !w.host.kernel.has("git") && !w.host.kernel.has("files") && w.host.kernel.has("jobs"));
     eq("the brand", w.shell.menuBar.brand.value, "◆ jobs");
 
@@ -103,6 +104,44 @@ const main = async (): Promise<void> => {
 
     unmount(w.shell);
     closeLightcode(w);
+
+    // With tasks in the project's record (the shared task store), Needs you shows them instead of
+    // today.md: the dated ones as an agenda, overdue first, then the undated.
+    const records = join(root, "records");
+    const project = projectOf(folder, true);
+    mkdirSync(join(records, "projects", project.id), { recursive: true });
+    const stamp = Date.now();
+    const task = (id: string, title: string, state: string, due: number, kind: string): string =>
+      JSON.stringify({ v: 1, id, rev: 1, project: project.id, title, state, sessions: [], by: "agent", note: "", createdMs: stamp, updatedMs: stamp, due, hasTime: false, kind, link: "", source: "jobs" });
+    writeFileSync(join(records, "projects", project.id, "tasks.jsonl"), [
+      task("t1", "Gogroup logic test", "todo", stamp - 3 * 86400000, "deadline"),
+      task("t2", "Answer Globex's salary question", "todo", 0, "question"),
+      task("t3", "Sent already", "done", 0, ""),
+    ].join("\n") + "\n");
+    const troot2 = new TRoot();
+    const w2 = await openLightcode({
+      folder,
+      harness: "jobs",
+      recordsRoot: records,
+      before: async (w: Lightcode) => {
+        const s = new Store(store);
+        await w.host.session.useStore(s);
+        w.shell.resize(W);
+        mount(w.shell, troot2);
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      frames.flush();
+      layout(troot2, W, H, DEFAULT_STYLE);
+    }
+    const s2 = new Screen(W, H);
+    paint(troot2, s2, new Clip(0, 0, W, H), DEFAULT_STYLE, new Caret(), null);
+    const tasksNow = w2.shell.screenText(s2, ["now"]);
+    ok("the project's open tasks, an overdue one first", tasksNow.includes("Overdue") && tasksNow.includes("Gogroup logic test") && tasksNow.indexOf("Gogroup") < tasksNow.indexOf("No date"));
+    ok("then the undated, with their kind", tasksNow.includes("Answer Globex") && tasksNow.includes("question"));
+    ok("a done task is not shown, nor today.md", !tasksNow.includes("Sent already") && !tasksNow.includes("Do this first"));
+    unmount(w2.shell);
+    closeLightcode(w2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

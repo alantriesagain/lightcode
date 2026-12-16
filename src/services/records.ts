@@ -237,6 +237,8 @@ export class Records extends JournalSink {
   private indexedMs = 0;
   /** Each folder's project, so a listing reads git once per folder. */
   private readonly projectByFolder = new Map<string, ProjectRecord>();
+  /** Name a folder's project by its path alone, not its repository (`projectOf`'s byPath): the harness says. */
+  pathProjects = false;
   /** The timeline of a memory store, per session, oldest lines dropped past MEMORY_EVENTS. */
   private readonly memEvents = new Map<string, string[]>();
   /** A memory store's transcripts, per session, whole for this run. */
@@ -607,7 +609,7 @@ export class Records extends JournalSink {
     const real = realPath(folder);
     const cached = this.projectByFolder.get(real);
     if (cached !== undefined) return cached;
-    const fresh = projectOf(folder);
+    const fresh = projectOf(folder, this.pathProjects);
     if (this.memory) {
       this.projectByFolder.set(real, fresh);
       return fresh;

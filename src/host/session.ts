@@ -108,6 +108,8 @@ export class SessionController extends Controller {
   readonly projectBrief = signal(new ProjectBrief("", "", "", false));
   /** Where the records store lives ("" for this run's memory only: a test, or --ephemeral). */
   readonly recordsRoot: string;
+  /** The harness names the folder's project by its path, not its repository (src/services/projects.ts). */
+  pathProjects = false;
   /** Called with a line worth logging. */
   onNote: ((text: string) => void) | null = null;
   /** Called once this session has been handed from one agent to another (from, to): what the next agent is given to continue. */
@@ -189,6 +191,7 @@ export class SessionController extends Controller {
     // Without a store (--ephemeral) the records are this run's memory too.
     const records = new Records(store !== null ? this.recordsRoot : "");
     records.onNote = (text: string) => this.note(text);
+    records.pathProjects = this.pathProjects;
     const record = records.project(folder);
     records.importFolder(folder, record);
     const kept = new SessionRecords(store, records, this.sessionRows, this.skillRows);

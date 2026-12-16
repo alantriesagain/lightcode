@@ -22,6 +22,8 @@ export class Harness {
   lightAgent = new LightAgentSpec();
   /** Its columns, left to right (src/harnesses/layout.ts). */
   layout: LayoutColumn[] = codingLayout();
+  /** Its folder is a project of its own, named by its path, though it sits in a repository. */
+  projectByPath = false;
   /** Its columns' widths, in config.json's "columns" shape (`{ "chat": "30%" }`); the user's and the project's go over them. Null for none. */
   columns: unknown = null;
 

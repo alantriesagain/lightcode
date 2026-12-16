@@ -45,6 +45,28 @@ lightcode.plugin({
     let total = 0;
     let questions: { job: string; questions: string[] }[] = [];
     let today: { title: string; sections: { heading: string; items: string[] }[] } = { title: "", sections: [] };
+    /** The project's open tasks (the shared task store), and what they were last time, to redraw on a change. */
+    let tasks: lightcode.RecordTask[] = [];
+    let tasksSeen = "";
+    const OPEN = ["todo", "doing", "blocked", "review"];
+
+    /** The session's project, whose tasks Needs you shows ("" before the records know it). */
+    const project = (): string => {
+      const root = api.folders.list()[0] ?? "";
+      if (root.length === 0) return "";
+      const p = api.records.projectOf(root);
+      return p !== null ? p.id : "";
+    };
+
+    const readTasks = (): boolean => {
+      const id = project();
+      const all = id.length > 0 ? api.records.tasks({ project: id }) : [];
+      tasks = all.filter((t) => OPEN.includes(t.state));
+      const seen = tasks.map((t) => t.id + ":" + String(t.rev)).join(",");
+      const changed = seen !== tasksSeen;
+      tasksSeen = seen;
+      return changed;
+    };
 
     const read = (): void => {
       const f = folder();
@@ -55,6 +77,7 @@ lightcode.plugin({
       pipeline = api.jobs.pipeline(f);
       questions = api.jobs.questions(f);
       today = api.jobs.today(f);
+      readTasks();
     };
 
     /** The pipeline at `width` as light's Table: a posting a row, by stage (then newest first), its stage colored. */
@@ -82,6 +105,53 @@ lightcode.plugin({
         if (r !== undefined && runs.length > 0 && r.status !== "rejected") runs[0] = { ...runs[0], fg: fgOf(r.status) };
         return { runs, open: id, heading: id.length === 0 };
       });
+    };
+
+    /**
+     * What waits for the user at `width`: the project's open tasks, dated ones as light's Agenda
+     * (overdue first), then the undated; with no task yet, today.md's newest summary instead.
+     */
+    const taskLines = (width: number): Line[] => {
+      if (tasks.length === 0) {
+        const head: Line = { runs: [{ text: " No tasks yet; today.md says:", fg: T.dim }], open: "", heading: true };
+        return [head].concat(todayLines(width));
+      }
+      const out: Line[] = [];
+      const dated = tasks.filter((t) => t.due > 0);
+      if (dated.length > 0) {
+        const agenda = api.ui.agenda(dated.map((t) => ({ id: t.id, title: t.title, due: t.due, hasTime: t.hasTime, detail: t.kind, done: false })), width);
+        agenda.rows.forEach((row, i) => out.push({ runs: typeof row === "string" ? [{ text: row }] : row.runs, open: agenda.ids[i] ?? "", heading: (agenda.ids[i] ?? "").length === 0 }));
+      }
+      const undated = tasks.filter((t) => t.due <= 0);
+      if (undated.length > 0) {
+        out.push({ runs: [{ text: " No date", fg: T.link, bold: true }], open: "", heading: true });
+        for (const t of undated) {
+          const runs: lightcode.Run[] = [{ text: "   " + u.clip(t.title, Math.max(8, width - 4 - (t.kind.length > 0 ? t.kind.length + 2 : 0))), fg: t.state === "blocked" ? T.warn : "" }];
+          if (t.kind.length > 0) runs.push({ text: "  " + t.kind, fg: T.dim });
+          out.push({ runs, open: t.id, heading: false });
+        }
+      }
+      return out;
+    };
+
+    /** A task's page in the code column. */
+    const openTask = (id: string): void => {
+      const t = tasks.find((x) => x.id === id);
+      if (t === undefined) return;
+      const due = t.due > 0 ? new Date(t.due) : null;
+      const when = due === null ? "" : due.toISOString().slice(0, 10) + (t.hasTime ? " " + due.toTimeString().slice(0, 5) : "");
+      const lines = [
+        "# " + t.title,
+        "",
+        "- State: " + t.state,
+        t.kind.length > 0 ? "- Kind: " + t.kind : "",
+        when.length > 0 ? "- Due: " + when : "",
+        t.link.length > 0 ? "- Link: " + t.link : "",
+        t.source.length > 0 ? "- From: " + t.source : "",
+        "- Task: " + t.id + " (rev " + String(t.rev) + ")",
+      ].filter((l, i) => i < 2 || l.length > 0);
+      api.code.markdown(t.title, lines.join("\n") + (t.note.length > 0 ? "\n\n" + t.note : ""));
+      api.actions.focus("code");
     };
 
     /** What waits for the user at `width`: today.md's newest summary, then the questions, each item wrapped. */
@@ -149,20 +219,34 @@ lightcode.plugin({
     api.ui.column({ id: "now", title: "Needs you", order: 0.5 });
     api.ui.column({ id: "pipeline", title: "Pipeline", order: 1 });
 
+    let lastTasksWidth = 40;
+    let tasksCache: Line[] = [];
+    let tasksCacheWidth = -1;
+    const tasksAt = (width: number): Line[] => {
+      if (width !== tasksCacheWidth) {
+        tasksCache = taskLines(width);
+        tasksCacheWidth = width;
+      }
+      return tasksCache;
+    };
     const todayPanel = api.ui.panel({
-      id: "jobs-today",
-      title: "Today",
+      id: "jobs-tasks",
+      title: "Tasks",
       column: "now",
       order: 0,
       width: (cols) => Math.max(32, Math.min(48, Math.floor(cols / 5))),
-      count: () => todayLines(lastTodayWidth).length,
+      count: () => tasksAt(lastTasksWidth).length,
       rows: (from, n, width) => {
-        lastTodayWidth = width;
-        return todayLines(width).slice(from, from + n).map((l) => ({ runs: l.runs }));
+        lastTasksWidth = width;
+        return tasksAt(width).slice(from, from + n).map((l) => ({ runs: l.runs }));
       },
-      info: () => [{ text: " " + (today.title.length > 0 ? u.clip(today.title.replace(/^Job search:\s*/, ""), 50) : "no today.md"), fg: T.dim }],
+      info: () => [{ text: " " + (tasks.length > 0 ? String(tasks.length) + (tasks.length === 1 ? " open task" : " open tasks") : today.title.length > 0 ? u.clip(today.title.replace(/^Job search:\s*/, ""), 50) : "no tasks"), fg: T.dim }],
+      badge: () => (tasks.length > 0 ? [{ text: String(tasks.length), fg: T.warn }] : []),
+      press: (row) => {
+        const l = tasksAt(lastTasksWidth)[row];
+        if (l !== undefined && !l.heading && l.open.length > 0) openTask(l.open);
+      },
     });
-    let lastTodayWidth = 40;
 
     const questionsPanel = api.ui.panel({
       id: "jobs-questions",
@@ -208,6 +292,7 @@ lightcode.plugin({
     const refresh = (): void => {
       read();
       pipelineWidth = -1;
+      tasksCacheWidth = -1;
       todayPanel.refresh();
       questionsPanel.refresh();
       pipelinePanel.refresh();
@@ -269,6 +354,12 @@ lightcode.plugin({
 
     read();
     watched();
+    // The hub writes the tasks; a look every few seconds redraws Needs you when they change.
+    api.every(3000, () => {
+      if (!readTasks()) return;
+      tasksCacheWidth = -1;
+      todayPanel.refresh();
+    });
   },
 });
 
