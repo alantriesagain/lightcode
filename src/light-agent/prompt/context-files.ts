@@ -1,7 +1,8 @@
-// The project's instructions for agents: AGENTS.md, CLAUDE.md and .claude/CLAUDE.md in each folder
-// from the repository's root down to the session's folder (a trusted folder's only), then the
-// user's own `~/.lightcode/harness/AGENTS.md`. A file is cut at 32 KB and all of them at 128 KB; a
-// file whose text another one had already (CLAUDE.md often links AGENTS.md) is left out.
+// The project's instructions for agents: AGENTS.md, CLAUDE.md and .claude/CLAUDE.md (or the names a
+// harness names) in each folder from the repository's root down to the session's folder (a trusted
+// folder's only), then the user's own `~/.lightcode/harness/AGENTS.md`. A file is cut at 32 KB and
+// all of them at 128 KB; a file whose text another one had already (CLAUDE.md often links
+// AGENTS.md) is left out.
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readTextOr } from "@lightstart/lib/fs.ts";
@@ -38,10 +39,11 @@ export const foldersDown = (cwd: string): string[] => {
   return root.length > 0 ? up.reverse() : [cwd];
 };
 
-/** The context files for a session in `cwd` (the project's when `trusted`), then `userFile` ("" for none). */
-export const contextFiles = (cwd: string, trusted: boolean, userFile: string): ContextFile[] => {
+/** The context files for a session in `cwd` (the project's when `trusted`), then `userFile` ("" for none); `names` empty keeps the default names. */
+export const contextFiles = (cwd: string, trusted: boolean, userFile: string, names: string[] = []): ContextFile[] => {
   const paths: string[] = [];
-  if (trusted && cwd.length > 0) for (const dir of foldersDown(cwd)) for (const n of NAMES) paths.push(join(dir, n));
+  const list = names.length > 0 ? names : NAMES;
+  if (trusted && cwd.length > 0) for (const dir of foldersDown(cwd)) for (const n of list) paths.push(join(dir, n));
   if (userFile.length > 0) paths.push(userFile);
   const out: ContextFile[] = [];
   let total = 0;

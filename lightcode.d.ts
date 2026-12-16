@@ -1193,8 +1193,8 @@ declare namespace lightcode {
       info(): StatusInfo;
       /** Whether this is the real app, not a test or a selftest: desktop alerts run only here. */
       real(): boolean;
-      /** The harness this start is (coding, assistant): its name, and the app's word in the terminal's title. */
-      harness(): { name: string; title: string };
+      /** The harness this start is (coding, assistant): its name, the app's word in the terminal's title, and light agent's prompt, built-in tools and context file names. */
+      harness(): { name: string; title: string; lightAgent: { prompt: string; tools: string[]; context: string[] } };
       /** The status bar's message, or the key hints when there is none. */
       note(): string;
       /** The status bar's message alone, "" when there is none. */

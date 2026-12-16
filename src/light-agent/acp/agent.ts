@@ -15,7 +15,7 @@
 // template of the session's, `/name words`, is expanded as the user's message (the built-in
 // commands win).
 import { realPath } from "@lightstart/lib/fs.ts";
-import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
+import { errorMessage, listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
 import { existsSync } from "node:fs";
 import { LightAgentConfig } from "../config.ts";
@@ -112,6 +112,10 @@ export class LightAgentSession {
   projectText = "";
   /** The project's instructions the client sends in remote mode (_meta.lightcode.context). */
   projectContext = "";
+  /** The harness's light agent spec from `_meta.lightcode.lightAgent` (empty values keep the defaults). */
+  specPrompt = "";
+  specTools: string[] = [];
+  specContext: string[] = [];
   trusted = false;
   /** A transcript this new session starts from (a handed-over session; "" when none). */
   seed = "";
@@ -309,9 +313,14 @@ export class AcpAgent {
     ext.onGetEffort = () => s.options.effort;
   }
 
+  /** The built-in tools the session offers: limited to the harness's names when it set any. */
+  private baseTools(s: LightAgentSession): ToolSet {
+    return s.loop.toolNames.length > 0 ? this.loop.tools.only(s.loop.toolNames) : this.loop.tools;
+  }
+
   /** Every tool the session has, as JSON: the built-ins of its mode, its MCP tools and its plugins' tools. */
   private allToolsJson(s: LightAgentSession): string {
-    const base = this.loop.tools.forMode(s.loop.mode).plus(s.loop.extraTools);
+    const base = this.baseTools(s).forMode(s.loop.mode).plus(s.loop.extraTools);
     const mcpNames: string[] = [];
     for (const t of s.mcpTools) mcpNames.push(t.name);
     const pluginNames: string[] = [];
@@ -327,13 +336,13 @@ export class AcpAgent {
 
   /** The tools the next request offers: the mode's and the servers', filtered by a plugin's active set. */
   private activeTools(s: LightAgentSession): ToolSet {
-    return this.loop.tools.forMode(s.loop.mode).plus(s.loop.extraTools).only(s.loop.activeTools);
+    return this.baseTools(s).forMode(s.loop.mode).plus(s.loop.extraTools).only(s.loop.activeTools);
   }
 
   /** A plugin's active set: names of tools the session has, unknown ones left out; an empty list offers none. */
   private setActiveTools(s: LightAgentSession, namesJson: string): void {
     const known: string[] = [];
-    for (const t of this.loop.tools.tools) known.push(t.name);
+    for (const t of this.baseTools(s).tools) known.push(t.name);
     for (const t of s.loop.extraTools) if (!known.includes(t.name)) known.push(t.name);
     const names: string[] = [];
     for (const v of listOf(parseJson(namesJson))) {
@@ -537,6 +546,12 @@ export class AcpAgent {
     if (typeof meta["context"] === "string") s.projectContext = str(meta["context"]);
     if (typeof meta["trusted"] === "boolean") s.trusted = meta["trusted"] === true;
     if (typeof meta["seed"] === "string") s.seed = str(meta["seed"]);
+    const spec = recordOf(meta["lightAgent"]);
+    if (spec !== null) {
+      if (typeof spec["prompt"] === "string") s.specPrompt = str(spec["prompt"]);
+      if (Array.isArray(spec["tools"])) s.specTools = strs(spec["tools"]);
+      if (Array.isArray(spec["context"])) s.specContext = strs(spec["context"]);
+    }
   }
 
   /** Whether `session/new`'s or a load's servers include the client's `lightcode` one. */
@@ -641,6 +656,8 @@ export class AcpAgent {
     const f = new SystemFacts();
     f.cwd = s.cwd;
     f.platform = this.platform;
+    f.basePrompt = s.specPrompt;
+    f.contextNames = s.specContext;
     f.projectText = s.projectText;
     f.trusted = s.trusted;
     f.home = this.paths.userHome;
@@ -658,6 +675,7 @@ export class AcpAgent {
     s.loop.model = s.options.model;
     s.loop.effort = s.options.effort;
     s.loop.mode = s.options.mode;
+    s.loop.toolNames = s.specTools.slice();
     s.loop.cwd = s.cwd;
     s.loop.trusted = this.remoteTools ? false : s.trusted;
     s.loop.home = this.paths.userHome;
@@ -842,6 +860,9 @@ export class AcpAgent {
     s.cwd = from.cwd;
     s.projectText = from.projectText;
     s.trusted = from.trusted;
+    s.specPrompt = from.specPrompt;
+    s.specTools = from.specTools.slice();
+    s.specContext = from.specContext.slice();
     s.loop.takeMessages(from.history.slice());
     s.loop.messages = from.loop.messages.slice();
     s.loop.summary = from.loop.summary;

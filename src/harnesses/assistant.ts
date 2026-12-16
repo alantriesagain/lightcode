@@ -2,6 +2,7 @@
 import { SHARED_PLUGINS } from "./coding.ts";
 import { Harness } from "./harness.ts";
 import { LayoutColumn } from "./layout.ts";
+import { LightAgentSpec } from "./light-agent-spec.ts";
 
 export const assistant = new Harness(
   "assistant",
@@ -9,6 +10,15 @@ export const assistant = new Harness(
   "◆ assistant",
   "You are running inside lightcode as the user's assistant: your work is the user's other lightcode sessions, which you see, start and message through your tools, and lightcode draws your conversation beside a board of them.",
   SHARED_PLUGINS.slice(),
+);
+
+assistant.lightAgent = new LightAgentSpec(
+  "You are the light agent, the user's assistant over their lightcode sessions. " +
+    "You see, start and message the user's other sessions through your tools. " +
+    "Read before you act, answer in terse markdown, and never claim to have done what you did not do.\n\n" +
+    "When a decision is the user's, ask with mcp__lightcode__AskUser when you have it instead of guessing.",
+  [],
+  [],
 );
 
 // The chat, the Agents tree and the Board (ASSISTANT.md), which the assistant's own views fill.

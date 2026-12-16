@@ -235,6 +235,44 @@ const main = async (): Promise<void> => {
   await until(() => out.some((l) => l.includes('"id":' + greeted)));
   eq("a prompt naming a template is sent as its expanded text", taken().filter((l) => l.includes("agent_message_chunk")).map((l) => /"text":"([^"]*)"/.exec(l)?.[1] ?? "").join(""), "You said: Greet Alice and Alice and Bob.");
 
+  // The harness's light agent spec in _meta.lightcode.lightAgent sets the base prompt, the built-in tools offered and the context files read; without it the defaults hold.
+  const specFolder = join(folder, "spec");
+  mkdirSync(specFolder, { recursive: true });
+  writeFileSync(join(specFolder, "AGENTS.md"), "Default rules.\n");
+  writeFileSync(join(specFolder, "NOTES.md"), "Notes rules.\n");
+  const out3: string[] = [];
+  const server3 = new AcpServer();
+  server3.sink = (line: string) => out3.push(line);
+  const client3 = FakeClient.fromText("");
+  const agent3 = new AcpAgent(server3, new ModelClient(registry, new Auth(join(folder, "auth.json")), "node", client3), new ToolSet(builtInTools()), registry, config, "test", "linux", new LightAgentPaths(join(folder, "home3")));
+  let n3 = 0;
+  const send3 = (method: string, params: unknown): string => {
+    const id = String(++n3);
+    agent3.receive(new Incoming(method, params, id));
+    return id;
+  };
+  const wait3 = async (id: string): Promise<void> => {
+    await until(() => out3.some((l) => l.includes('"id":' + id + ",")));
+  };
+  send3("initialize", { protocolVersion: 1 });
+  send3("session/new", { cwd: specFolder, mcpServers: [], _meta: { lightcode: { trusted: true } } });
+  const defSid = /"sessionId":"([^"]+)"/.exec(out3.find((l) => l.includes('"sessionId"')) ?? "")?.[1] ?? "";
+  const defPrompt = send3("session/prompt", { sessionId: defSid, prompt: [{ type: "text", text: "hello default" }] });
+  await wait3(defPrompt);
+  const defReq = client3.requests.find((r) => r.system.length > 0 && r.system[0].startsWith("You are the light agent, lightcode's coding agent")) ?? null;
+  ok("without the spec, light agent's base prompt and default context files apply", defReq !== null && defReq.system.join("\n\n").includes("Default rules.") && !defReq.system.join("\n\n").includes("Notes rules."));
+  eq("without the spec, every built-in tool is offered", defReq === null ? "none" : (JSON.parse(defReq.toolsJson) as { name: string }[]).map((t) => t.name).join(","), builtInTools().map((t) => t.name).join(","));
+
+  const before3 = out3.length;
+  send3("session/new", { cwd: specFolder, mcpServers: [], _meta: { lightcode: { trusted: true, lightAgent: { prompt: "You are the light agent, the user's assistant.", tools: ["Read", "Grep", "Nope"], context: ["NOTES.md"] } } } });
+  const specSid = /"sessionId":"([^"]+)"/.exec(out3.slice(before3).find((l) => l.includes('"sessionId"')) ?? "")?.[1] ?? "";
+  const specPrompt = send3("session/prompt", { sessionId: specSid, prompt: [{ type: "text", text: "hello spec" }] });
+  await wait3(specPrompt);
+  const specReq = client3.requests.find((r) => r.system.length > 0 && r.system[0].startsWith("You are the light agent, the user's assistant.")) ?? null;
+  ok("with the spec, its base prompt replaces light agent's own", specReq !== null && !specReq.system.join("\n\n").includes("lightcode's coding agent"));
+  ok("with the spec, its context file is read, not the default one", specReq !== null && specReq.system.join("\n\n").includes("Notes rules.") && !specReq.system.join("\n\n").includes("Default rules."));
+  eq("with the spec, only its built-in tools are offered, unknown names ignored", specReq === null ? "none" : (JSON.parse(specReq.toolsJson) as { name: string }[]).map((t) => t.name).join(","), "Read,Grep");
+
   rmSync(folder, { recursive: true, force: true });
   done();
 };

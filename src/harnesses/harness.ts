@@ -4,6 +4,7 @@
 // shows, and the first sentence of the paragraph every agent's prompt starts with.
 
 import { LayoutColumn, codingLayout } from "./layout.ts";
+import { LightAgentSpec } from "./light-agent-spec.ts";
 
 /** One harness's definition. */
 export class Harness {
@@ -17,6 +18,8 @@ export class Harness {
   readonly role: string;
   /** The built-in plugins it loads, by id; the user's and the folder's own plugins always load. */
   readonly plugins: string[];
+  /** Light agent's prompt, tools and context files in this harness. */
+  lightAgent = new LightAgentSpec();
   /** Its columns, left to right (src/harnesses/layout.ts). */
   layout: LayoutColumn[] = codingLayout();
 

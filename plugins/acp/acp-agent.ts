@@ -45,8 +45,11 @@ export const acpAgent = (api: lightcode.Api, rawId: string, entry: Entry, taskCa
   const metaOf = (side = false): Record<string, unknown> => {
     const lightcode: Record<string, unknown> = {};
     if (entry.own) {
+      const h = api.state.harness();
       lightcode["systemPrompt"] = projectPrompt;
       lightcode["trusted"] = api.harness.info().trusted;
+      lightcode["harness"] = h.name;
+      lightcode["lightAgent"] = { prompt: h.lightAgent.prompt, tools: h.lightAgent.tools, context: h.lightAgent.context };
       if (side) lightcode["side"] = true;
     }
     if (entry.device.length > 0) lightcode["context"] = projectContext;

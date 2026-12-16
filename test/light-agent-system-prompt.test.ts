@@ -19,6 +19,8 @@ writeFileSync(join(repo, "AGENTS.md"), "Root rules.\n");
 writeFileSync(join(repo, "CLAUDE.md"), "Root rules.\n");
 writeFileSync(join(sub, "AGENTS.md"), "App rules.\n");
 writeFileSync(join(sub, ".claude", "CLAUDE.md"), "App's Claude rules.\n");
+writeFileSync(join(repo, "NOTES.md"), "Root notes.\n");
+writeFileSync(join(sub, "NOTES.md"), "App notes.\n");
 const agentRoot = join(root, "store", "harness");
 mkdirSync(join(agentRoot, "skills", "tidy"), { recursive: true });
 writeFileSync(join(agentRoot, "AGENTS.md"), "The user's own rules.\n");
@@ -28,6 +30,7 @@ eq("the folders from the repository's root down", foldersDown(sub).map((d) => d.
 eq("a folder outside a repository is itself", foldersDown(root).map((d) => d.slice(root.length)).join(" ") + "|", "|");
 eq("the files: the root's (its CLAUDE.md the same text), the folder's, then the user's", contextFiles(sub, true, join(agentRoot, "AGENTS.md")).map((f) => f.path.slice(root.length) + "=" + f.text).join(" "), "/repo/AGENTS.md=Root rules. /repo/packages/app/AGENTS.md=App rules. /repo/packages/app/.claude/CLAUDE.md=App's Claude rules. /store/harness/AGENTS.md=The user's own rules.");
 eq("untrusted: the user's alone", contextFiles(sub, false, join(agentRoot, "AGENTS.md")).map((f) => f.text).join(" "), "The user's own rules.");
+eq("the file names a harness sets replace the default ones", contextFiles(sub, true, join(agentRoot, "AGENTS.md"), ["NOTES.md"]).map((f) => f.path.slice(root.length) + "=" + f.text).join(" "), "/repo/NOTES.md=Root notes. /repo/packages/app/NOTES.md=App notes. /store/harness/AGENTS.md=The user's own rules.");
 
 const f = new SystemFacts();
 f.cwd = sub;
@@ -40,6 +43,13 @@ eq("three blocks: the base, the project's text, the instructions and skills", St
 ok("the base names the folder and platform", blocks[0].startsWith("You are the light agent, lightcode's coding agent") && blocks[0].endsWith("\n\nThe folder: " + sub + "\nThe platform: linux"));
 eq("the project's text, trimmed", blocks[1], "You are running inside lightcode.");
 ok("the instructions in file tags, the user's last, then the skills", blocks[2].startsWith("The project's instructions, which you follow:\n\n<file path=\"" + join(repo, "AGENTS.md") + "\">\nRoot rules.\n</file>") && blocks[2].includes("<file path=\"" + join(agentRoot, "AGENTS.md") + "\">\nThe user's own rules.\n</file>\n\nSkills: ") && blocks[2].endsWith("\n- tidy: Tidy the code"));
+f.basePrompt = "You are the light agent, the user's assistant.";
+f.contextNames = ["NOTES.md"];
+const specBlocks = systemBlocks(f);
+ok("the harness's base prompt replaces light agent's own", specBlocks[0].startsWith("You are the light agent, the user's assistant.\n\nThe folder: ") && !specBlocks[0].startsWith("You are the light agent, lightcode's coding agent"));
+ok("the harness's context file names replace the default ones", specBlocks[2].includes("App notes.") && specBlocks[2].includes("The user's own rules.") && !specBlocks[2].includes("App rules."));
+f.basePrompt = "";
+f.contextNames = [];
 f.projectText = "";
 f.trusted = false;
 f.lightAgentRoot = "";

@@ -54,14 +54,17 @@ try {
   const w = await openLightcode({ folder: app });
   ok("a start is coding by default, with the code, files and git plugins", w.host.harness === coding && w.host.kernel.has("code") && w.host.kernel.has("files") && w.host.kernel.has("git"));
   eq("its brand", w.shell.menuBar.brand.value, "◆ lightcode");
-  eq("a plugin reads it", w.js.answer("state.harness", "[]").text, '{"name":"coding","title":"lightcode"}');
+  eq("a plugin reads it, with the light agent's defaults", w.js.answer("state.harness", "[]").text, '{"name":"coding","title":"lightcode","lightAgent":{"prompt":"","tools":[],"context":[]}}');
+  ok("coding keeps light agent's default prompt, tools and context", coding.lightAgent.prompt === "" && coding.lightAgent.tools.length === 0 && coding.lightAgent.context.length === 0);
   closeLightcode(w);
 
   const w2 = await openLightcode({ folder: app, harness: "assistant" });
   ok("the assistant harness loads no code, files or git plugin", w2.host.harness === assistant && !w2.host.kernel.has("code") && !w2.host.kernel.has("files") && !w2.host.kernel.has("git"));
   ok("and the chat and the assistant's plugins", w2.host.kernel.has("chat") && w2.host.kernel.has("sessions"));
   eq("its brand", w2.shell.menuBar.brand.value, "◆ assistant");
-  eq("a plugin reads it", w2.js.answer("state.harness", "[]").text, '{"name":"assistant","title":"lightcode assistant"}');
+  const hs = JSON.parse(w2.js.answer("state.harness", "[]").text) as { name: string; title: string; lightAgent: { prompt: string; tools: string[]; context: string[] } };
+  eq("a plugin reads it, with the assistant's light agent prompt and default tools and context", hs.name + "|" + hs.title + "|" + hs.lightAgent.prompt + "|" + String(hs.lightAgent.tools.length) + "|" + String(hs.lightAgent.context.length), "assistant|lightcode assistant|" + assistant.lightAgent.prompt + "|0|0");
+  ok("the assistant's prompt says it is the user's assistant over their sessions", hs.lightAgent.prompt.includes("assistant over their lightcode sessions") && hs.lightAgent.prompt.length > 0);
   closeLightcode(w2);
 } finally {
   rmSync(root, { recursive: true, force: true });

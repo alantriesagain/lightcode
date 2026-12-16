@@ -20,7 +20,8 @@ export const answerState = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
     case "state.real":
       return answer(h.real);
     case "state.harness": {
-      const v: unknown = { name: h.harness.name, title: h.harness.title };
+      const la = h.harness.lightAgent;
+      const v: unknown = { name: h.harness.name, title: h.harness.title, lightAgent: { prompt: la.prompt, tools: la.tools, context: la.context } };
       return answer(v);
     }
     case "state.note":
