@@ -21,7 +21,8 @@ import pluginsController from "../controllers/plugins.ts";
 import run from "../controllers/run.ts";
 import { inHome, quit } from "../host/actions.ts";
 import type { Conversation } from "../conversation/conversation.ts";
-import { BandPart, Column } from "../screen/contributions.ts";
+import { BandPart, Column, TabColumnDecl } from "../screen/contributions.ts";
+import type { LayoutColumn } from "../harnesses/layout.ts";
 import { columnOrderOf } from "../screen/screen.ts";
 import { mergeColumns } from "../services/project-folder.ts";
 import { Action, Binder } from "@lightstart/kernel/actions.ts";
@@ -41,21 +42,6 @@ import { registerWelcome } from "./onboarding.ts";
 const keyName = (e: KeyEvent): string => (e.ctrl ? "ctrl+" : "") + (e.alt ? "alt+" : "") + (e.shift ? "shift+" : "") + (e.key === "char" ? (e.ctrl || e.alt ? "char:" + e.text : "char") : e.key);
 
 
-/** A tab column the shell adds while tabs name it: its id, its title before a tab shows, where it goes. */
-class TabColumnSpec {
-  readonly id: string;
-  readonly title: string;
-  readonly order: number;
-
-  constructor(id: string, title: string, order: number) {
-    this.id = id;
-    this.title = title;
-    this.order = order;
-  }
-}
-
-/** The tools column right of the chat (order 0), the files column after it. */
-const TAB_COLUMNS = [new TabColumnSpec("tools", "Tools", 0.5), new TabColumnSpec("side", "Files", 1)];
 /** A border being dragged: the column it resizes, where the press was, its width then, and +1 when it is the border's left column (-1, its right). */
 class BorderDrag {
   readonly id: string;
@@ -83,13 +69,16 @@ class ColumnDrag {
   }
 }
 
-/** The column each function key makes active. */
+/** Who declares the harness's tab columns: no plugin's id (the plugin "harness" is one), so a plugin's removal leaves them. */
+const LAYOUT_OWNER = "shell:layout";
+
+/** The column each function key makes active until the harness's layout says (`useLayout`): coding's. */
 const FKEYS = ["f1", "f2", "f3", "f6"];
 const FKEY_COLUMNS = ["chat", "side", "code", "tools"];
 
 export class Shell extends View {
   readonly menuBar = new MenuBar();
-  /** The tab columns (by id: "side", "tools"). */
+  /** The tab columns' views, by id ("side", "tools", a harness's or a plugin's), made when first declared. */
   readonly tabs = new Map<string, TabColumn>();
   private readonly cols = signal(160);
   private lastCtrlC = 0;
@@ -111,9 +100,6 @@ export class Shell extends View {
     super();
     this.box.flex = 1;
     this.menuBar.brand.value = "◆ lightcode";
-    for (const spec of TAB_COLUMNS) {
-      this.tabs.set(spec.id, new TabColumn(spec.id));
-    }
     this.addKeys();
     pluginsController.current.configureSizes = (columns: unknown) => this.configureSizes(columns);
     this.screen.chooseAnchor = (): { x: number; y: number } => {
@@ -204,11 +190,51 @@ export class Shell extends View {
     commands.add(new Command("/columns", "[reset]", "the columns' widths; reset forgets the widths borders were dragged to", "shell", (arg: string) => this.columnsCommand(arg)));
   }
 
-  /** The tab columns, each added while plugins registered tabs for it and dropped when none are left. */
+  /**
+   * The harness's columns (src/harnesses/layout.ts): its tab columns declared on the screen, and the
+   * function key that makes each column active.
+   */
+  useLayout(layout: LayoutColumn[]): void {
+    for (const c of layout) {
+      if (c.tabs) this.screen.declareTabColumn(LAYOUT_OWNER, new TabColumnDecl(c.id, c.title, c.order));
+      if (c.key.length > 0) this.focusKey(c.id, c.key);
+    }
+  }
+
+  /** Bind `key` to make column `id` active (`app.focus.<id>`). */
+  private focusKey(id: string, key: string): void {
+    new Binder(this.kernel.actions, "shell", "").add("app.focus." + id, [key], "", (_key: KeyEvent) => {
+      this.screen.focus(id);
+      return true;
+    });
+  }
+
+  /** Tab column `id`'s view, made (with its Tab key through its tabs) the first time it is asked for. */
+  private tabColumnView(id: string): TabColumn {
+    const known = this.tabs.get(id);
+    if (known !== undefined) return known;
+    const made = new TabColumn(id);
+    this.tabs.set(id, made);
+    new Binder(this.kernel.actions, "shell", id).add(id + ".tab.next", ["tab"], "next tab", (_key: KeyEvent) => {
+      const tabs = this.screen.panelsIn(id);
+      const n = tabs.length;
+      if (n === 0) return false;
+      let at = 0;
+      for (let i = 0; i < n; i++) if (tabs[i].id === this.screen.shownIn(id)) at = i;
+      this.screen.showPanel(tabs[(at + 1) % n].id);
+      return true;
+    });
+    return made;
+  }
+
+  /** The tab columns declared, each added while plugins registered tabs for it and dropped when none are left. */
   side(): void {
-    for (const spec of TAB_COLUMNS) {
-      const tabs = this.tabs.get(spec.id);
-      if (tabs === undefined) continue;
+    for (const owned of this.screen.columns.slice()) {
+      // A tab column whose declaration went (its plugin was switched off) goes with it.
+      if (owned.owner.startsWith("shell:") && this.tabs.has(owned.id) && this.screen.tabColumn(owned.id) === null) hostController.current.removeOwner(owned.owner);
+    }
+    for (const spec of this.screen.tabColumns.slice()) {
+      const tabs = this.tabColumnView(spec.id);
       // Owned per column.
       const owner = "shell:" + spec.id;
       const has = this.screen.column(spec.id) !== null;
@@ -533,18 +559,6 @@ export class Shell extends View {
         const panel = this.screen.shownPanel(this.screen.active.peek());
         const lines = panel !== null ? panel.view : c !== null ? c.lines : null;
         if (lines !== null) lines.page(direction);
-        return true;
-      });
-    }
-    for (const spec of TAB_COLUMNS) {
-      const column = spec.id;
-      new Binder(k, "shell", column).add(column + ".tab.next", ["tab"], "next tab", (_key: KeyEvent) => {
-        const tabs = this.screen.panelsIn(column);
-        const n = tabs.length;
-        if (n === 0) return false;
-        let at = 0;
-        for (let i = 0; i < n; i++) if (tabs[i].id === this.screen.shownIn(column)) at = i;
-        this.screen.showPanel(tabs[(at + 1) % n].id);
         return true;
       });
     }

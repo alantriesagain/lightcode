@@ -8,7 +8,7 @@ import { Controller } from "@lightstart/light/controller/class.ts";
 import { Latest } from "@lightstart/lib/timing.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { Clipboard } from "@lightstart/tui/clipboard.ts";
-import { BandPart, Column, MenuEntry, Panel, Segments } from "./contributions.ts";
+import { BandPart, Column, MenuEntry, Panel, Segments, TabColumnDecl } from "./contributions.ts";
 import type { Chooser } from "./chooser.ts";
 
 /** How long a message stays in the status bar before the key hints come back. */
@@ -52,6 +52,8 @@ export class ScreenController extends Controller {
   readonly menus = signal(0);
   readonly columns: Column[] = [];
   readonly panels: Panel[] = [];
+  /** The tab columns declared, by order: the harness's, then any a plugin declared. */
+  readonly tabColumns: TabColumnDecl[] = [];
   readonly band: BandPart[] = [];
   readonly menuEntries: MenuEntry[] = [];
   readonly segments = new Segments();
@@ -145,6 +147,22 @@ export class ScreenController extends Controller {
     return true;
   }
 
+  /** Declare tab column `d` for `owner` (the shell for the harness's layout, or a plugin), replacing one with its id. */
+  declareTabColumn(owner: string, d: TabColumnDecl): void {
+    d.owner = owner;
+    for (let i = this.tabColumns.length - 1; i >= 0; i--) if (this.tabColumns[i].id === d.id) this.tabColumns.splice(i, 1);
+    this.tabColumns.push(d);
+    this.tabColumns.sort((a, b) => a.order - b.order);
+    this.retab();
+    this.relayout();
+  }
+
+  /** The tab column declared with `id`, null when none is. */
+  tabColumn(id: string): TabColumnDecl | null {
+    for (const d of this.tabColumns) if (d.id === id) return d;
+    return null;
+  }
+
   /** Add plugin `owner`'s tab (to its column). */
   addPanel(owner: string, p: Panel): void {
     p.owner = owner;
@@ -191,6 +209,7 @@ export class ScreenController extends Controller {
   removeOwner(owner: string): void {
     for (let i = this.columns.length - 1; i >= 0; i--) if (this.columns[i].owner === owner) this.columns.splice(i, 1);
     for (let i = this.panels.length - 1; i >= 0; i--) if (this.panels[i].owner === owner) this.panels.splice(i, 1);
+    for (let i = this.tabColumns.length - 1; i >= 0; i--) if (this.tabColumns[i].owner === owner) this.tabColumns.splice(i, 1);
     for (let i = this.band.length - 1; i >= 0; i--) if (this.band[i].owner === owner) this.band.splice(i, 1);
     for (let i = this.menuEntries.length - 1; i >= 0; i--) if (this.menuEntries[i].owner === owner) this.menuEntries.splice(i, 1);
     this.menus.value = this.menus.peek() + 1;

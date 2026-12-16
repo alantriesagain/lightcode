@@ -11,7 +11,7 @@ import { htmlToken } from "@lightstart/highlight/html.ts";
 import { jsToken } from "@lightstart/highlight/javascript.ts";
 import { fencedLine, streamLine } from "@lightstart/highlight/line.ts";
 import { markdownLine } from "@lightstart/highlight/markdown.ts";
-import { BandPart, MenuEntry, SegmentContext, SegmentDef } from "../screen/contributions.ts";
+import { BandPart, MenuEntry, SegmentContext, SegmentDef, TabColumnDecl } from "../screen/contributions.ts";
 import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
 import { Action } from "@lightstart/kernel/actions.ts";
 import { KeymapDef } from "../host/keymaps.ts";
@@ -194,11 +194,17 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       if (Array.isArray(a[4])) for (const f of a[4] as unknown[]) fns.push(num(f));
       while (fns.length < PANEL_FNS) fns.push(-1);
       const p = new JsPanel(rt, owner, str(a[1]), str(a[2]), num(a[3]), fns, a[6] === true);
-      p.column = str(a[5]) === "tools" ? "tools" : "side";
+      // Any declared tab column ("side", the files column, by default); one no harness or plugin declared shows nowhere.
+      p.column = str(a[5]).length > 0 ? str(a[5]) : "side";
       rt.views.addPanel(p);
       h.screen.addPanel(owner, p);
       // A tree panel takes the keys its plugin did not bind: the plugin's actions in the scope are tried first.
       if (p.tree !== null) k.actions.add(new Action(owner + ":panel:" + p.id, p.id, "", ["*"], owner, (key: KeyEvent) => p.key(key)));
+      return answer(null);
+    }
+    case "ui.column": {
+      // A tab column of the plugin's own, beside the harness's; its tabs are panels naming it.
+      h.screen.declareTabColumn(str(a[0]), new TabColumnDecl(str(a[1]), str(a[2]), num(a[3])));
       return answer(null);
     }
     case "ui.band": {
@@ -509,6 +515,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
             setGuides: (on) => call("ui.setGuides", id, pid, on === true),
           });
         },
+        column: (c) => call("ui.column", id, String(c.id), String(c.title ?? c.id), Number(c.order ?? 1.5)),
         band: (b) => {
           const bid = String(b.id);
           call("ui.band", id, bid, String(b.under ?? ""), String(b.to ?? ""), Number(b.order ?? 50), fn((width) => b.lines(width)), typeof b.press === "function" ? fn((row, x) => { b.press(row, x); }) : -1);

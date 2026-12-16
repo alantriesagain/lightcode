@@ -103,8 +103,8 @@ declare namespace lightcode {
     title?: string;
     /** Left to right among its column's tabs (the files column's built-in ones are 0, 1, 2; the tools column's Tools tab 0). */
     order?: number;
-    /** The tab column it shows in: "side" (default), the files column; "tools", the column beside the chat. */
-    column?: "side" | "tools";
+    /** The tab column it shows in: "side" (default), the files column; "tools", the column beside the chat; or one the harness or a plugin (`ui.column`) declared. */
+    column?: string;
     /** A row panel's row count (with `rows`). */
     count?(): number;
     /** A row panel's rows `from` to `from + count - 1` at `width` cells (fewer at the end). */
@@ -896,6 +896,12 @@ declare namespace lightcode {
     note(text: string): void;
     ui: {
       panel(panel: Panel): PanelHandle;
+      /**
+       * A tab column of this plugin's own, beside the harness's columns: shown while a panel names it
+       * (`panel({ column: id })`), one tab at a time, gone when the plugin is.
+       * `order` places it among the columns (the chat 0, the tools 0.5, the files 1, the code 2).
+       */
+      column(column: { id: string; title?: string; order?: number }): void;
       band(band: Band): Drawn;
       segment(segment: Segment): void;
       /** A row of the menu bar, running its action as the key bound to it would (label "-" is a separator). */

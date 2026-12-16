@@ -83,10 +83,11 @@ rules or remove the user's. A change reaches Claude Code at the end of the turn.
 
 ## What a plugin can and cannot do
 
-A plugin adds commands, keys, tabs in the files or tools column, strips under a column, status
-segments, tools served to you over MCP, processes, reads of files and git, and can replace a
-built-in plugin. It cannot change the colors, the composer, the request panel or how messages render,
-and cannot add a column: those are the compiled core. Every value crosses as JSON; a call into a
+A plugin adds commands, keys, tabs in the harness's tab columns (the files and tools columns in
+coding) or in a tab column of its own (\`api.ui.column\`), strips under a column, status segments,
+tools served to you over MCP, processes, reads and writes of files in the session's folders, reads
+of git, and can replace a built-in plugin. It cannot change the colors, the composer, the request
+panel or how messages render: those are the compiled core. Every value crosses as JSON; a call into a
 plugin has 250 ms; a write to \`globalThis\` outlives a reload of the file.
 
 ## The tools

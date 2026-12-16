@@ -3,6 +3,8 @@
 // that differ between kinds of work read it: the built-in plugins that load, the words the screen
 // shows, and the first sentence of the paragraph every agent's prompt starts with.
 
+import { LayoutColumn, codingLayout } from "./layout.ts";
+
 /** One harness's definition. */
 export class Harness {
   /** What `--harness` and config.json's "harness" name it by. */
@@ -15,6 +17,8 @@ export class Harness {
   readonly role: string;
   /** The built-in plugins it loads, by id; the user's and the folder's own plugins always load. */
   readonly plugins: string[];
+  /** Its columns, left to right (src/harnesses/layout.ts). */
+  layout: LayoutColumn[] = codingLayout();
 
   constructor(name: string, title: string, brand: string, role: string, plugins: string[]) {
     this.name = name;

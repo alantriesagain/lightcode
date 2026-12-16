@@ -18,6 +18,25 @@ export abstract class ColumnTabHost {
   abstract press(index: number, x: number, end: number): void;
 }
 
+/**
+ * A tab column: a column the shell adds while tabs name it, showing one tab at a time. A harness
+ * declares its tab columns (the coding one's are "tools" beside the chat and "side", the files), and
+ * a plugin may declare one of its own (`api.ui.column`).
+ */
+export class TabColumnDecl {
+  readonly id: string;
+  readonly title: string;
+  readonly order: number;
+  /** Who declared it: the shell for the harness's layout, else the plugin's id (set by the screen). */
+  owner = "";
+
+  constructor(id: string, title: string, order: number) {
+    this.id = id;
+    this.title = title;
+    this.order = order;
+  }
+}
+
 export class Column {
   readonly id: string;
   title: string;
@@ -61,7 +80,7 @@ export abstract class Panel {
   readonly version = signal(0);
   /** The plugin that added it (set by the host). */
   owner = "";
-  /** The tab column it shows in: "side" (the files column) or "tools" (beside the chat). */
+  /** The tab column it shows in: a declared tab column's id ("side", the files column, by default). */
   column = "side";
 
   constructor(id: string, title: string, order: number) {
