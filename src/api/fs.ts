@@ -23,7 +23,7 @@ const TEXT_MAX = 8 * 1024 * 1024;
 const WINDOW_BYTES_MAX = 1536 * 1024;
 
 /** A path resolved past `..` and its parent's links, and why it is refused ("" when allowed). */
-class FsPath {
+export class FsPath {
   readonly path: string;
   readonly why: string;
 
@@ -78,7 +78,7 @@ const trustedRoot = (rt: JsRuntime, root: string): boolean => {
 };
 
 /** Check `raw` for a write or remove: resolved, inside a trusted session folder, outside the store and any `.git` folder. */
-const checkPath = (rt: JsRuntime, raw: string, op: string): FsPath => {
+export const checkPath = (rt: JsRuntime, raw: string, op: string): FsPath => {
   if (raw.length === 0) return new FsPath("", op + ": empty path");
   const path = canonicalPath(raw);
   const parts = path.split(sep);

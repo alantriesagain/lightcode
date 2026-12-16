@@ -843,6 +843,24 @@ declare namespace lightcode {
     binary: boolean;
   }
 
+  /** One pipeline row of the jobs namespace: a posting past new and skip, its fields "" when the tracker has none, `folder` its applications folder's name or "". */
+  interface JobRow {
+    id: string;
+    title: string;
+    company: string;
+    place: string;
+    pay: string;
+    status: string;
+    seen: string;
+    note: string;
+    statusNote: string;
+    interview: string;
+    rejectedAt: string;
+    url: string;
+    applyUrl: string;
+    folder: string;
+  }
+
   interface Api {
     /** The plugin's id. */
     readonly id: string;
@@ -1051,6 +1069,31 @@ declare namespace lightcode {
        * The watch ends when the plugin is reloaded or switched off, or with `stop()`.
        */
       watch(path: string, listener: () => void): { stop(): void };
+    };
+    /**
+     * The jobs harness's folder, read natively and cached by each file's mtime and size: a tracker.json
+     * of thousands of postings (tens of megabytes) is parsed only when it changed, and only its status
+     * counts and pipeline rows are kept. Missing or unparsable files answer empty (counts {}, total 0,
+     * changed 0; [] ; null ; { title: "", sections: [] }).
+     */
+    jobs: {
+      /** The postings by status, how many there are, and tracker.json's mtime in ms (0 when there is none). */
+      summary(folder: string): { counts: Record<string, number>; total: number; changed: number };
+      /** The postings whose status is not "new" or "skip", newest seen first; folder is the applications folder named `<id>-...` or "". */
+      pipeline(folder: string): JobRow[];
+      /** One applications folder by name (names with `/` or `..` refused): its notes.md text ("" for none) and its file names sorted; null when there is no such folder. */
+      application(folder: string, name: string): { name: string; notes: string; files: string[] } | null;
+      /** The questions.json entries in the file's order: the posting key and the question strings that blocked its form. */
+      questions(folder: string): { job: string; questions: string[] }[];
+      /** The newest summary in today.md: its title and its sections' headings and bullets (wrapped lines joined with a space); empty when there is none. */
+      today(folder: string): { title: string; sections: { heading: string; items: string[] }[] };
+      /**
+       * Set posting `id`'s status (and its statusNote when `note` is not empty) and rewrite tracker.json
+       * atomically, keeping every other field and posting and the file's indentation; only inside the
+       * session's folders of a trusted folder, under the rules fs.write applies. False when refused,
+       * not found or failed.
+       */
+      setStatus(folder: string, id: string, status: string, note?: string): boolean;
     };
     /** The conversation as an agent's adapter changes it. */
     conversation: {

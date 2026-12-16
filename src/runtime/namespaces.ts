@@ -7,6 +7,7 @@ import { NAMESPACE_AGENTS, NAMESPACE_CONVERSATION, NAMESPACE_AGENT } from "../ap
 import { NAMESPACE_AGENT_PART } from "../api/agent-part.ts";
 import { NAMESPACE_FOLDERS, answerFolders } from "../api/folders.ts";
 import { NAMESPACE_FS } from "../api/fs.ts";
+import { NAMESPACE_JOBS } from "../api/jobs.ts";
 import { NAMESPACE_GIT } from "../api/git.ts";
 import { NAMESPACE_HUB } from "../api/hub.ts";
 import { NAMESPACE_DEVICES } from "../api/devices.ts";
@@ -35,6 +36,7 @@ import { answerDevices } from "../api/devices.ts";
 import { answerPeers } from "../api/peers.ts";
 import { answerProcess } from "../api/process.ts";
 import { answerFs } from "../api/fs.ts";
+import { answerJobs } from "../api/jobs.ts";
 import { answerTools } from "../api/tools.ts";
 import { answerPlugins } from "../api/plugins.ts";
 
@@ -63,6 +65,7 @@ export const PARTS: PreludePart[] = [
   NAMESPACE_SCOPE,
   NAMESPACE_AGENTS,
   NAMESPACE_FS,
+  NAMESPACE_JOBS,
   NAMESPACE_FOLDERS,
   NAMESPACE_CONVERSATION,
   NAMESPACE_TOOLS,
@@ -120,6 +123,7 @@ export const API_ANSWERS: ApiNamespace[] = [
   new ApiNamespace(["process"], answerProcess),
   new ApiNamespace(["scope"], answerScope),
   new ApiNamespace(["fs"], answerFs),
+  new ApiNamespace(["jobs"], answerJobs),
   new ApiNamespace(["folders"], answerFolders),
   new ApiNamespace(["tools"], answerTools),
   new ApiNamespace(["toolset"], answerToolset),
