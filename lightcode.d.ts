@@ -1003,7 +1003,11 @@ declare namespace lightcode {
       /** Mark agent `agentId` as kept while its worker is away (its name says "(offline)"), or clear that when it returns. */
       offline(agentId: string, offline: boolean): boolean;
     };
-    /** Files, read and never written (an agent's transcripts and session lists, a plan it wrote); paths absolute, answered at once. */
+    /**
+     * Files: reads anywhere; writes and removes only inside the session's folders of a trusted folder,
+     * never in lightcode's store or a `.git` folder, with `..` and the parent's links resolved first;
+     * paths absolute, answered at once. Watches poll once a second while the plugin runs.
+     */
     fs: {
       /** The user's home folder, and an environment variable ("" when unset). */
       home(): string;
@@ -1026,6 +1030,21 @@ declare namespace lightcode {
        * longer), lines starting with a prefix in `skip` left out. `start` 0: nothing is before it.
        */
       window(path: string, before?: number, maxBytes?: number, skip?: string[]): { lines: string[]; start: number; end: number; size: number };
+      /**
+       * Write `text` as the whole of `path`, making its folders, atomically (a temp file beside it,
+       * then renamed). Only inside one of the session's folders (`api.folders`) of a trusted folder,
+       * never inside the lightcode store or a `.git` folder; `..` and the parent's links are resolved
+       * before checking. False when refused or failed, with the reason in the run's log.
+       */
+      write(path: string, text: string): boolean;
+      /** Remove the file at `path`, under the same rules as `write`. False when refused or failed, the reason in the run's log. */
+      remove(path: string): boolean;
+      /**
+       * Run `listener` when the file or folder at `path` changes, checked once a second while the
+       * plugin runs (for a folder, its entries' names, sizes and mtimes); one change calls it once.
+       * The watch ends when the plugin is reloaded or switched off, or with `stop()`.
+       */
+      watch(path: string, listener: () => void): { stop(): void };
     };
     /** The conversation as an agent's adapter changes it. */
     conversation: {

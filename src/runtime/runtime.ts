@@ -12,7 +12,7 @@
 // stops every JS plugin, drops what they added, and evaluates the sources again in a fresh context.
 import { trail } from "@lightstart/lib/log.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
-import { existsSync, readFileSync, statSync, watch } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Host } from "../host/host.ts";
 import { Agent } from "../conversation/agent.ts";
@@ -114,6 +114,74 @@ export class Life {
 }
 
 
+/** A path's state for a watch: a file's size and mtime, or a folder's entries' names, sizes and mtimes. */
+const watchStamp = (path: string): string => {
+  try {
+    const st = statSync(path);
+    if (!st.isDirectory()) return "f:" + String(st.size) + ":" + String(Math.floor(st.mtimeMs));
+    const names = readdirSync(path);
+    names.sort();
+    const parts: string[] = [];
+    for (const n of names) {
+      try {
+        const e = statSync(join(path, n));
+        parts.push(n + ":" + String(e.size) + ":" + String(Math.floor(e.mtimeMs)));
+      } catch {
+        parts.push(n + ":?");
+      }
+    }
+    return "d:" + parts.join("|");
+  } catch {
+    return "-";
+  }
+};
+
+/** A plugin's watch: polls `path` once a second while the plugin instance runs, calling its listener on a change. */
+class Watch {
+  readonly rt: JsRuntime;
+  readonly owner: string;
+  readonly path: string;
+  readonly fn: number;
+  readonly life: Life;
+  readonly token: number;
+  private stamp = "";
+  private on = true;
+
+  constructor(rt: JsRuntime, owner: string, path: string, fn: number, life: Life, token: number) {
+    this.rt = rt;
+    this.owner = owner;
+    this.path = path;
+    this.fn = fn;
+    this.life = life;
+    this.token = token;
+  }
+
+  start(): void {
+    this.stamp = watchStamp(this.path);
+    const tick = (): void => {
+      setTimeout(() => {
+        if (!this.on) return;
+        if (!this.rt.alive(this.life)) {
+          this.on = false;
+          this.rt.forgetWatch(this.token);
+          return;
+        }
+        const now = watchStamp(this.path);
+        if (now !== this.stamp) {
+          this.stamp = now;
+          this.rt.invoke(this.owner, this.fn, "[]");
+        }
+        if (this.on) tick();
+      }, 1000).unref();
+    };
+    tick();
+  }
+
+  stop(): void {
+    this.on = false;
+  }
+}
+
 export class JsRuntime extends Bridge {
   readonly host: Host;
   /** The prelude every context starts with; a plugin check evaluates it in a context of its own. */
@@ -195,6 +263,9 @@ export class JsRuntime extends Bridge {
   readonly router: HostRouter;
   /** What ends a tool call whose agent cancelled it, by the MCP call's id. */
   private cancels = new Map<number, { owner: string; fn: number }>();
+  /** The file and folder watches plugins asked for, by token. */
+  private readonly watches = new Map<number, Watch>();
+  private watchSeq = 0;
 
   constructor(host: Host) {
     super();
@@ -952,6 +1023,28 @@ export class JsRuntime extends Bridge {
   }
 
 
+
+  /** Start watching `path` for plugin `owner`'s `fn`: once a second while its instance runs. Answers the watch's token. */
+  watch(owner: string, path: string, fn: number): number {
+    const token = ++this.watchSeq;
+    const w = new Watch(this, owner, path, fn, this.life(owner), token);
+    this.watches.set(token, w);
+    w.start();
+    return token;
+  }
+
+  /** Stop watch `token` of plugin `owner` (`stop()`). */
+  unwatch(owner: string, token: number): void {
+    const w = this.watches.get(token);
+    if (w === undefined || w.owner !== owner) return;
+    w.stop();
+    this.watches.delete(token);
+  }
+
+  /** Drop watch `token`: it stopped, or its plugin instance is gone. */
+  forgetWatch(token: number): void {
+    this.watches.delete(token);
+  }
 
   /** A plugin's call into the core. */
   override answer(name: string, argsJson: string): HostAnswer {
