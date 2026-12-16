@@ -11,6 +11,8 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { composeLightcode, Lightcode } from "../compose.ts";
+import { coding } from "../harnesses/coding.ts";
+import { harnessNamed } from "../harnesses/index.ts";
 import { Shell } from "../views/shell.ts";
 import { NoStateFile } from "@lightstart/kernel/settings.ts";
 import { checkSource } from "../api/plugins.ts";
@@ -196,6 +198,14 @@ export class LightcodeController extends Controller {
     this.opened = carry.notice;
   }
 
+  /** The start's harness: the built-in plugins it loads and the brand, before anything loads. */
+  private useHarness(w: Lightcode, current: Run): void {
+    const h = harnessNamed(current.harness) ?? coding;
+    w.host.harness = h;
+    w.js.builtinIds = h.plugins;
+    w.shell.menuBar.brand.value = h.brand;
+  }
+
   /** A test's start: the folder composed, its `before`, the plugins as it says, the folder read if it asks. */
   private async connectTest(current: Run): Promise<void> {
     this.columnsNote = "";
@@ -203,6 +213,7 @@ export class LightcodeController extends Controller {
     this.keysNote = "";
     const w = composeLightcode(hostController.current, new Shell());
     w.js.builtinDir = current.builtinDir;
+    this.useHarness(w, current);
     w.host.keys.tell = (text: string) => w.host.screen.tell(text);
     this.w = w;
     this.closed = false;
@@ -230,6 +241,7 @@ export class LightcodeController extends Controller {
     const where = current.folder;
     const w = composeLightcode(hostController.current, new Shell());
     w.js.builtinDir = current.builtinDir;
+    this.useHarness(w, current);
     const host = w.host;
     host.keys.tell = (text: string) => host.screen.tell(text);
     const store = settings.current.store;
@@ -476,7 +488,7 @@ export class LightcodeController extends Controller {
     // The terminal's title: the session's, or the folder's name while it has none.
     let title = "";
     const syncTitle = (): void => {
-      const t = (host.conversation.title.length > 0 ? host.conversation.title : host.folder.folderName()) + " · lightcode";
+      const t = (host.conversation.title.length > 0 ? host.conversation.title : host.folder.folderName()) + " · " + host.harness.title;
       if (t === title) return;
       title = t;
       term.title(t);

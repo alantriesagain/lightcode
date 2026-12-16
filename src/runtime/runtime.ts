@@ -126,6 +126,12 @@ export class JsRuntime extends Bridge {
    * built-in in a plugin folder (one with INSTALLED, `light install`'s) gives way to it.
    */
   builtinDir = "";
+  /**
+   * The built-in plugins this start loads, by id, the harness's (src/harnesses); every one when empty.
+   * A built-in left out is left out from `builtinDir`, `builtins` and an installed copy alike; the
+   * user's and the folder's own plugins always load.
+   */
+  builtinIds: string[] = [];
   /** The generation the next folder plugin's modules are named with (`index.js#3`). */
   private moduleGen = 0;
   /** A folder plugin's files as last evaluated, all of them, so a change to any reloads it. */
@@ -244,17 +250,31 @@ export class JsRuntime extends Bridge {
 
   /** Every source, in order: built-in, then each folder's files by name. */
   sources(): PluginSource[] {
-    const out = this.builtinDir.length > 0 ? sourcesIn(this.builtinDir) : this.builtins.slice();
+    const builtin = this.builtinDir.length > 0 ? sourcesIn(this.builtinDir) : this.builtins.slice();
+    const out = builtin.filter((s) => this.loadsBuiltin(s.file));
     for (const d of this.dirs) for (const s of this.sourcesOf(d)) out.push(s);
     for (const s of this.extra) out.push(s);
     return out;
   }
 
-  /** A plugin folder's sources, an installed copy of a built-in left out while the built-ins come from `builtinDir`. */
+  /**
+   * A plugin folder's sources: an installed copy of a built-in is left out while the built-ins come
+   * from `builtinDir`, and when this start's harness does not load it.
+   */
   private sourcesOf(dir: string): PluginSource[] {
     const all = sourcesIn(dir);
-    if (this.builtinDir.length === 0) return all;
-    return all.filter((s) => !(isFolderPlugin(s.file) && existsSync(join(dirname(s.file), INSTALLED))));
+    return all.filter((s) => {
+      const installed = isFolderPlugin(s.file) && existsSync(join(dirname(s.file), INSTALLED));
+      if (!installed) return true;
+      return this.builtinDir.length === 0 && this.loadsBuiltin(s.file);
+    });
+  }
+
+  /** Whether the built-in at `file` (a folder plugin's index.js, or a single file) loads in this start's harness. */
+  private loadsBuiltin(file: string): boolean {
+    if (this.builtinIds.length === 0) return true;
+    const name = basename(file) === "index.js" ? basename(dirname(file)) : basename(file).replace(/\.js$/, "");
+    return this.builtinIds.includes(name.startsWith("builtin:") ? name.slice("builtin:".length) : name);
   }
 
   /** A fresh context: the prelude, then every source, whose plugins join the kernel (not yet started). */

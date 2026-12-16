@@ -19,6 +19,10 @@ export const answerState = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       return answer(null);
     case "state.real":
       return answer(h.real);
+    case "state.harness": {
+      const v: unknown = { name: h.harness.name, title: h.harness.title };
+      return answer(v);
+    }
     case "state.note":
       return answer(h.screen.noteText());
     case "state.message":
@@ -102,6 +106,7 @@ export const NAMESPACE_STATE = new PreludePart("state", `        folder: () => c
         active: () => call("state.active"),
         info: () => call("state.info"),
         real: () => call("state.real"),
+        harness: () => call("state.harness"),
         note: () => call("state.note"),
         message: () => call("state.message"),
         keymap: () => call("state.keymap"),

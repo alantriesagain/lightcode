@@ -31,7 +31,7 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       const agent = new JsAgent(rt, owner, str(a[1]), str(a[2]), fns);
       agent.offer(a[3]);
       agent.eager = a[5] === true;
-      agent.onSystemPrompt = () => h.projectFolder.systemPrompt(rt.mcp.visibleNames(owner));
+      agent.onSystemPrompt = () => h.projectFolder.systemPrompt(rt.mcp.visibleNames(owner), h.harness.role);
       agent.onPermissions = () => h.session.permissions().rulesJson();
       rt.agents.push(agent);
       h.session.addAgent(owner, agent);

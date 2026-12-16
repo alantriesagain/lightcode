@@ -7,6 +7,8 @@
 // keymaps; the log; and what crosses the three: the changes with the agent's edits marked, a
 // plugin's removal.
 import { ConversationHolder } from "../conversation/model-source.ts";
+import { coding } from "../harnesses/coding.ts";
+import { Harness } from "../harnesses/harness.ts";
 import { ChatModel, Item } from "../conversation/model.ts";
 import { Conversation } from "../conversation/conversation.ts";
 import { removeLanguages } from "@lightstart/highlight/registry.ts";
@@ -45,6 +47,8 @@ export class Host extends ConversationHolder {
   /** The session's approval mode: what asks for permission. */
   readonly approval: ApprovalController;
   readonly roles = new Roles();
+  /** The harness this start is (src/harnesses), set before the plugins start. */
+  harness: Harness = coding;
   /** The keymap in use changed (/keymap, or the one kept for this run read). */
   /** The keymap in use: "default" (readline's keys alone), or one a plugin brought (its id); emacs unless config.json or /keymap says otherwise. */
   /** The keymaps plugins brought. */

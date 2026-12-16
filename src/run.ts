@@ -25,6 +25,8 @@ export class Run {
   hubRoot = "";
   /** This lightcode is the assistant (`lightcode --assistant`, ASSISTANT.md): its messages to other sessions are the assistant's. */
   assistant = false;
+  /** The harness this start is (src/harnesses): coding unless --harness, --assistant or a config.json names another. */
+  harness = "coding";
   /** A test's: config.json's "plugins" (null for none), what plugins keep, compiled plugins after the JS ones. */
   plugins: unknown = null;
   state: StateFile = new NoStateFile();
@@ -46,6 +48,7 @@ export class Run {
     next.recordsRoot = this.recordsRoot;
     next.hubRoot = this.hubRoot;
     next.assistant = this.assistant;
+    next.harness = this.harness;
     next.plugins = this.plugins;
     next.state = this.state;
     next.extra = this.extra;

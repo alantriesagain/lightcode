@@ -9,7 +9,10 @@ import app from "../app.ts";
 import { Carry, Run } from "../run.ts";
 import { prepareAssistant } from "../services/assistant.ts";
 import { Records } from "../services/records.ts";
-import { Store } from "../services/store.ts";
+import { harnessNamed, harnessNames } from "../harnesses/index.ts";
+import { projectFolder } from "../services/rename.ts";
+import { Store, harnessAt } from "../services/store.ts";
+import { TrustStore } from "../services/trust.ts";
 
 export class RunController extends Controller {
   /** The run the next start takes, set by a test; the real app's when null. */
@@ -52,6 +55,11 @@ export class RunController extends Controller {
       console.error("lightcode: not a folder: " + run.folder);
       process.exit(2);
     }
+    run.harness = chooseHarness(app.args.string("harness") ?? "", run.assistant, run.folder, Store.defaultRoot(), app.args.flag("trust"));
+    if (harnessNamed(run.harness) === null) {
+      console.error("lightcode: no harness named " + run.harness + " (" + harnessNames().join(", ") + ")");
+      process.exit(2);
+    }
     // A development build's built-in plugins, beside it (dist/plugins); an installed binary's are in the plugin folder.
     const beside = join(dirname(process.execPath), "plugins");
     if (existsSync(beside)) run.builtinDir = beside;
@@ -76,5 +84,21 @@ export class RunController extends Controller {
     return carry;
   }
 }
+
+/**
+ * The harness a start is: `flag` (--harness) first, then the assistant's with --assistant, then the
+ * name in `folder`'s .lightcode/config.json when the folder is trusted (`trustFlag` is --trust), then
+ * the one in the user's config.json under `storeRoot`, else coding.
+ */
+export const chooseHarness = (flag: string, assistant: boolean, folder: string, storeRoot: string, trustFlag: boolean): string => {
+  if (flag.length > 0) return flag;
+  if (assistant) return "assistant";
+  if (trustFlag || new TrustStore(storeRoot).trusted(folder)) {
+    const own = harnessAt(join(projectFolder(folder), "config.json"));
+    if (own.length > 0) return own;
+  }
+  const mine = harnessAt(join(storeRoot, "config.json"));
+  return mine.length > 0 ? mine : "coding";
+};
 
 export default new RunController();

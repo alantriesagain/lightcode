@@ -96,6 +96,7 @@ interface Fields {
   summaries?: unknown;
   scope?: unknown;
   profile?: unknown;
+  harness?: unknown;
   mode?: unknown;
   writable?: unknown;
   answers?: unknown;
@@ -132,6 +133,15 @@ const fields = (v: unknown): Fields | null => (isRecord(v) ? (v as Fields) : nul
 export const profileAt = (configPath: string): string => {
   const f = fields(parseJson(readTextOr(configPath, "")));
   return f !== null && f.profile === "orchestrator" ? "orchestrator" : "default";
+};
+
+/**
+ * config.json's "harness" at `configPath` when it is a name ("" for none, when it does not parse, or
+ * when it is an object: that is the light agent's settings as config.json once called them).
+ */
+export const harnessAt = (configPath: string): string => {
+  const f = fields(parseJson(readTextOr(configPath, "")));
+  return f !== null && typeof f.harness === "string" ? f.harness : "";
 };
 
 /** Whether `configPath`'s config.json turns on the orchestrator profile. */

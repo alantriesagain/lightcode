@@ -32,6 +32,8 @@ export interface OpenOptions {
   hubRoot?: string;
   /** This run is the assistant (`lightcode --assistant`); false by default. */
   assistant?: boolean;
+  /** The harness (src/harnesses) the run is; coding by default, with `assistant` too. */
+  harness?: string;
   /** How long the folder's events gather, in ms; 100 by default. */
   batchMs?: number;
   /** config.json's "plugins": null (the default) for none. */
@@ -63,6 +65,7 @@ export const openLightcode = async (options: OpenOptions): Promise<Lightcode> =>
   next.recordsRoot = options.recordsRoot ?? "";
   next.hubRoot = options.hubRoot ?? "";
   next.assistant = options.assistant ?? false;
+  next.harness = options.harness ?? "coding";
   next.batchMs = options.batchMs ?? 100;
   next.plugins = options.plugins ?? null;
   if (options.state !== undefined) next.state = options.state;
