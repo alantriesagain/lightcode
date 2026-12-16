@@ -279,6 +279,28 @@ Enter switches. A command's name completes the same way after "/", and `/effort`
 `PROTOCOL.md`; the manual checklist, driven in a pseudo-terminal, is in
 `test/checklist/`.
 
+## Harnesses
+
+A harness is the kind of work lightcode opens for (`src/harnesses/`, PLAN-harness-kit.md): it names
+the built-in plugins that load, the columns and their function keys, the brand, the sentence the
+agent's prompt opens with, and light agent's prompt, tools and context files. `--harness <name>`
+chooses one; otherwise a trusted folder's `.lightcode/config.json` `"harness"`, then the user's
+config.json `"harness"`, else coding. Plugins read it with `api.state.harness()`.
+
+- `coding` is lightcode as it has always been: the chat, the tools and files tab columns, the code
+  column, every built-in plugin but the jobs one.
+- `assistant` (`--assistant` chooses it) is the chat, the Agents tree and the Board, with no code,
+  files, git or other coding plugin.
+- `jobs` is a job search run from a folder of its files (`tracker.json`, `applications/`,
+  `questions.json`, `today.md`; the session's folder or its `jobs/`): the chat, a Needs you column
+  (today.md's newest summary and the questions that blocked a form), a Pipeline column (every
+  posting past new and skip, by stage) and the code column for a posting's page. The core reads the
+  folder (`api.jobs`); the views redraw when its files change; the agent gets JobsPipeline and
+  JobStatus.
+
+A plugin may add a tab column of its own with `api.ui.column`, and write files in the session's
+folders of a trusted folder with `api.fs.write`.
+
 ## The assistant
 
 `lightcode --assistant` opens lightcode as the user's assistant: the interface as usual, in the

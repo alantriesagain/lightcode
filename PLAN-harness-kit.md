@@ -1,7 +1,11 @@
 # Plan: light's harness kit and its harnesses
 
 Status: agreed with Alan (2026-12-16), simplified the same day to one kit, one app and harnesses.
-Nothing here is started.
+Done the night of 2026-12-16: phase 0 (the renames), phase 1 but its git step (1c: git out of the
+conversation, the chat and project identity, not started), phase 2 on light's local branch
+`tui/table-lanes-agenda` (the controls exist; plugins do not reach them yet), and phase 3's first
+version (the jobs harness: its views, api.jobs, JobsPipeline and JobStatus). Not started: phases 4
+and 5.
 
 ## Goal
 
