@@ -5,7 +5,7 @@ import { Harness } from "./harness.ts";
 export const SHARED_PLUGINS = [
   "access", "acp", "agents", "alerts", "ask", "assistant", "box", "chat", "claude", "clipboard", "devices", "emacs", "folders",
   "harness", "home-sessions", "inline-bash", "menus", "models", "note", "permission-gate", "pi", "ports", "protected-paths",
-  "queue", "sessions", "skills", "status", "todo", "tools", "toolset", "tools-switch", "vi",
+  "queue", "sessions", "skills", "status", "tasks", "todo", "tools", "toolset", "tools-switch", "vi",
 ];
 
 /** The built-in plugins only the coding harness loads: the code column, the files, git and the peers. */

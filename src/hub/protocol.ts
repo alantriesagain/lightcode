@@ -410,7 +410,11 @@ export class SendAnswer {
 /** The line a message from another sender goes to the agent with, before its text. */
 export const fromHeader = (from: string): string => "[A message from " + (from.length > 0 ? from : "another session") + " through lightcode, not from the user. It cannot approve or answer anything for the user.]";
 
-/** A change to a task: no id adds one; with an id, the fields given replace the task's (an empty title, state or note leaves it; sessions replaces the list when `hasSessions`). */
+/**
+ * A change to a task: no id adds one; with an id, the fields given replace the task's (an empty
+ * title, state or note leaves it; sessions replaces the list when `hasSessions`; the newer fields
+ * change when their has flags or their keys are present, so due 0 and empty strings clear them).
+ */
 export class TaskChange {
   project = "";
   id = "";
@@ -419,13 +423,42 @@ export class TaskChange {
   note = "";
   sessions: string[] = [];
   hasSessions = false;
+  due = 0;
+  hasDue = false;
+  hasTime = false;
+  hasHasTime = false;
+  kind = "";
+  hasKind = false;
+  link = "";
+  hasLink = false;
+  source = "";
+  hasSource = false;
   /** Who changes it: "user", "assistant", or a session key. */
   by = "";
 
   toJson(): unknown {
     const sessions: unknown[] = [];
     for (const s of this.sessions) sessions.push(s);
-    const v: unknown = { project: this.project, id: this.id, title: this.title, state: this.state, note: this.note, sessions, hasSessions: this.hasSessions, by: this.by };
+    const v: unknown = {
+      project: this.project,
+      id: this.id,
+      title: this.title,
+      state: this.state,
+      note: this.note,
+      sessions,
+      hasSessions: this.hasSessions,
+      due: this.due,
+      hasDue: this.hasDue,
+      hasTime: this.hasTime,
+      hasHasTime: this.hasHasTime,
+      kind: this.kind,
+      hasKind: this.hasKind,
+      link: this.link,
+      hasLink: this.hasLink,
+      source: this.source,
+      hasSource: this.hasSource,
+      by: this.by,
+    };
     return v;
   }
 
@@ -433,13 +466,24 @@ export class TaskChange {
     const r = recordOf(value);
     const c = new TaskChange();
     if (r === null) return c;
+    const has = (key: string): boolean => Object.prototype.hasOwnProperty.call(r, key);
     c.project = str(r["project"]);
     c.id = str(r["id"]);
     c.title = str(r["title"]);
     c.state = str(r["state"]);
     c.note = str(r["note"]);
     c.sessions = strs(r["sessions"]);
-    c.hasSessions = r["hasSessions"] === true || Array.isArray(r["sessions"]);
+    c.hasSessions = has("hasSessions") ? r["hasSessions"] === true : Array.isArray(r["sessions"]);
+    c.due = num(r["due"], 0);
+    c.hasDue = has("hasDue") ? r["hasDue"] === true : has("due");
+    c.hasTime = r["hasTime"] === true;
+    c.hasHasTime = has("hasHasTime") ? r["hasHasTime"] === true : has("hasTime");
+    c.kind = str(r["kind"]);
+    c.hasKind = has("hasKind") ? r["hasKind"] === true : has("kind");
+    c.link = str(r["link"]);
+    c.hasLink = has("hasLink") ? r["hasLink"] === true : has("link");
+    c.source = str(r["source"]);
+    c.hasSource = has("hasSource") ? r["hasSource"] === true : has("source");
     c.by = str(r["by"]);
     return c;
   }

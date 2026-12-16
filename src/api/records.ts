@@ -72,8 +72,24 @@ const projectInfo = (records: Records, p: ProjectInfo): ProjectInfo => {
 
 const taskText = (t: TaskRecord): string =>
   objectText(
-    ["id", "rev", "project", "title", "state", "sessions", "by", "note", "createdMs", "updatedMs"],
-    [json(t.id), String(t.rev), json(t.project), json(t.title), json(t.state), json(t.sessions), json(t.by), json(t.note), String(t.createdMs), String(t.updatedMs)],
+    ["id", "rev", "project", "title", "state", "sessions", "by", "note", "due", "hasTime", "kind", "link", "source", "createdMs", "updatedMs"],
+    [
+      json(t.id),
+      String(t.rev),
+      json(t.project),
+      json(t.title),
+      json(t.state),
+      json(t.sessions),
+      json(t.by),
+      json(t.note),
+      String(t.due),
+      String(t.hasTime),
+      json(t.kind),
+      json(t.link),
+      json(t.source),
+      String(t.createdMs),
+      String(t.updatedMs),
+    ],
   );
 
 const costText = (row: CostRow): string =>
@@ -237,6 +253,8 @@ export const answerRecords = (rt: JsRuntime, name: string, a: unknown[]): HostAn
         filter.project = str(r["project"]);
         filter.state = str(r["state"]);
         filter.session = str(r["session"]);
+        filter.kind = str(r["kind"]);
+        filter.source = str(r["source"]);
         filter.sinceMs = num(r["since"], 0);
       }
       const out: string[] = [];

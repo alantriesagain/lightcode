@@ -86,11 +86,11 @@ const main = async (): Promise<void> => {
   c.reset();
   ok("not said yet", await until(() => tab(w) === " 0 tools|  Known once Fake starts."));
   w.host.roles.chat.submit("hello");
-  const build = "▾ Fake|    bash|    read|    edit|    write|    glob|▾ lightcode  MCP|    RequestAccess|    AskUser|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note";
+  const build = "▾ Fake|    bash|    read|    edit|    write|    glob|▾ lightcode  MCP|    RequestAccess|    AskUser|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note|    Tasks|    AddTask|    UpdateTask";
   ok("its own from its tools command, then lightcode's", await until(() => tab(w).endsWith(build)));
-  eq("and how many", tab(w).split("|")[0], " 21 tools");
+  eq("and how many", tab(w).split("|")[0], " 24 tools");
   w.host.roles.chat.submit("/plan");
-  const plan = "▾ Fake|    bash  asks|    read|    edit  only .opencode/plans/*.md|    write  only .opencode/plans/*.md|    glob  denied|▾ lightcode  MCP|    RequestAccess|    AskUser|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note";
+  const plan = "▾ Fake|    bash  asks|    read|    edit  only .opencode/plans/*.md|    write  only .opencode/plans/*.md|    glob  denied|▾ lightcode  MCP|    RequestAccess|    AskUser|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note|    Tasks|    AddTask|    UpdateTask";
   ok("read again for another mode: what its rules deny, limit or ask for", await until(() => tab(w).endsWith(plan)));
   const p = w.host.screen.findPanel("available");
   if (p !== null) p.press(3, 0);
@@ -98,7 +98,7 @@ const main = async (): Promise<void> => {
   w.host.roles.chat.submit("question");
   await until(() => w.chat.pane.panel.active);
   w.chat.pane.panel.key(new KeyEvent("char", "1", false, false, false), true);
-  ok("a call of lightcode's tool, counted", await until(() => tab(w).endsWith("|    RequestAccess|    AskUser  ×1|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note") && tab(w).split("|")[0] === " 21 tools · 1 used"));
+  ok("a call of lightcode's tool, counted", await until(() => tab(w).endsWith("|    RequestAccess|    AskUser  ×1|    PresentPlan|    Devices|    DeviceRun|    DevicePush|    DevicePull|    DeviceSync|    screen|    state|    log|    reload|    api|    check|    config|    Note|    Tasks|    AddTask|    UpdateTask") && tab(w).split("|")[0] === " 24 tools · 1 used"));
 
   // One with no tools command (and no MCP over HTTP).
   eq("another", w.host.session.useAgent("old"), "");

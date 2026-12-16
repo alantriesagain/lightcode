@@ -333,7 +333,7 @@ declare namespace lightcode {
     tasks: { state: string; tasks: number }[];
   }
 
-  /** A project's task at its latest revision. `state` is "todo", "doing", "blocked", "done" or "dropped"; `sessions` are session keys. */
+  /** A project's task at its latest revision. `state` is "todo", "doing", "blocked", "review", "done" or "dropped"; `sessions` are session keys. */
   interface RecordTask {
     id: string;
     rev: number;
@@ -343,6 +343,15 @@ declare namespace lightcode {
     sessions: string[];
     by: string;
     note: string;
+    /** When it is due (epoch ms; 0 for none), and whether its time of day matters (false: due all that day). */
+    due: number;
+    hasTime: boolean;
+    /** What kind of thing it is ("deadline", "question", "form", "login", ...; "" for none). */
+    kind: string;
+    /** A URL or a path in the project ("" for none). */
+    link: string;
+    /** The harness or plugin that made it ("" for none). */
+    source: string;
     createdMs: number;
     updatedMs: number;
   }
@@ -1188,8 +1197,8 @@ declare namespace lightcode {
       /** How turns ended since `since`, for one project or all. */
       outcomes(since?: number, project?: string): RecordOutcomes;
       projects(): RecordProject[];
-      /** Tasks at their latest revision, filtered by project, state, a session that worked on it, or updated since. */
-      tasks(filter?: { project?: string; state?: string; session?: string; since?: number }): RecordTask[];
+      /** Tasks at their latest revision, filtered by project, state, a session that worked on it, kind, source, or updated since. */
+      tasks(filter?: { project?: string; state?: string; session?: string; kind?: string; source?: string; since?: number }): RecordTask[];
       /** The project a folder belongs to (its real path's repository, or the path itself). */
       projectOf(folder: string): RecordProject;
       /** RECORDS.md: where the records are, what each file and event holds, and how to read them. */
@@ -1209,8 +1218,8 @@ declare namespace lightcode {
       workers(): Promise<Worker[]>;
       /** Send `text` to a running session (its key, or its pid as text) as this session's message, never the user's: it runs as a turn when that session is idle and waits in its queue when a turn runs. */
       send(target: string, text: string): Promise<{ delivered: boolean; queued: boolean; why: string }>;
-      /** Add a task to a project (state "todo" unless given); null when no hub runs or the change is refused. */
-      addTask(task: { project: string; title: string; state?: string; note?: string; sessions?: string[] }): Promise<RecordTask | null>;
+      /** Add a task to a project (state "todo" unless given); starts a hub when none runs (never in a test, a selftest or --ephemeral); null when none answers or the change is refused. */
+      addTask(task: { project: string; title: string; state?: string; note?: string; sessions?: string[]; due?: number; hasTime?: boolean; kind?: string; link?: string; source?: string }): Promise<RecordTask | null>;
       /**
        * Start a new session in `folder`: the hub runs a lightcode there in a pseudo-terminal of its
        * own, with `prompt` as its first message (none when ""), on `agent` (the folder's default when
@@ -1227,8 +1236,8 @@ declare namespace lightcode {
        * assistant's alone: from any other session it is refused). Answers whether the session took it.
        */
       answerAccess(target: string, path: string, grant: boolean, reason: string): Promise<{ ok: boolean; why: string }>;
-      /** Change a task: the fields given replace its own (`sessions` replaces the list); null when no hub runs, the id is unknown or the state is not one of the five. */
-      updateTask(task: { project: string; id: string; title?: string; state?: string; note?: string; sessions?: string[] }): Promise<RecordTask | null>;
+      /** Change a task: the fields given replace its own (`sessions` replaces the list; `due: 0` clears the due date; fields left out keep their value); starts a hub when none runs (never in a test, a selftest or --ephemeral); null when none answers, the id is unknown or the state is not one of the six. */
+      updateTask(task: { project: string; id: string; title?: string; state?: string; note?: string; sessions?: string[]; due?: number; hasTime?: boolean; kind?: string; link?: string; source?: string }): Promise<RecordTask | null>;
     };
     /** Call `run` every `ms` while the plugin runs. */
     every(ms: number, run: () => void): void;

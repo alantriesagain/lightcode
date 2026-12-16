@@ -101,7 +101,7 @@ const main = async (): Promise<void> => {
   eq("a notification", await post('{"jsonrpc":"2.0","method":"notifications/initialized"}'), "202  ");
   const listed = await post('{"jsonrpc":"2.0","id":2,"method":"tools/list"}');
   const tools = (JSON.parse(listed.slice(listed.indexOf("{"))) as { result: { tools: { name: string }[] } }).result.tools;
-  eq("the tools, the ask plugin's first, then the harness plugin's, then the test's", tools.map((t) => t.name).join(","), "RequestAccess,AskUser,PresentPlan,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,echo,boom,hold,ctx,cancel,cancelled");
+  eq("the tools, the ask plugin's first, then the harness plugin's, then the test's", tools.map((t) => t.name).join(","), "RequestAccess,AskUser,PresentPlan,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,Tasks,AddTask,UpdateTask,echo,boom,hold,ctx,cancel,cancelled");
   const claudeToken = mcp.tokenFor("claude");
   ok("each agent plugin has a token of its own, kept", claudeToken !== acpToken && mcp.tokenFor("claude") === claudeToken);
   const probeToken = mcp.tokenFor("probe");
@@ -116,7 +116,7 @@ const main = async (): Promise<void> => {
   const remade = mcp.configFile("probe");
   ok("a config folder removed under a long run is made again", existsSync(remade) && dirname(remade) !== dirname(gone));
   const forClaude = await send(url, "/mcp", claudeToken, "POST", '{"jsonrpc":"2.0","id":"c","method":"tools/list"}');
-  eq("the ask plugin's tools are kept from Claude Code, which has its own", (JSON.parse(forClaude.slice(forClaude.indexOf("{"))) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name).join(","), "RequestAccess,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,echo,boom,hold,ctx,cancel,cancelled");
+  eq("the ask plugin's tools are kept from Claude Code, which has its own", (JSON.parse(forClaude.slice(forClaude.indexOf("{"))) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name).join(","), "RequestAccess,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,Tasks,AddTask,UpdateTask,echo,boom,hold,ctx,cancel,cancelled");
   ok("and a call of one with its token finds no such tool", (await send(url, "/mcp", claudeToken, "POST", '{"jsonrpc":"2.0","id":"d","method":"tools/call","params":{"name":"AskUser","arguments":{}}}')).includes("lightcode has no tool AskUser"));
   ok("with their input's schema", listed.includes('"required":["questions"]}') && listed.includes('"inputSchema":{"type":"object","properties":{"plan":{"type":"string","description":"The whole plan, in markdown."}},"required":["plan"]}'));
   eq("a call: an event stream", await post('{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"x":1}}}'), '200 text/event-stream event: message|data: {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\\"got\\":1}"}],"isError":false}}||');
@@ -171,7 +171,7 @@ const main = async (): Promise<void> => {
   await wait(100);
   panel.key(new KeyEvent("char", "1", false, false, false), true);
   ok("the turn ends once answered", await until(idle));
-  eq("the choice reached the agent, with progress meanwhile", said(last()), 'Tools: RequestAccess,AskUser,PresentPlan,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,echo,boom,hold,ctx,cancel,cancelled; progress: yes; lightcode 2025-06-18 answered: The user answered:\n"Which color?": Red');
+  eq("the choice reached the agent, with progress meanwhile", said(last()), 'Tools: RequestAccess,AskUser,PresentPlan,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,Tasks,AddTask,UpdateTask,echo,boom,hold,ctx,cancel,cancelled; progress: yes; lightcode 2025-06-18 answered: The user answered:\n"Which color?": Red');
   eq("and the call holds the answer; the request is answered", (c.model.tool("call_AskUser")?.result?.text ?? "") + " | " + (q !== null ? q.state : ""), 'The user answered:\n"Which color?": Red | answered');
 
   await asking("question");
@@ -220,7 +220,7 @@ const main = async (): Promise<void> => {
 
   /** An app with the ask plugin's section `section`, talking to the fake: what it says to "question", the request, the call. */
   const withSection = async (section: unknown, answer: boolean): Promise<string> => {
-    const config: unknown = { ask: section, harness: section !== false, note: section !== false, access: section !== false, devices: section !== false, acp: { agents: { fake: { name: "Fake", command: ["node", fake] } } } };
+    const config: unknown = { ask: section, harness: section !== false, note: section !== false, access: section !== false, devices: section !== false, tasks: section !== false, acp: { agents: { fake: { name: "Fake", command: ["node", fake] } } } };
     const w2 = await openLightcode({
       folder,
       plugins: config,
@@ -247,8 +247,8 @@ const main = async (): Promise<void> => {
   };
 
   const renamed: unknown = { names: { question: "ask_user", plan: "SubmitPlan" } };
-  eq("renamed in its section: offered and drawn by those names", await withSection(renamed, true), 'ask_user | question Ask | Tools: RequestAccess,ask_user,SubmitPlan,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note; progress: no; lightcode 2025-06-18 answered: The user answered:\n"Which color?": Blue');
-  // The ask, harness, note and access plugins switched off (no tools left): no server for the agent.
+  eq("renamed in its section: offered and drawn by those names", await withSection(renamed, true), 'ask_user | question Ask | Tools: RequestAccess,ask_user,SubmitPlan,Devices,DeviceRun,DevicePush,DevicePull,DeviceSync,screen,state,log,reload,api,check,config,Note,Tasks,AddTask,UpdateTask; progress: no; lightcode 2025-06-18 answered: The user answered:\n"Which color?": Blue');
+  // The ask, harness, note, access and tasks plugins switched off (no tools left): no server for the agent.
   eq("switched off: the agent gets no server", await withSection(false, false), "No lightcode server.");
 
   rmSync(folder, { recursive: true, force: true });

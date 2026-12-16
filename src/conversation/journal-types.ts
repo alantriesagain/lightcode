@@ -296,6 +296,15 @@ export class TaskRecord {
   sessions: string[] = [];
   by = "";
   note = "";
+  /** When the task is due (epoch ms; 0 for none), and whether its time of day matters (false: due all that day). */
+  due = 0;
+  hasTime = false;
+  /** What kind of thing it is ("deadline", "question", "form", "login", ...; "" for none). */
+  kind = "";
+  /** A URL or a path in the project ("" for none). */
+  link = "";
+  /** The harness or plugin that made it ("" for none). */
+  source = "";
   createdMs = 0;
   updatedMs = 0;
 
@@ -312,6 +321,11 @@ export class TaskRecord {
       sessions,
       by: this.by,
       note: this.note,
+      due: this.due,
+      hasTime: this.hasTime,
+      kind: this.kind,
+      link: this.link,
+      source: this.source,
       createdMs: this.createdMs,
       updatedMs: this.updatedMs,
     };

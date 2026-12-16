@@ -3,9 +3,8 @@
 // on only where config.json's assistant section says { "enabled": true }, which lightcode --assistant
 // writes into its own folder, so no other lightcode offers these tools.
 
-const { str, num, list, obj, strs } = lightcode.util;
+const { str, num, obj, strs } = lightcode.util;
 
-const STATES = ["todo", "doing", "blocked", "done", "dropped"];
 const COST_TAGS = ["project", "day", "session"];
 
 const pad2 = (n: number): string => (n < 10 ? "0" + String(n) : String(n));
@@ -87,18 +86,6 @@ const eventLine = (event: lightcode.RecordEvent): string => {
   return parts.join(" ");
 };
 
-const taskAnswer = (task: lightcode.RecordTask): string => {
-  const sessions = task.sessions.length > 0 ? " sessions=" + task.sessions.join(",") : "";
-  const note = task.note.length > 0 ? " note=" + cut(task.note) : "";
-  return "Task " + task.id + " (rev " + String(task.rev) + ") in " + task.project + ": " + task.state + " " + task.title + sessions + note + ".";
-};
-
-/** A project argument as its id: an id the records know, else a folder mapped by the records. */
-const projectIdOf = (api: lightcode.Api, value: string): string => {
-  for (const p of api.records.projects()) if (p.id === value) return p.id;
-  return api.records.projectOf(value).id;
-};
-
 const SESSIONS = {
   type: "object",
   properties: {
@@ -139,16 +126,6 @@ const OUTCOMES = {
 
 const PROJECTS = { type: "object", properties: {} };
 
-const TASKS = {
-  type: "object",
-  properties: {
-    project: { type: "string", description: "A project id; left out, every project." },
-    state: { type: "string", enum: STATES, description: "todo, doing, blocked, done or dropped." },
-    session: { type: "string", description: "A session key that works on the task." },
-    since: { type: "string", description: "24h, 7d, 30m, a date YYYY-MM-DD, or epoch ms." },
-  },
-};
-
 const RECORDS_GUIDE = { type: "object", properties: {} };
 
 const LIVE = { type: "object", properties: {} };
@@ -184,31 +161,6 @@ const DISPATCH = {
     worker: { type: "string", description: "A worker's name, or any to let lightcode pick the least loaded one that runs the agent." },
   },
   required: ["folder", "prompt"],
-};
-
-const ADD_TASK = {
-  type: "object",
-  properties: {
-    project: { type: "string", description: "A project id, or a folder it was seen at." },
-    title: { type: "string", description: "What the task is." },
-    state: { type: "string", enum: STATES, description: "todo (the default), doing, blocked, done or dropped." },
-    note: { type: "string", description: "A short note about it." },
-    sessions: { type: "array", items: { type: "string" }, description: "Session keys that work on it." },
-  },
-  required: ["project", "title"],
-};
-
-const UPDATE_TASK = {
-  type: "object",
-  properties: {
-    project: { type: "string", description: "A project id, or a folder it was seen at." },
-    id: { type: "string", description: "The task id." },
-    title: { type: "string", description: "A new title." },
-    state: { type: "string", enum: STATES, description: "todo, doing, blocked, done or dropped." },
-    note: { type: "string", description: "A new note." },
-    sessions: { type: "array", items: { type: "string" }, description: "The session keys that work on it, replacing the list." },
-  },
-  required: ["project", "id"],
 };
 
 lightcode.plugin({
@@ -362,30 +314,6 @@ lightcode.plugin({
     });
 
     api.tools.add({
-      name: "Tasks",
-      category: "assistant",
-      description:
-        "List a project's tasks at their latest revision, filtered by project, state, session or time. Use it to see work to do, under way or done.",
-      input: TASKS,
-      call: (args) => {
-        const rows = api.records.tasks({
-          project: str(args.project),
-          state: str(args.state),
-          session: str(args.session),
-          since: parseSince(args.since),
-        });
-        if (rows.length === 0) return "No tasks match.";
-        const lines: string[] = [];
-        for (const t of rows) {
-          const sessions = t.sessions.length > 0 ? " sessions=" + t.sessions.join(",") : "";
-          const note = t.note.length > 0 ? " note=" + cut(t.note) : "";
-          lines.push(t.id + " " + t.state + " " + t.project + " " + t.title + " rev=" + String(t.rev) + sessions + " updated=" + localTime(t.updatedMs) + note);
-        }
-        return lines.join("\n");
-      },
-    });
-
-    api.tools.add({
       name: "RecordsGuide",
       category: "assistant",
       description:
@@ -469,69 +397,6 @@ lightcode.plugin({
       },
     });
 
-    api.tools.add({
-      name: "AddTask",
-      category: "assistant",
-      description:
-        "Add a task to a project (an id or a folder), with a title, optional state, note and session keys. Use it when the user wants work tracked; it answers the task (its id included) as it is now, or why not.",
-      input: ADD_TASK,
-      call: async (args) => {
-        const project = str(args.project).trim();
-        const title = str(args.title).trim();
-        const state = str(args.state).trim();
-        if (project.length === 0) return "The task was not added: it needs a project, an id or a folder.";
-        if (title.length === 0) return "The task was not added: it needs a title.";
-        if (state.length > 0 && !STATES.includes(state)) return "The task was not added: state must be one of " + STATES.join(", ") + ".";
-        const change: { project: string; title: string; state?: string; note?: string; sessions?: string[] } = { project: projectIdOf(api, project), title };
-        if (state.length > 0) change.state = state;
-        const note = str(args.note);
-        if (note.length > 0) change.note = note;
-        const sessions = strs(args.sessions);
-        if (sessions.length > 0) change.sessions = sessions;
-        const task = await api.hub.addTask(change);
-        if (task === null) return "The task was not added: no hub answers (start one with lightcode --hub), or the change was refused.";
-        return taskAnswer(task);
-      },
-    });
-
-    api.tools.add({
-      name: "UpdateTask",
-      category: "assistant",
-      description:
-        "Change a task's title, state, note or session keys. Use it when the user says work moved; it answers the task as it is now, or why not.",
-      input: UPDATE_TASK,
-      call: async (args) => {
-        const project = str(args.project).trim();
-        const id = str(args.id).trim();
-        const state = str(args.state).trim();
-        if (project.length === 0) return "The task was not updated: it needs a project, an id or a folder.";
-        if (id.length === 0) return "The task was not updated: it needs a task id.";
-        if (state.length > 0 && !STATES.includes(state)) return "The task was not updated: state must be one of " + STATES.join(", ") + ".";
-        const change: { project: string; id: string; title?: string; state?: string; note?: string; sessions?: string[] } = { project: projectIdOf(api, project), id };
-        let changed = false;
-        const title = str(args.title).trim();
-        if (title.length > 0) {
-          change.title = title;
-          changed = true;
-        }
-        if (state.length > 0) {
-          change.state = state;
-          changed = true;
-        }
-        if (args.note !== undefined) {
-          change.note = str(args.note);
-          changed = true;
-        }
-        if (args.sessions !== undefined) {
-          change.sessions = list(args.sessions).map((v) => String(v));
-          changed = true;
-        }
-        if (!changed) return "The task was not updated: give a title, state, note or sessions.";
-        const task = await api.hub.updateTask(change);
-        if (task === null) return "The task was not updated: no hub answers (start one with lightcode --hub), or the change was refused.";
-        return taskAnswer(task);
-      },
-    });
   },
 });
 

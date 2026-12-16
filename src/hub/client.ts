@@ -204,6 +204,8 @@ export class HubClient {
   pollMs = HUB_LAUNCH_POLL_MS;
   /** Hears a line for the log. */
   onLog: ((line: string) => void) | null = null;
+  /** Starts the hub detached from this process; null uses spawnCapped (a test gives a stand-in). */
+  onSpawn: ((executable: string, extra: string[]) => Promise<boolean>) | null = null;
 
   constructor(storeRoot: string) {
     this.paths = new HubPaths(storeRoot);
@@ -243,12 +245,21 @@ export class HubClient {
     if (now - this.launchedMs < HUB_LAUNCH_WAIT_MS) return false;
     this.launches++;
     this.launchedMs = now;
-    const o = new SpawnOptions();
-    o.timeoutMs = 5000;
-    const run = await spawnCapped("sh", ["-c", HubClient.launchLine(executable, extra)], o);
-    if (!run.ok) {
-      this.note("hub: could not start it: " + (run.error.length > 0 ? run.error : run.err));
-      return false;
+    const spawn = this.onSpawn;
+    if (spawn !== null) {
+      const started = await spawn(executable, extra);
+      if (!started) {
+        this.note("hub: could not start it");
+        return false;
+      }
+    } else {
+      const o = new SpawnOptions();
+      o.timeoutMs = 5000;
+      const run = await spawnCapped("sh", ["-c", HubClient.launchLine(executable, extra)], o);
+      if (!run.ok) {
+        this.note("hub: could not start it: " + (run.error.length > 0 ? run.error : run.err));
+        return false;
+      }
     }
     const steps = Math.max(1, Math.round(this.pollMs / 200));
     for (let i = 0; i < steps; i++) {
@@ -370,6 +381,19 @@ export class HubClient {
   /** A task's next revision; null when the hub refused it. */
   async updateTask(change: TaskChange): Promise<TaskRecord | null> {
     return this.taskCall("/api/tasks/update", change);
+  }
+
+  /**
+   * Add (`add` true) or update a task, starting a hub first when none answers and `executable`
+   * names the program to start (`""` starts none: a test, a selftest, --ephemeral). A started hub
+   * is waited for a few seconds, then the call is tried once more.
+   */
+  async taskOnDemand(change: TaskChange, add: boolean, executable: string): Promise<TaskRecord | null> {
+    if (!(await this.probe())) {
+      if (executable.length === 0) return null;
+      if (!(await this.ensure(executable))) return null;
+    }
+    return add ? this.addTask(change) : this.updateTask(change);
   }
 
   private async taskCall(path: string, change: TaskChange): Promise<TaskRecord | null> {

@@ -100,9 +100,10 @@ whose agent session id no record has.
 
 ## A task
 
-`{v, id, rev, project, title, state, sessions, by, note, createdMs, updatedMs}`, one line per
+`{v, id, rev, project, title, state, sessions, by, note, due, hasTime, kind, link, source, createdMs, updatedMs}`, one line per
 revision. `state` is `todo`, `doing`, `blocked`, `review` (its session finished; it awaits your review), `done` or `dropped`; `sessions` are the keys of the
 sessions that worked on it; `by` who made the revision (`user`, `assistant`, or a session key).
+`due` is when it is due (epoch ms; 0 for none) and `hasTime` whether the time of day matters (false means due all that day); `kind` is what kind of thing it is (`deadline`, `question`, `form`, `login`, ...; "" for none); `link` is a URL or a path in the project ("" for none); `source` is the harness or plugin that made it ("" for none). A record without the newer fields reads them as 0, false and "".
 
 ## Reading them
 

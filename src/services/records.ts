@@ -115,6 +115,11 @@ const taskOf = (r: Record<string, unknown>): TaskRecord => {
   t.sessions = strs(r["sessions"]);
   t.by = str(r["by"]);
   t.note = str(r["note"]);
+  t.due = num(r["due"], 0);
+  t.hasTime = r["hasTime"] === true;
+  t.kind = str(r["kind"]);
+  t.link = str(r["link"]);
+  t.source = str(r["source"]);
   t.createdMs = num(r["createdMs"], 0);
   t.updatedMs = num(r["updatedMs"], 0);
   return t;

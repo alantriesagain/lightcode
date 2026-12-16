@@ -262,7 +262,7 @@ const main = async (): Promise<void> => {
 
   const tasks = await call("Tasks", { project: pA });
   ok("Tasks lists a project's latest revisions", tasks.text.includes("t1 todo") && tasks.text.includes("t2 doing") && !tasks.text.includes("Write guide"));
-  ok("Tasks filters by state", (await call("Tasks", { state: "done" })).text.includes("t3 done"));
+  ok("Tasks filters by state", (await call("Tasks", { project: "*", state: "done" })).text.includes("t3 done"));
 
   eq("RecordsGuide is RECORDS.md", (await call("RecordsGuide", {})).text.split("\n")[0], readFileSync("RECORDS.md", "utf8").split("\n")[0]);
 
@@ -320,7 +320,7 @@ const main = async (): Promise<void> => {
   ok("AddTask's revision is the assistant's", addedRow !== null && addedRow["title"] === "Ship the docs" && addedRow["by"] === "assistant");
 
   const bad = await call("UpdateTask", { project: pB, id: addedId, state: "bogus" });
-  ok("UpdateTask refuses a bad state and says which are allowed", bad.text.includes("not updated") && bad.text.includes("state must be one of todo, doing, blocked, done, dropped"));
+  ok("UpdateTask refuses a bad state and says which are allowed", bad.text.includes("not updated") && bad.text.includes("state must be one of todo, doing, blocked, review, done, dropped"));
   const unchanged = readFileSync(join(root, "projects", pB, "tasks.jsonl"), "utf8").split("\n").filter((line) => line.length > 0);
   eq("a refused update writes nothing", String(unchanged.length), String(afterAdd.length));
   const moved = await call("UpdateTask", { project: pB, id: addedId, state: "doing" });

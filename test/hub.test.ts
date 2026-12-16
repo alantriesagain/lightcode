@@ -4,13 +4,14 @@
 // dropped from the state; tasks added, moved, refused for a bad state, listed, and written one line
 // per revision; stop removing the state file.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 import { HubClient } from "../src/hub/client.ts";
 import { HubOptions, startHub } from "../src/hub/daemon.ts";
+import { TaskRecord } from "../src/conversation/journal-types.ts";
 import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "../src/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 
@@ -429,6 +430,78 @@ const main = async (): Promise<void> => {
   ok("the task is marked done", finished !== null && finished.state === "done");
   t = await register("working", 2);
   eq("done is never moved by its session", t !== null ? String(t.rev) + " " + t.state : "none", "10 done");
+
+  // The newer fields: written, read back, kept by an update that leaves them out, cleared with due 0.
+  const detailedChange = new TaskChange();
+  detailedChange.project = "p1";
+  detailedChange.title = "Pay the invoice";
+  detailedChange.by = "user";
+  detailedChange.due = 1735689600000;
+  detailedChange.hasDue = true;
+  detailedChange.hasTime = true;
+  detailedChange.hasHasTime = true;
+  detailedChange.kind = "deadline";
+  detailedChange.hasKind = true;
+  detailedChange.link = "https://example.com/invoice";
+  detailedChange.hasLink = true;
+  detailedChange.source = "jobs";
+  detailedChange.hasSource = true;
+  const detailed = await client.addTask(detailedChange);
+  ok(
+    "a task's due, hasTime, kind, link and source are stored",
+    detailed !== null && detailed.due === 1735689600000 && detailed.hasTime === true && detailed.kind === "deadline" && detailed.link === "https://example.com/invoice" && detailed.source === "jobs",
+  );
+  let listedDetailed: TaskRecord | null = null;
+  for (const row of await client.tasks("p1")) if (listedDetailed === null && row.id === (detailed !== null ? detailed.id : "")) listedDetailed = row;
+  ok(
+    "and read back",
+    listedDetailed !== null && listedDetailed.due === 1735689600000 && listedDetailed.hasTime === true && listedDetailed.kind === "deadline" && listedDetailed.link === "https://example.com/invoice" && listedDetailed.source === "jobs",
+  );
+  const touchChange = new TaskChange();
+  touchChange.project = "p1";
+  touchChange.id = detailed !== null ? detailed.id : "";
+  touchChange.note = "called already";
+  touchChange.by = "user";
+  const touched = await client.updateTask(touchChange);
+  ok(
+    "an update that leaves the newer fields out keeps them",
+    touched !== null &&
+      touched.note === "called already" &&
+      touched.due === 1735689600000 &&
+      touched.hasTime === true &&
+      touched.kind === "deadline" &&
+      touched.link === "https://example.com/invoice" &&
+      touched.source === "jobs",
+  );
+  const clearChange = new TaskChange();
+  clearChange.project = "p1";
+  clearChange.id = detailed !== null ? detailed.id : "";
+  clearChange.due = 0;
+  clearChange.hasDue = true;
+  clearChange.by = "user";
+  const cleared = await client.updateTask(clearChange);
+  ok(
+    "due 0 clears the due date and keeps the other fields",
+    cleared !== null && cleared.due === 0 && cleared.kind === "deadline" && cleared.link === "https://example.com/invoice" && cleared.source === "jobs",
+  );
+
+  // A record written before the newer fields reads them as their defaults.
+  const legacyDir = join(records, "projects", "legacy");
+  mkdirSync(legacyDir, { recursive: true });
+  writeFileSync(
+    join(legacyDir, "tasks.jsonl"),
+    '{"v":1,"id":"old-1","rev":1,"project":"legacy","title":"Old task","state":"todo","sessions":[],"by":"user","note":"","createdMs":1000,"updatedMs":2000}\n',
+  );
+  const legacy = await client.tasks("legacy");
+  ok(
+    "an old record without the newer fields reads them as the defaults",
+    legacy.length === 1 &&
+      legacy[0].due === 0 &&
+      legacy[0].hasTime === false &&
+      legacy[0].kind === "" &&
+      legacy[0].link === "" &&
+      legacy[0].source === "",
+  );
 
   ok("stop is answered", await client.stop());
   for (let i = 0; i < 100 && existsSync(statePath); i++) await wait(20);

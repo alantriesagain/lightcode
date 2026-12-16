@@ -24,6 +24,11 @@ export const taskOf = (value: unknown): TaskRecord | null => {
   t.sessions = strs(r["sessions"]);
   t.by = str(r["by"]);
   t.note = str(r["note"]);
+  t.due = num(r["due"], 0);
+  t.hasTime = r["hasTime"] === true;
+  t.kind = str(r["kind"]);
+  t.link = str(r["link"]);
+  t.source = str(r["source"]);
   t.createdMs = num(r["createdMs"], 0);
   t.updatedMs = num(r["updatedMs"], 0);
   if (t.id.length === 0) return null;
@@ -42,6 +47,11 @@ const lineOf = (t: TaskRecord): string => {
     sessions: t.sessions,
     by: t.by,
     note: t.note,
+    due: t.due,
+    hasTime: t.hasTime,
+    kind: t.kind,
+    link: t.link,
+    source: t.source,
     createdMs: t.createdMs,
     updatedMs: t.updatedMs,
   };
@@ -112,6 +122,11 @@ export class TaskBook {
     t.sessions = change.hasSessions ? change.sessions : [];
     t.by = change.by;
     t.note = change.note;
+    t.due = change.hasDue ? change.due : 0;
+    t.hasTime = change.hasHasTime ? change.hasTime : false;
+    t.kind = change.hasKind ? change.kind : "";
+    t.link = change.hasLink ? change.link : "";
+    t.source = change.hasSource ? change.source : "";
     t.createdMs = nowMs;
     t.updatedMs = nowMs;
     this.append(change.project, t);
@@ -136,6 +151,11 @@ export class TaskBook {
     t.sessions = change.hasSessions ? change.sessions : current.sessions;
     t.by = change.by;
     t.note = change.note.length > 0 ? change.note : current.note;
+    t.due = change.hasDue ? change.due : current.due;
+    t.hasTime = change.hasHasTime ? change.hasTime : current.hasTime;
+    t.kind = change.hasKind ? change.kind : current.kind;
+    t.link = change.hasLink ? change.link : current.link;
+    t.source = change.hasSource ? change.source : current.source;
     t.createdMs = current.createdMs;
     t.updatedMs = nowMs;
     this.append(change.project, t);

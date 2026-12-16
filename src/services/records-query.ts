@@ -23,6 +23,9 @@ export class TaskFilter {
   state = "";
   /** A session key (`<agent>-<id>`) the task's sessions must include. */
   session = "";
+  /** A kind ("deadline", "question", ...) and source (harness or plugin) the task must have. */
+  kind = "";
+  source = "";
   sinceMs = 0;
 }
 
@@ -187,6 +190,8 @@ export const listTasks = (records: Records, filter: TaskFilter): TaskRecord[] =>
     if (filter.project !== "" && t.project !== filter.project) continue;
     if (filter.state !== "" && t.state !== filter.state) continue;
     if (filter.session !== "" && !hasString(t.sessions, filter.session)) continue;
+    if (filter.kind !== "" && t.kind !== filter.kind) continue;
+    if (filter.source !== "" && t.source !== filter.source) continue;
     if (filter.sinceMs > 0 && t.updatedMs < filter.sinceMs) continue;
     out.push(t);
   }

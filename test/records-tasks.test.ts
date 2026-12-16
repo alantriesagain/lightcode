@@ -19,6 +19,9 @@ import {
   listTasks,
 } from "../src/services/records-query.ts";
 
+const taskFieldsOf = (t: TaskRecord): string =>
+  [String(t.due), String(t.hasTime), t.kind, t.link, t.source].join("|");
+
 const idsOf = (tasks: TaskRecord[]): string => {
   const ids: string[] = [];
   for (const t of tasks) ids.push(t.id);
@@ -77,6 +80,11 @@ const main = async (): Promise<void> => {
     t.state = state;
     for (const s of sessions) t.sessions.push(s);
     t.by = "user";
+    t.due = 1767225600000;
+    t.hasTime = true;
+    t.kind = "deadline";
+    t.link = "docs/form.md";
+    t.source = "tasks";
     t.createdMs = createdMs;
     t.updatedMs = updatedMs;
     return JSON.stringify(t.toJson());
@@ -101,21 +109,29 @@ const main = async (): Promise<void> => {
   );
   writeFileSync(
     join(b, "tasks.jsonl"),
-    [taskLine("t3", 1, "proj-b", "Other task", "doing", ["claude-s1"], 1500, 1600), ""].join("\n"),
+    [
+      taskLine("t3", 1, "proj-b", "Other task", "doing", ["claude-s1"], 1500, 1600),
+      '{"v":1,"id":"t4","rev":1,"project":"proj-b","title":"Old task","state":"todo","sessions":[],"by":"user","note":"","createdMs":1400,"updatedMs":1500}',
+      "",
+    ].join("\n"),
   );
 
   eq("latest revision of each task, oldest first", stateIdsOf(records.tasks("proj-a")), "t1:done,t2:blocked");
+  const withFields = records.taskHistory("proj-b", "t3")[0];
+  eq("a task's new fields are read back", taskFieldsOf(withFields), "1767225600000|true|deadline|docs/form.md|tasks");
+  const legacyTask = records.taskHistory("proj-b", "t4")[0];
+  eq("an old record without the newer fields reads them as the defaults", taskFieldsOf(legacyTask), "0|false|||");
   eq("a task's every revision", idsOf(records.taskHistory("proj-a", "t1")), "t1,t1,t1");
   const history = records.taskHistory("proj-a", "t1");
   eq("the revisions are in order", String(history[0].rev) + "," + String(history[1].rev) + "," + String(history[2].rev), "1,2,3");
   eq("the last revision has both sessions", history[2].sessions.join(","), "claude-s1,acp-s2");
   eqn("no history of an unknown task", records.taskHistory("proj-a", "nope").length, 0);
-  eq("all projects' tasks, oldest first", idsOf(records.allTasks()), "t1,t3,t2");
+  eq("all projects' tasks, oldest first", idsOf(records.allTasks()), "t1,t4,t3,t2");
   eqn("a memory store has no tasks", new Records("").tasks("proj-a").length, 0);
   eqn("a memory store has no task history", new Records("").taskHistory("proj-a", "t1").length, 0);
   eqn("a memory store has no all tasks", new Records("").allTasks().length, 0);
 
-  eq("list all tasks", idsOf(listTasks(records, new TaskFilter())), "t1,t3,t2");
+  eq("list all tasks", idsOf(listTasks(records, new TaskFilter())), "t1,t4,t3,t2");
   const byProject = new TaskFilter();
   byProject.project = "proj-a";
   eq("list tasks by project", idsOf(listTasks(records, byProject)), "t1,t2");
@@ -140,7 +156,7 @@ const main = async (): Promise<void> => {
   eqn("every project.json listed", projects.length, 2);
   eq("projects by name", projects[0].id + "," + projects[1].id, "proj-a,proj-b");
   eq("project a counts", countsOf(projectById(projects, "proj-a").taskCounts), "todo=0,doing=0,blocked=1,review=0,done=1,dropped=0");
-  eq("project b counts", countsOf(projectById(projects, "proj-b").taskCounts), "todo=0,doing=1,blocked=0,review=0,done=0,dropped=0");
+  eq("project b counts", countsOf(projectById(projects, "proj-b").taskCounts), "todo=1,doing=1,blocked=0,review=0,done=0,dropped=0");
 
   const lines: string[] = [];
   const capture = (line: string): void => {
@@ -149,10 +165,10 @@ const main = async (): Promise<void> => {
 
   lines.length = 0;
   eqn("mode tasks exits zero", runRecords(["--root", root, "tasks"], capture, Date.now()), 0);
-  eqn("mode tasks lines", lines.length, 4);
+  eqn("mode tasks lines", lines.length, 5);
   ok("mode tasks header", lines[0].includes("ID") && lines[0].includes("STATE") && lines[0].includes("SESSIONS"));
   ok("mode tasks first row", lines[1].includes("t1") && lines[1].includes("done") && lines[1].includes("claude-s1, acp-s2"));
-  ok("mode tasks includes other tasks", lines[2].includes("t3") && lines[3].includes("t2"));
+  ok("mode tasks includes other tasks", lines[2].includes("t4") && lines[3].includes("t3") && lines[4].includes("t2"));
 
   lines.length = 0;
   eqn("mode tasks filtered exits zero", runRecords(["--root", root, "tasks", "--project", "proj-a", "--state", "blocked"], capture, Date.now()), 0);
@@ -161,7 +177,7 @@ const main = async (): Promise<void> => {
 
   lines.length = 0;
   eqn("mode tasks json exits zero", runRecords(["--root", root, "tasks", "--json"], capture, Date.now()), 0);
-  eqn("mode tasks json lines", lines.length, 3);
+  eqn("mode tasks json lines", lines.length, 4);
   const first = JSON.parse(lines[0]) as { id?: unknown; state?: unknown };
   eq("mode tasks json id", String(first.id), "t1");
   eq("mode tasks json state", String(first.state), "done");

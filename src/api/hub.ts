@@ -39,8 +39,24 @@ const liveText = (l: LiveLightcode): string =>
 
 const taskText = (t: TaskRecord): string =>
   objectText(
-    ["id", "rev", "project", "title", "state", "sessions", "by", "note", "createdMs", "updatedMs"],
-    [json(t.id), String(t.rev), json(t.project), json(t.title), json(t.state), json(t.sessions), json(t.by), json(t.note), String(t.createdMs), String(t.updatedMs)],
+    ["id", "rev", "project", "title", "state", "sessions", "by", "note", "due", "hasTime", "kind", "link", "source", "createdMs", "updatedMs"],
+    [
+      json(t.id),
+      String(t.rev),
+      json(t.project),
+      json(t.title),
+      json(t.state),
+      json(t.sessions),
+      json(t.by),
+      json(t.note),
+      String(t.due),
+      String(t.hasTime),
+      json(t.kind),
+      json(t.link),
+      json(t.source),
+      String(t.createdMs),
+      String(t.updatedMs),
+    ],
   );
 
 const workerAgentText = (a: WorkerAgent): string => objectText(["id", "version", "login"], [json(a.id), json(a.version), String(a.login)]);
@@ -187,10 +203,11 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
       if (client === null) return rt.settled(owner, fn, Promise.resolve("null"));
       const change = TaskChange.of(a[1]);
       change.by = senderOf(rt);
+      const executable = run.current.real ? process.execPath : "";
       return rt.settled(
         owner,
         fn,
-        client.addTask(change).then((t: TaskRecord | null) => (t !== null ? taskText(t) : "null")),
+        client.taskOnDemand(change, true, executable).then((t: TaskRecord | null) => (t !== null ? taskText(t) : "null")),
       );
     }
     case "hub.updateTask": {
@@ -199,10 +216,11 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
       if (client === null) return rt.settled(owner, fn, Promise.resolve("null"));
       const change = TaskChange.of(a[1]);
       change.by = senderOf(rt);
+      const executable = run.current.real ? process.execPath : "";
       return rt.settled(
         owner,
         fn,
-        client.updateTask(change).then((t: TaskRecord | null) => (t !== null ? taskText(t) : "null")),
+        client.taskOnDemand(change, false, executable).then((t: TaskRecord | null) => (t !== null ? taskText(t) : "null")),
       );
     }
     default:
