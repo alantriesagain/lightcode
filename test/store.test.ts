@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { Limits } from "@lightstart/harness/conversation/session-store.ts";
 import { SessionRecords } from "@lightstart/harness/services/sessions.ts";
 import { Records } from "@lightstart/harness/services/records.ts";
-import type { SessionsRow, SkillsRow } from "../.light/models.ts";
+import type { SessionsRow, SkillsRow } from "@lightstart/harness/services/rows.ts";
 import { PluginDefault, Store } from "@lightstart/harness/services/store.ts";
 import { signal } from "@lightstart/light/native/tui";
 import { cleanTitle, shownTitle, TITLE_SYSTEM, Titler } from "@lightstart/harness/agent/titles.ts";

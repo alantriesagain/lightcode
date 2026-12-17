@@ -11,7 +11,7 @@ import { SessionRecords } from "@lightstart/harness/services/sessions.ts";
 import { SessionRecordMeta } from "@lightstart/harness/conversation/journal-types.ts";
 import { realPath } from "@lightstart/lib/fs.ts";
 import { Records } from "@lightstart/harness/services/records.ts";
-import type { SessionsRow, SkillsRow } from "../.light/models.ts";
+import type { SessionsRow, SkillsRow } from "@lightstart/harness/services/rows.ts";
 import { Store } from "@lightstart/harness/services/store.ts";
 
 const home = mkdtempSync(join(tmpdir(), "lightcode-records-home-"));

@@ -10,8 +10,8 @@ import { signal } from "@lightstart/light/native/tui";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { SessionRecords, SkillUsage } from "@lightstart/harness/services/sessions.ts";
 import { Records } from "@lightstart/harness/services/records.ts";
-import type { SessionsRow } from "../.light/models.ts";
-import { SkillsRow } from "../.light/models.ts";
+import type { SessionsRow } from "@lightstart/harness/services/rows.ts";
+import { SkillsRow } from "@lightstart/harness/services/rows.ts";
 import { Store } from "@lightstart/harness/services/store.ts";
 
 const usage = (u: SkillUsage[]): string =>
