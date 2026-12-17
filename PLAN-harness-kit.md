@@ -179,6 +179,25 @@ harness is the same binary with another `--harness`. The hub gains:
   its sender and cannot approve anything. An `act` capability asks the target's user unless
   allowed. Access answers come only from the session the user's config names (`scope.answers`).
 
+### The fleet, in steps (2026-12-17)
+
+Tasks became the shared store after this section was written, and they hold what digests were for:
+what waits on the user, its kind, due date and where to act. So the Board's "needs you" is the open
+requests of live sessions plus the open tasks of every project, and digests are dropped.
+
+1. **The harness on sessions and dispatch** (light, a branch and a pull request): a session registers
+   with its harness (`LiveLightcode.harness`), the records keep it on the session, and `dispatch`
+   takes one (`DispatchRequest.harness`, passed as `--harness`; none means the folder's own).
+2. **The fleet plugin:** Live, Send and Dispatch move out of the assistant plugin into
+   `plugins/fleet/`, which the assistant and jobs harnesses list and any other may turn on; Dispatch
+   names a harness, Live says each session's harness and what it waits on.
+3. **The Board:** each live session shows its harness and its open requests, and each project its
+   open tasks.
+4. **Later:** capabilities (`POST /api/call`) and the feed (`GET /api/feed`), once a use needs them.
+
+Done when the assistant dispatches a coding and a jobs session, the Board shows what each waits on,
+and a jobs session dispatches a coding one.
+
 ## The jobs harness, first version
 
 Over the files the jobs agent keeps now (`tracker.json`, `applications/`, `questions.json`,
