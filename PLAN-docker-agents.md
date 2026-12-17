@@ -1,6 +1,6 @@
 # Plan: agents in containers
 
-Status: phase 0 (the spike) done, its results below; phase 1 next.
+Status: phases 0 and 1 done (the spike, then the core and the two plugins: c391b2b, 6ac49a0); phase 2 next. The setting is read from the user's config.json only, like scope, and per-project homes are its `homes` map (project path to home name). Phase 1 supports Podman only.
 
 ## The goal
 
