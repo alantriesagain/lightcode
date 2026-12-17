@@ -299,6 +299,40 @@ and is then mechanical, as step one was.
   be a class of the app's own); if they do not, the change goes into `@lightstart/app` in light,
   for any app built on a package's controllers.
 
+## Tasks on the phone (carlOS)
+
+Settled with Alan on 2026-12-17: carlOS shows lightcode's tasks through its own AI host, and the
+hub stays on the loopback.
+
+- **One primary.** The tasks live in one machine's hub, the primary (`~/.lightcode/records/projects/
+  <id>/tasks.jsonl`, as today). Every other device reads and writes the primary's tasks; nothing is
+  merged, and a device that cannot reach the primary shows its last copy, read only. Today the
+  primary is the computer the phone paired with; lightcode machines paired over the peers bridge
+  reaching another's hub as their primary is a later step (the bridge's tokens and private-address
+  check, a `"tasks": { "primary": "<peer>" }` setting).
+- **The route.** The phone already pairs with carlOS's AI host on the computer (`system/ai/host`:
+  QR or six-digit code, KK sealed sessions, `--lan`). The host gains one sealed request,
+  `/v2/tasks`, whose body is `{ op: "projects" | "list" | "add" | "update", ... }`; it opens it,
+  reads `~/.lightcode/hub/hub.json` (or `$LIGHTCODE_HOME`), starts the hub with `lightcode --hub`
+  when none answers and `lightcode` is on `PATH`, forwards the call over the loopback with the
+  hub's token, and seals the answer. No lightcode listener faces the LAN, and the user pairs once.
+- **The hub** gains what the phone needs and nothing it does not: `GET /api/projects` (each
+  project's id, name and its open and done counts) and `GET /api/tasks` without a project (every
+  project's tasks), beside the per-project list, add and update it has. Its routes stay behind the
+  hub's token on `127.0.0.1`.
+- **On the phone,** each lightcode project is a project in carlOS's Tasks marked with the
+  computer's name. The backend keeps the last answer in a file and refreshes it when Tasks opens and
+  every few minutes while the computer answers. Ticking a task sends `update` with `state: "done"`;
+  a new task in such a project sends `add` with `source: "carlos"`. carlOS's own projects, tasks and
+  duties are untouched.
+- **The mapping.** `todo`, `doing`, `blocked` and `review` are open (the state shown as a mark),
+  `done` is done, `dropped` is hidden. `due` (epoch ms) with `hasTime` becomes carlOS's due date and,
+  when `hasTime`, its time, in the phone's time zone. `link` opens in the browser; `kind` is shown as
+  a label.
+- **Order.** The hub's two routes in light (a branch and a pull request), then `/v2/tasks` in the
+  AI host with tests against a fake hub, then the phone's service and Tasks view in carlOS (their
+  own commits, carlOS's workflow), then a check on the phone over the LAN.
+
 ## Decisions
 
 Settled with Alan on 2026-12-16:
