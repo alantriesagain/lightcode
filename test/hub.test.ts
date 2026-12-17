@@ -503,6 +503,60 @@ const main = async (): Promise<void> => {
       legacy[0].source === "",
   );
 
+  // The hub's listings across projects: project.json names, a folder with only a project.json,
+  // open and done counts over every task state, and all projects' tasks without a project.
+  const alphaDir = join(records, "projects", "alpha");
+  mkdirSync(alphaDir, { recursive: true });
+  writeFileSync(join(alphaDir, "project.json"), JSON.stringify({ id: "alpha", name: "alpha", rootCommit: "", folders: [], createdMs: 1 }) + "\n");
+  writeFileSync(join(records, "projects", "p1", "project.json"), JSON.stringify({ id: "p1", name: "zeta", rootCommit: "", folders: [], createdMs: 1 }) + "\n");
+  const betaDir = join(records, "projects", "beta");
+  mkdirSync(betaDir, { recursive: true });
+  writeFileSync(join(betaDir, "project.json"), JSON.stringify({ id: "beta", name: "beta", rootCommit: "", folders: [], createdMs: 1 }) + "\n");
+  const alphaRows: string[] = [];
+  const alphaStates: string[] = ["todo", "doing", "blocked", "review", "done", "dropped"];
+  for (let i = 0; i < alphaStates.length; i++) {
+    const row = new TaskRecord();
+    row.id = "a-" + alphaStates[i];
+    row.rev = 1;
+    row.project = "alpha";
+    row.title = "Alpha " + alphaStates[i];
+    row.state = alphaStates[i];
+    row.by = "user";
+    row.createdMs = 1000 * (i + 1);
+    row.updatedMs = 1000 * (i + 1);
+    alphaRows.push(JSON.stringify(row.toJson()));
+  }
+  writeFileSync(join(alphaDir, "tasks.jsonl"), alphaRows.join("\n") + "\n");
+
+  const base = "http://127.0.0.1:" + String(hub.port);
+  eq("projects need the hub's token", String((await fetch(base + "/api/projects")).status), "401");
+  eq("all tasks need the hub's token", String((await fetch(base + "/api/tasks")).status), "401");
+
+  const projects = await client.projects();
+  eq(
+    "every project with a project.json or tasks.jsonl is listed by name with open and done counts",
+    projects.map((p: { id: string; name: string; open: number; done: number }) => p.id + ":" + p.name + ":" + String(p.open) + "/" + String(p.done)).join(","),
+    "alpha:alpha:4/1,beta:beta:0/0,legacy:legacy:1/0,p1:zeta:2/1",
+  );
+  const rawProjects = JSON.parse(await (await fetch(base + "/api/projects", { headers: { authorization: "Bearer " + hub.token } })).text()) as { projects?: unknown };
+  ok("the projects route answers the list", Array.isArray(rawProjects.projects) && rawProjects.projects.length === 4);
+
+  const alphaTasks = await client.tasks("alpha");
+  eq(
+    "a project's tasks are listed with their states",
+    alphaTasks.map((t: TaskRecord) => t.id + ":" + t.state).join(","),
+    "a-todo:todo,a-doing:doing,a-blocked:blocked,a-review:review,a-done:done,a-dropped:dropped",
+  );
+  const allTasks = await client.tasks("");
+  eq("every project's tasks are listed without a project", String(allTasks.length), "10");
+  const allIds = allTasks.map((t: TaskRecord) => t.id);
+  ok("the all-tasks list carries every project's tasks", allIds.includes(tracked.id) && allIds.includes("a-review") && allIds.includes("a-dropped") && allIds.includes("old-1"));
+  const p1Tasks = await client.tasks("p1");
+  eq("with a project it is the one project's tasks", String(p1Tasks.length), "3");
+  const rawAll = JSON.parse(await (await fetch(base + "/api/tasks", { headers: { authorization: "Bearer " + hub.token } })).text()) as { tasks?: unknown };
+  const rawEmpty = JSON.parse(await (await fetch(base + "/api/tasks?project=", { headers: { authorization: "Bearer " + hub.token } })).text()) as { tasks?: unknown };
+  ok("the tasks route without a project or with an empty one answers every project's tasks", Array.isArray(rawAll.tasks) && rawAll.tasks.length === 10 && Array.isArray(rawEmpty.tasks) && rawEmpty.tasks.length === 10);
+
   ok("stop is answered", await client.stop());
   for (let i = 0; i < 100 && existsSync(statePath); i++) await wait(20);
   ok("stop removes the state file", !existsSync(statePath));

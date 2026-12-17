@@ -95,6 +95,11 @@ create them (AddTask), change them (UpdateTask) and move them through their stat
 `meta.json` names the task it works on. The hub is the file's one writer. An agent's own todos and
 subagents stay under its session, as events. `lightcode --records tasks` lists them.
 
+The hub's `GET /api/tasks` lists one project's tasks with `project=<id>`, or every project's tasks
+when the parameter is absent or empty. `GET /api/projects` lists each project folder holding a
+`project.json` or a `tasks.jsonl`, by name, with its id, its open count (todo, doing, blocked and
+review) and its done count.
+
 ## Folders and access
 
 A session has folders: the one it started in, and any it adds (`/add-folder` in `plugins/folders`,
