@@ -1,6 +1,6 @@
 # Plan: agents in containers
 
-Status: designed, not built. Phase 0 (a spike with wrapper scripts) comes before any code.
+Status: phase 0 (the spike) done, its results below; phase 1 next.
 
 ## The goal
 
@@ -286,6 +286,42 @@ answers (`<engine> version`), whatever is on PATH: the default-agent choice, onb
 6. **Later**: pi and other ACP agents (their ids in `containers.agents`, nothing else), the
    `--serve-agent` workers, macOS (Podman machine or Docker Desktop: the VM's networking, the
    Keychain not reachable from a Linux container).
+
+## Phase 0 results
+
+Run on 2026-12-17, Linux Mint 22, Podman 4.9.3 rootless with pasta, Claude Code 2.1.282 and
+opencode 1.19.5. The scripts and wrappers are in `.lightcode/spike/` (ignored), run on the host
+through the project's `spike` host action.
+
+- **Images.** The Claude image (Debian trixie-slim, git, ripgrep, curl, the native installer at a
+  pinned version, `DISABLE_AUTOUPDATER=1`) builds in 22 s and weighs 440 MB. opencode's official
+  `ghcr.io/anomalyco/opencode:1.19.5` weighs 240 MB, entrypoint `opencode`, no user set.
+- **Start time.** `podman run --rm` of `true`: 1.4 s cold, 0.35 s warm.
+- **Ownership.** Under `--userns=keep-id` the agent runs as uid 1000 with the user's name, and a
+  file it writes in the project is the user's on the host.
+- **Network.** `--network pasta:-T,<port>` reaches that one port on the host's loopback; another
+  loopback port and the default pasta reach nothing there; the internet works.
+- **stdio and stopping.** `opencode acp` answers `initialize` through `run -i`; closing stdin ends
+  `opencode acp` (1.1 s) and `claude -p` (0.6 s). A `podman run` client killed with SIGKILL left no
+  container (`--rm`, gone within 4 s).
+- **Claude live.** Two haiku turns through the container: stream-json intact, the transcript at
+  `<home>/.claude/projects/<project path>/<sid>.jsonl` owned by the user where lightcode reads it,
+  `--resume` from a second container remembered the first turn. `--permission-mode
+  bypassPermissions` won over a settings `defaultMode` of auto and ran as uid 1000.
+- **lightcode end to end**, on a scratch project with its own store (`LIGHTCODE_HOME`), Claude
+  through `--claude <wrapper>` and the `opencode` agent entry (its side commands too) through
+  another: chat, edits, lightcode's MCP tools over the single forwarded port, and three `deepseek`
+  Task subagents each in an opencode container at once. Finished background subagents keep their
+  container for the 120 s idle window (`acp/index.ts:83`), then end with it; on quit every
+  container ended. No container outlived its client.
+- **Podman inside the folder lock** fails (`newuidmap: write to uid_map failed`, the lock sets
+  `NoNewPrivs`): the engine client must run outside `Scope.wrap`, as the design has it.
+- A store needs its plugins (`<store>/plugins`, written by `light install`); a fresh
+  `LIGHTCODE_HOME` starts with no agent.
+
+What the spike left to phase 1: opencode used `--network host`, since its MCP URL only comes in
+`session/new`; the core knows the MCP server's port before it spawns, so it forwards that port for
+every agent. The box's egress allowlist was not kept for the containerized subagents (phase 3).
 
 ## Risks
 
