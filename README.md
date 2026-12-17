@@ -321,6 +321,17 @@ lightcode's renderer turned on. `--prompt <text>` sends `text` as the session's 
 the folder is trusted, after `--resume` loads when one is given; a folder the user does not trust
 drops it with a notice.
 
+## Tasks
+
+Every harness shares one task list per project: what the user, an agent or the jobs search has to
+do, each with a state (todo, doing, blocked, review, done, dropped), and a due date, kind and link
+when it has them. An agent keeps them with the Tasks, AddTask and UpdateTask tools; the jobs
+harness's Needs you column and the assistant's Board show them, and `lightcode --records tasks`
+lists them. They live in `~/.lightcode/records/projects/<id>/tasks.jsonl`, written by the hub
+(`lightcode --hub`, a daemon on this machine's loopback that a session starts when it first needs
+it). A carlOS phone paired with this computer shows them in its Tasks screen, through carlOS's AI
+host here (ASSISTANT.md, Tasks).
+
 ## Home
 
 `lightcode --home` shows one session the hub runs, filling the window, and opens on the assistant.
