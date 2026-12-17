@@ -353,6 +353,32 @@ writes, notifications and the bell from the session reach the user's terminal; t
 never reaches it. The window is titled "lightcode home". Home starts a hub when none runs, following
 the store `$LIGHTCODE_HOME` names.
 
+## Services
+
+`lightcode --service` installs a long-running program as a per-user system service: a systemd user unit on Linux, a launchd agent on macOS.
+
+```
+lightcode --service list
+lightcode --service install <name>
+lightcode --service remove <name>
+```
+
+The built-in `hub` service runs `lightcode --hub` with this binary's path and, when it is set, the store's `LIGHTCODE_HOME`. Other services come from config.json's `"services"` section. Each name matches `[a-z0-9-]+` (lowercase letters, digits and hyphens) and has the command, its working directory (`~/` is the home folder) and optional environment:
+
+```json
+{
+  "services": {
+    "ai-host": {
+      "run": ["node", "main.ts", "--lan"],
+      "dir": "~/Projects/lightos/system/ai/host",
+      "env": { "KEY": "value" }
+    }
+  }
+}
+```
+
+At install, `run[0]` is resolved to an absolute path through the current `PATH`, and the service gets that `PATH` in its environment. On Linux the unit is `~/.config/systemd/user/lightcode-<name>.service`, written with `systemctl --user daemon-reload` and `systemctl --user enable --now`, and it restarts on failure after 5 seconds. On macOS the agent is `~/Library/LaunchAgents/dev.lightcode.<name>.plist`, loaded with `launchctl bootstrap` into `gui/<uid>`, logging to `<store>/logs/service-<name>.log` and kept alive when it exits unsuccessfully. `list` shows each built-in and configured service as running, stopped or not installed. Services are not supported on other platforms.
+
 ## The light agent: lightcode's own agent
 
 lightcode's own coding agent, the light agent, is the default when a model provider has a key (or when

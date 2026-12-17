@@ -31,6 +31,7 @@ export default defineApp({
     trust: { flag: true, description: "Trust the folder for this run" },
     harness: { description: "The kind of work: coding (default), assistant or jobs; else the trusted folder's or the user's config.json \"harness\"" },
     assistant: { flag: true, description: "Open lightcode as the assistant, in its own folder (~/" + identity.storeFolder + "/assistant)" },
+    service: { description: "A system service command: list, install <name>, remove <name>" },
   },
   stores: {
     main: {
