@@ -105,7 +105,7 @@ export const systemdUnit = (service: ServiceDefinition, options: ServiceTextOpti
   lines.push("Description=lightcode service " + service.name);
   lines.push("");
   lines.push("[Service]");
-  lines.push("WorkingDirectory=" + quoteSystemdSetting(dir));
+  lines.push("WorkingDirectory=" + dir);
   lines.push("ExecStart=" + quoted.join(" "));
   lines.push("Environment=" + quoteSystemdSetting("PATH=" + options.path));
   for (const e of service.env) {
@@ -414,6 +414,8 @@ export class ServiceManager {
     const label = "lightcode-" + service.name + ".service";
     const enable = this.runner.run(["systemctl", "--user", "enable", "--now", label]);
     if (enable.code !== 0) return new ServiceOutcome(false, "systemctl --user enable --now " + label + " failed" + this.detail(enable));
+    const active = this.runner.run(["systemctl", "--user", "is-active", label]);
+    if (active.out.trim() !== "active" && active.out.trim() !== "activating") return new ServiceOutcome(false, "installed " + service.name + ", but it is " + (active.out.trim().length > 0 ? active.out.trim() : "not running") + " (journalctl --user -u " + label + ")");
     return new ServiceOutcome(true, "installed " + service.name);
   }
 

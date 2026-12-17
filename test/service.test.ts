@@ -84,7 +84,7 @@ const main = async (): Promise<void> => {
       "Description=lightcode service ai-host",
       "",
       "[Service]",
-      'WorkingDirectory="/home/alan/Projects/ai host"',
+      'WorkingDirectory=/home/alan/Projects/ai host',
       'ExecStart="/usr/local/bin/node" "main.ts" "--say" "hello world $$HOME" "100%%"',
       'Environment="PATH=/usr/local/bin:/usr/bin"',
       'Environment="KEY=value"',
@@ -219,6 +219,7 @@ const main = async (): Promise<void> => {
     const linux = new ServiceManager(linuxRunner, managerOptions("linux", root));
     const app = new ServiceDefinition("ai-host", ["/opt/app/bin/server", "--lan"], "/srv/app");
     eq("before install: not installed", linux.state("ai-host"), "not installed");
+    linuxRunner.out = "active\n";
     const installed = linux.install(app);
     ok("Linux install succeeds", installed.ok);
     const unitPath = join(root, "systemd-user", "lightcode-ai-host.service");
@@ -231,8 +232,13 @@ const main = async (): Promise<void> => {
     eq(
       "Linux install runs daemon-reload then enable --now",
       linuxRunner.commands.map((c: string[]) => c.join(" ")).join(" | "),
-      "systemctl --user daemon-reload | systemctl --user enable --now lightcode-ai-host.service",
+      "systemctl --user daemon-reload | systemctl --user enable --now lightcode-ai-host.service | systemctl --user is-active lightcode-ai-host.service",
     );
+    const refusedRunner = new FakeRunner();
+    refusedRunner.out = "inactive\n";
+    const refused = new ServiceManager(refusedRunner, managerOptions("linux", root)).install(app);
+    ok("an install systemd does not start fails", !refused.ok);
+    eq("and says so", refused.message, "installed ai-host, but it is inactive (journalctl --user -u lightcode-ai-host.service)");
     linuxRunner.out = "active\n";
     linuxRunner.code = 0;
     eq("active reads running", linux.state("ai-host"), "running");
