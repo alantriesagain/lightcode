@@ -5,7 +5,8 @@ Done by 2026-12-16: phases 0 to 3 (the renames; the harness definition, the decl
 of the shared layers, fs.write and fs.watch, light agent per harness; light's Table, Lanes and
 Agenda, merged into light's main, which plugins draw with; the jobs harness and the shared tasks it
 shows), and phase 4's first step (light issue #385: agent, conversation, light-agent, screen and chat
-in `@lightstart/harness`). Next: phase 4's second step, the app layer (below). Not started: phase 5.
+in `@lightstart/harness`). Done by 2026-12-17: phase 4's second step, the app layer (below; light
+issue #389, PR #390, merged). Not started: phase 5.
 
 ## Goal
 

@@ -19,8 +19,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 | `src/harnesses` | the harnesses lightcode holds: coding, assistant, jobs (`--harness`, README "Harnesses") |
 | `src/code` | the code column: a file with its changes in place, the view, a subagent's steps, a call's page, the `CodeTarget` role |
 | `src/peers` | the LAN git bridge's daemon (`lightcode --peers-daemon`): discovery, pairing, the repositories each peer has |
-| `src/hub` | the hub (`lightcode --hub`, ASSISTANT.md): the daemon every lightcode registers with, its protocol, and each lightcode's control endpoint; part of the app, so it may use `services/` |
-| `src/` (the rest) | the app on `@lightstart/app`: `app.ts` (its flags), `modes/` (`--version`, `--light-agent`, `--peers-daemon`), `controllers/` (the app's named controllers), `host/` (`Host`, `SessionController`, the keymaps, the roles), `compose.ts`, `views/` (`app-root.ts` the root view), `services/`, `runtime/` (the plugin runtime), `api/` (the plugin API's answers) |
+| `src/` (the rest) | the app on `@lightstart/app` and the kit: `app.ts` (its flags), `modes/` (the runs that are not the interface, mostly thin files over the kit's or over `src/peers`; `--home` and `--serve-agent` are lightcode's own), `controllers/` and `views/` (a thin file per controller and view over the kit's classes, and lightcode's own: `lightcode.ts`, `app-root.ts` the root view, the code column's widget, onboarding), `compose.ts`, `home/` (the assistant's Board and Agents), `bridge/`, `services/` (lightcode's: the assistant, renames, git commits), `runtime/` (lightcode's namespaces, its prelude, the generated docs and build info), `api/` (lightcode's namespaces' answers: git, code, files, peers, languages, jobs) |
 | `light/packages/harness/plugins/`, `plugins/` | the built-in plugins, a folder each, `<id>/index.ts` (`PLUGINS.md`): the shared plugins every harness loads in `light/packages/harness/plugins/`, typed against `light/packages/harness/harness.d.ts`, and lightcode's own coding and jobs plugins in `plugins/`, typed against `lightcode.d.ts` |
 | `test/` | the tests (`test/*.test.ts`, the light agent's and the other folders' prefixed with theirs: `light-agent-*.test.ts`), their fixtures and fakes |
 | `box/` | the sandbox subagents run in: a bubblewrap jail or a VM (`box/README.md`) |
@@ -71,10 +70,10 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
   light's packages); `@lightstart/test` and `@types/node` are devDependencies. Light's packages are
   imported by name (`@lightstart/light/native/tui`, `@lightstart/lib/json.ts`), the app's own files by
   relative path.
-- The layers, each importing only those before it: `@lightstart/harness`'s agent, conversation,
-  light-agent, screen and chat (which import nothing of lightcode); then `src/code`, `src/peers`;
-  then the app (`app.ts`, `modes/`, `host/`, `controllers/`, `views/`, `services/`, `runtime/`,
-  `api/`, `hub/`, `harnesses/`). Light's packages never import any of it. A change to the kit's
+- The layers, each importing only those before it: `@lightstart/harness` (its agent,
+  conversation, light-agent, screen and chat, then its app layer; none of it imports lightcode);
+  then `src/code`, `src/peers`; then the app (`app.ts`, `modes/`, `controllers/`, `views/`,
+  `services/`, `runtime/`, `api/`, `home/`, `bridge/`, `harnesses/`). Light's packages never import any of it. A change to the kit's
   layers is a change in light (its workflow: a branch and a pull request).
 - The `native` block names the entry, the binary, the FFI manifests (`@lightstart/plugins/native/ffi.json`
   for the plugins), the prepare steps (shell lines run at the root before a build, a test run,
@@ -92,11 +91,12 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
   `native.entry`. `src/controllers/lightcode.ts` starts the app (the log, the signals, the
   workspace, the store, the plugins) and finishes it once the root view, `src/views/app-root.ts`,
   is mounted (focus, the trail of frames, quit, load, resume, onboarding, a selftest).
-  `src/host/` are `Controller` subclasses whose signal fields the views read in their render and
+  The kit's `host/` are `Controller` subclasses whose signal fields the views read in their render and
   which the views call for the change they want (`host.ts` is the facade its plugins and views are
-  given, over `ScreenController`, `FolderController` and its own `SessionController`); `src/views/` are light
-  `View`s with signals and `html` templates, composing the views of `src/chat` and `src/code`; `src/services/` is
-  what it keeps (its store, its project folder); `src/compose.ts` builds the app; a theme
+  given, over `ScreenController`, `FolderController` and its own `SessionController`); the views are light
+  `View`s with signals and `html` templates, composing the kit's chat views and `src/code`'s; the
+  kit's `services/` is what the app keeps (its store, its project folder), named by lightcode's
+  `AppIdentity` (`~/.lightcode`, `.lightcode/`, the MCP server `lightcode`); `src/compose.ts` builds the app; a theme
   module sets the palette's fields it wants otherwise (`@lightstart/tui`'s `palette`).
 - Long lists render through light's windowed `LineView` over a `LineSource` (light's
   `native/tui/README.md`), whose press and copy are events a parent handles; a view a template names by
@@ -118,7 +118,7 @@ light's packages; the rest is here. The compiler is the scriptc release pinned i
 ## lightcode's plugins
 
 lightcode is a native core and JS plugins (`PLUGINS.md`). The core is compiled: the
-packages above, and in the app its controllers, views, the plugin runtime (`src/runtime/`: the
+packages above, and in the app its controllers, views, the plugin runtime (the kit's `runtime/`: the
 `JsRuntime` over `@lightstart/plugins`' engine, the JS-drawn views, the agents plugins bring, the prelude)
 and the API's answers (`light/packages/harness/api/` for the core, a file per namespace, and `src/api/` for lightcode's). Every feature is a plugin running in
 QuickJS: the built-in ones are the shared plugins in `light/packages/harness/plugins/<id>/` and lightcode's own in `plugins/<id>/`, the shared ones type-checked against `light/packages/harness/harness.d.ts` and lightcode's own against `lightcode.d.ts`. The prelude defines `harness` and the app's own global (`lightcode`) as the same object: the kit's plugins call `harness`, and lightcode's own call `lightcode`. They are normal files once built: `scripts/builtin-plugins.mjs` (the app's prepare step) writes each of both folders into
@@ -153,7 +153,7 @@ part").
   error with what was open, the latest entries, the session and the turn, and the screen. A new
   place work runs from (a timer's callback, a process's lines) enters the trail too. The `crash`
   selftest checks the entry.
-- A project's `.lightcode/` is its project folder (`src/services/project-folder.ts`, PLUGINS.md "The project folder"):
+- A project's `.lightcode/` is its project folder (`light/packages/harness/services/project-folder.ts`, PLUGINS.md "The project folder"):
   `plugins/*.js`, `prompt.md` (appended to the agent's system prompt after a fixed paragraph that
   says the agent runs inside lightcode and names the tools it has) and `config.json` (over the
   user's), in use once the folder is trusted (asked on the first launch there, or `/trust`; the agent
@@ -202,7 +202,7 @@ rewrites the app's FFI manifest to name them. A target's binary, plugins and man
 The rules the code follows today:
 
 - No `any`. Dynamic data is `unknown`, read through interfaces whose fields are all `unknown`
-  (`src/conversation`'s `events.ts` `Ev`) or narrowed with `JSON.parse(s) as { ... }`.
+  (the kit's `conversation/events.ts` `Ev`) or narrowed with `JSON.parse(s) as { ... }`.
 - What needs identity is a class. An instance keeps its class through `unknown`, not through a
   parameter typed with its base class: prefer one flat class over a hierarchy that downcasts. What a
   package needs of an app is an abstract class with the methods it calls (`SessionStore`,
@@ -225,11 +225,11 @@ The rules the code follows today:
 - Apps reach an agent only through the CLI the user installed: Claude Code's `claude` over
   `stream-json`, an ACP agent (`opencode acp`) over stdio. Never bundle an agent's binary or embed
   an SDK that wraps it (the Agent SDK is a wrapper around Claude Code's binary).
-- The conversation is agent-neutral (`src/conversation`) and every agent is a plugin of the app:
+- The conversation is agent-neutral (the kit's `conversation/`) and every agent is a plugin of the app:
   Claude Code's is lightcode's `light/packages/harness/plugins/claude/index.ts`, ACP agents' `light/packages/harness/plugins/acp/index.ts`, over `api.agents`,
   `api.process.spawn`, `api.fs` and `api.conversation.apply`.
 - lightcode's own tools for an agent (`light/packages/harness/plugins/ask/index.ts`: a question, a plan to approve, both in the
-  request panel) are plugins over `api.tools`, served by `src/agent`'s MCP server (127.0.0.1, a
+  request panel) are plugins over `api.tools`, served by the kit's `agent/` MCP server (127.0.0.1, a
   token per agent plugin, no library), named by the app. A tool names the agent plugins whose
   agents do not see it (`except`): the ask plugin's except Claude Code, which keeps AskUserQuestion
   and ExitPlanMode; every other tool reaches every agent, Claude Code through `--mcp-config` (a
