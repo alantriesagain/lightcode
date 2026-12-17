@@ -218,6 +218,23 @@ Why in the core and not in each plugin: the core already knows the session's fol
 server's port and run dir, and the process table; one place keeps the plugins in step and keeps
 the engine's argv out of plugin code. The plugins' part is naming the agent.
 
+### Permissions
+
+lightcode never leaves Claude Code's permission mode to Claude: `start` always passes
+`--permission-mode` (`claude/index.ts:660`), mapped from the session's approval mode by
+`permissionModeOf` (`claude/permissions.ts:77`): ask is `default`, auto is `acceptEdits`, plan is
+`plan`, full is `bypassPermissions`. The flag wins over a `defaultMode` in Claude's settings, so
+Claude's own "auto" mode (its default when started interactively) is never used: the spike passed
+`--settings '{"permissions":{"defaultMode":"auto"}}'` with `--permission-mode bypassPermissions` in
+the container and the init event said `bypassPermissions`. Claude refuses that mode as root; under
+`--userns=keep-id` it runs as the user's uid and accepts it.
+
+The container is the boundary, so a containerized agent's natural approval mode is full. The
+setting takes `"approval": "full"` (the default once an agent is containerized), which the session
+starts in when its agent runs in a container; `/approval` still changes it. lightcode's own
+approval name "auto" (acceptEdits) is a different thing from Claude's auto mode, and the
+`/approval` text says so.
+
 ### Task subagents
 
 `SubagentRun.launch` (`acp/index.ts:418`) spawns its target's agent with `container: <agent id>`
