@@ -206,7 +206,7 @@ const main = async (): Promise<void> => {
   writeFileSync(join(root, "projects", pA, "tasks.jsonl"), [taskLine("t1", 1, pA, "Set up auth", "todo", [], t1, t1), taskLine("t2", 1, pA, "Handle errors", "doing", ["claude-s1"], t2, t2), ""].join("\n"));
   writeFileSync(join(root, "projects", pB, "tasks.jsonl"), [taskLine("t3", 1, pB, "Write guide", "done", ["acp-s2"], t2b, t2b), ""].join("\n"));
 
-  const w = await openLightcode({ folder: folderA, recordsRoot: root, hubRoot, assistant: true, plugins: { assistant: { enabled: true } } });
+  const w = await openLightcode({ folder: folderA, recordsRoot: root, hubRoot, assistant: true, harness: "assistant", plugins: { assistant: { enabled: true } } });
   await w.host.session.useStore(new Store(home));
   const url = await w.js.mcp.start();
   const token = w.js.mcp.tokenFor("claude");
@@ -283,11 +283,12 @@ const main = async (): Promise<void> => {
   live.session = "fake";
   live.state = "idle";
   live.title = "fake session";
+  live.harness = "coding";
   live.registeredMs = Date.now();
   ok("the fake lightcode registers", await client.register(live));
 
   const liveAnswer = await call("Live", {});
-  ok("Live lists a running lightcode", liveAnswer.text.includes("claude-fake idle /tmp/fake fake session"));
+  ok("Live lists a running lightcode with its harness", liveAnswer.text.includes("claude-fake idle coding /tmp/fake fake session"));
 
   const sent = await call("Send", { target: "claude-fake", text: "please check the docs" });
   eq("Send says it was delivered", sent.text, "Delivered to claude-fake.");
@@ -337,16 +338,16 @@ const main = async (): Promise<void> => {
   const fakePaths = new HubPaths(fakeRoot);
   mkdirSync(fakePaths.dir, { recursive: true });
   writeFileSync(fakePaths.state, JSON.stringify(new HubState(process.pid, dispatcher.port, dispatcher.token, Date.now()).toJson()));
-  const dispatching = await openLightcode({ folder: folderA, recordsRoot: root, hubRoot: fakeRoot, assistant: true, plugins: { assistant: { enabled: true } } });
-  const dispatched = await callOn(dispatching, "Dispatch", { folder: folderB, prompt: "start the docs", agent: "claude", resume: "old-session" });
+  const dispatching = await openLightcode({ folder: folderA, recordsRoot: root, hubRoot: fakeRoot, assistant: true, harness: "assistant", plugins: { assistant: { enabled: true } } });
+  const dispatched = await callOn(dispatching, "Dispatch", { folder: folderB, prompt: "start the docs", agent: "claude", resume: "old-session", harness: "coding" });
   eq("Dispatch answers the pid and the attach command", dispatched.text, "Dispatched to " + folderB + " as pid 4242. Attach with lightcode --attach 4242.");
   const dispatchBody = recordOf(JSON.parse(dispatcher.bodies[dispatcher.bodies.length - 1]) as unknown);
-  eq("the hub got the folder, prompt, agent and resume", [str(dispatchBody?.["folder"]), str(dispatchBody?.["prompt"]), str(dispatchBody?.["agent"]), str(dispatchBody?.["resume"])].join(" / "), folderB + " / start the docs / claude / old-session");
+  eq("the hub got the folder, prompt, agent, resume and harness", [str(dispatchBody?.["folder"]), str(dispatchBody?.["prompt"]), str(dispatchBody?.["agent"]), str(dispatchBody?.["resume"]), str(dispatchBody?.["harness"])].join(" / "), folderB + " / start the docs / claude / old-session / coding");
   closeLightcode(dispatching);
   dispatcher.close();
 
   // No hub: both say so without contacting anything.
-  const alone = await openLightcode({ folder: folderA, recordsRoot: root, plugins: { assistant: { enabled: true } } });
+  const alone = await openLightcode({ folder: folderA, recordsRoot: root, harness: "assistant", plugins: { assistant: { enabled: true } } });
   eq("with no hub Live says so", (await callOn(alone, "Live", {})).text, "No hub answers. Start one with lightcode --hub.");
   const noSend = await callOn(alone, "Send", { target: "claude-fake", text: "hello" });
   ok("with no hub Send says so", noSend.text.startsWith("Not sent to claude-fake: no hub answers; start one with lightcode --hub."));

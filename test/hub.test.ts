@@ -159,6 +159,7 @@ const lightcode = (pid: number, port: number, token: string, session: string): L
   l.folder = "/tmp/project";
   l.project = "p1";
   l.agent = "claude";
+  l.harness = "coding";
   l.session = session;
   l.state = "idle";
   l.title = "a session";
@@ -206,10 +207,17 @@ const main = async (): Promise<void> => {
   eq("/api/state reports the build", (await client.state()).build, BUILD_ID);
 
   const la = lightcode(process.pid, a.port, "token-a", "one");
+  la.harness = "assistant";
   const lb = lightcode(process.ppid, b.port, "token-b", "two");
   ok("register a", await client.register(la));
   ok("register b", await client.register(lb));
   eq("both live lightcodes are listed", await keys(client), "claude-one,claude-two");
+  const withHarness = await client.state();
+  let listedA: LiveLightcode | null = null;
+  for (const l of withHarness.lightcodes) if (l.pid === la.pid && l.session === "one") listedA = l;
+  eq("a session's harness round-trips through the hub", listedA !== null ? listedA.harness : "none", "assistant");
+  const oldLive = LiveLightcode.of(JSON.parse(JSON.stringify({ pid: 2, port: 3, token: "t", folder: "/f" })) as unknown);
+  eq("a live lightcode from before the harness field reads it as none", oldLive !== null ? oldLive.harness : "none", "");
 
   const byKey = new SendRequest();
   byKey.target = la.key();

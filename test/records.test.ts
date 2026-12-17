@@ -45,6 +45,7 @@ const main = async (): Promise<void> => {
   const m = new SessionRecordMeta();
   m.id = "sess-1";
   m.agent = "claude";
+  m.harness = "jobs";
   m.project = "git-abc";
   m.folder = "/tmp/proj";
   m.folders.push("/tmp/proj");
@@ -73,6 +74,7 @@ const main = async (): Promise<void> => {
   if (back !== null) {
     eq("meta id", back.id, "sess-1");
     eq("meta agent", back.agent, "claude");
+    eq("meta harness", back.harness, "jobs");
     eq("meta project", back.project, "git-abc");
     eq("meta folder", back.folder, "/tmp/proj");
     eq("meta folders", back.folders.join(","), "/tmp/proj,/tmp/other");
@@ -173,6 +175,12 @@ const main = async (): Promise<void> => {
   const link = join(base, "link-dir");
   symlinkSync(realDir, link);
   eq("a link names the same project as its real path", projectOf(link).id, projectOf(realDir).id);
+
+  const oldRoot = join(base, "records-old");
+  mkdirSync(join(oldRoot, "sessions", "legacy"), { recursive: true });
+  writeFileSync(join(oldRoot, "sessions", "legacy", "meta.json"), JSON.stringify({ v: 1, id: "legacy-id", agent: "claude", agentSession: "legacy-id", project: "p", folder: "/tmp/p", state: "idle" }));
+  const old = new Records(oldRoot).readMeta("claude", "legacy");
+  eq("a record from before the harness field reads it as none", old !== null ? old.harness : "none", "");
 
   rmSync(base, { recursive: true, force: true });
   done();

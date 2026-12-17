@@ -11,7 +11,7 @@ export const jobs = new Harness(
   "lightcode jobs",
   "◆ jobs",
   "You are running inside lightcode as the agent of the user's job search: the user talks with you, and lightcode draws your conversation beside what waits for the user and the pipeline of applications, read from this folder's files.",
-  SHARED_PLUGINS.concat(["code", "jobs"]),
+  SHARED_PLUGINS.concat(["code", "jobs", "fleet"]),
 );
 
 // The chat, what needs the user, the pipeline, and the page of the application chosen.

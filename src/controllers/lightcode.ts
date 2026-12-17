@@ -206,6 +206,7 @@ export class LightcodeController extends Controller {
   private useHarness(w: Lightcode, current: Run): void {
     const h = harnessNamed(current.harness) ?? coding;
     w.host.harness = h;
+    w.host.session.harness = h.name;
     w.js.builtinIds = h.plugins;
     w.shell.menuBar.brand.value = h.brand;
     w.shell.useLayout(h.layout, h.columns);

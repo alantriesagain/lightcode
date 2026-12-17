@@ -9,7 +9,7 @@ export const assistant = new Harness(
   "lightcode assistant",
   "◆ assistant",
   "You are running inside lightcode as the user's assistant: your work is the user's other lightcode sessions, which you see, start and message through your tools, and lightcode draws your conversation beside a board of them.",
-  SHARED_PLUGINS.slice(),
+  SHARED_PLUGINS.concat(["fleet"]),
 );
 
 assistant.lightAgent = new LightAgentSpec(

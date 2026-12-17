@@ -118,6 +118,7 @@ const main = async (): Promise<void> => {
   const argsUntil = Date.now() + 4000;
   while (Date.now() < argsUntil && !transcript.includes("args:")) await wait(10);
   ok("a dispatched task reaches the child as --task", transcript.includes("--task t-abc"));
+  ok("a request with no harness passes no --harness", transcript.includes("args:") && !transcript.includes("--harness"));
 
   ok("a resize is taken", await client.resize(String(pid), 120, 50));
   await client.input(String(pid), "again\n");
@@ -165,6 +166,25 @@ const main = async (): Promise<void> => {
   ok("it is started with --assistant, not --dir", said.includes("args:--assistant") && !said.includes("--dir"));
   await client.input(String(started.pid), "quit\n");
   watch.close();
+
+  // A harness given reaches the child as --harness.
+  const harnessed = new DispatchRequest();
+  harnessed.folder = folder;
+  harnessed.harness = "jobs";
+  const startedHarness = await client.dispatch(harnessed);
+  ok("a request with a harness starts", startedHarness.ok && startedHarness.pid > 0);
+  let harnessSaid = "";
+  const harnessWatch = client.attach(String(startedHarness.pid), 100, 40, (text: string) => {
+    harnessSaid += text;
+  }, () => {});
+  const harnessUntil = Date.now() + 4000;
+  while (Date.now() < harnessUntil && !harnessSaid.includes("args:")) {
+    await client.input(String(startedHarness.pid), "args\n");
+    await wait(100);
+  }
+  ok("it is started with --harness jobs", harnessSaid.includes("args:--dir " + folder + " --harness jobs"));
+  await client.input(String(startedHarness.pid), "quit\n");
+  harnessWatch.close();
 
   const unauthorized = await fetch("http://127.0.0.1:" + String(hub.port) + "/api/children");
   eq("a call without the token is refused", String(unauthorized.status), "401");

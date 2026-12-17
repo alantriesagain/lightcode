@@ -49,7 +49,8 @@ try {
   );
   const loose = builtins.filter((id) => !coding.loads(id) && !assistant.loads(id) && !jobs.loads(id));
   eq("every built-in plugin is some harness's", loose.join(","), "");
-  ok("coding loads every built-in but the jobs harness's own", builtins.every((id) => coding.loads(id) || id === "jobs"));
+  ok("coding loads every built-in but the jobs harness's own and fleet", builtins.every((id) => coding.loads(id) || id === "jobs" || id === "fleet"));
+  ok("coding does not load fleet, the assistant and jobs harnesses do", !coding.loads("fleet") && assistant.loads("fleet") && jobs.loads("fleet"));
   ok("the jobs harness loads its plugin and the code column, not git or the files", jobs.loads("jobs") && jobs.loads("code") && !jobs.loads("git") && !jobs.loads("files"));
   eq("its columns: the chat, what needs you, the pipeline, the code", jobs.layout.map((c) => c.id).join(","), "chat,now,pipeline,code");
   ok("the assistant loads none of the coding ones", CODING_PLUGINS.every((id) => !assistant.loads(id)) && assistant.loads("chat") && assistant.loads("assistant"));
@@ -59,7 +60,7 @@ try {
   const app = join(root, "app");
   mkdirSync(app);
   const w = await openLightcode({ folder: app });
-  ok("a start is coding by default, with the code, files and git plugins", w.host.harness === coding && w.host.kernel.has("code") && w.host.kernel.has("files") && w.host.kernel.has("git"));
+  ok("a start is coding by default, with the code, files and git plugins and no fleet", w.host.harness === coding && w.host.kernel.has("code") && w.host.kernel.has("files") && w.host.kernel.has("git") && !w.host.kernel.has("fleet"));
   eq("its brand", w.shell.menuBar.brand.value, "◆ lightcode");
   eq("a plugin reads it, with the light agent's defaults", w.js.answer("state.harness", "[]").text, '{"name":"coding","title":"lightcode","lightAgent":{"prompt":"","tools":[],"context":[]}}');
   ok("coding keeps light agent's default prompt, tools and context", coding.lightAgent.prompt === "" && coding.lightAgent.tools.length === 0 && coding.lightAgent.context.length === 0);
@@ -67,7 +68,7 @@ try {
 
   const w2 = await openLightcode({ folder: app, harness: "assistant" });
   ok("the assistant harness loads no code, files or git plugin", w2.host.harness === assistant && !w2.host.kernel.has("code") && !w2.host.kernel.has("files") && !w2.host.kernel.has("git"));
-  ok("and the chat and the assistant's plugins", w2.host.kernel.has("chat") && w2.host.kernel.has("sessions"));
+  ok("and the chat and the assistant's plugins, with fleet", w2.host.kernel.has("chat") && w2.host.kernel.has("sessions") && w2.host.kernel.has("fleet"));
   eq("its brand", w2.shell.menuBar.brand.value, "◆ assistant");
   const hs = JSON.parse(w2.js.answer("state.harness", "[]").text) as { name: string; title: string; lightAgent: { prompt: string; tools: string[]; context: string[] } };
   eq("a plugin reads it, with the assistant's light agent prompt and default tools and context", hs.name + "|" + hs.title + "|" + hs.lightAgent.prompt + "|" + String(hs.lightAgent.tools.length) + "|" + String(hs.lightAgent.context.length), "assistant|lightcode assistant|" + assistant.lightAgent.prompt + "|0|0");

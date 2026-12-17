@@ -35,7 +35,7 @@ const hubPlugin = `lightcode.plugin({ id: "records-hub-test", activate(api) {
   api.commands.add({ name: "/hub-live", run: () => { api.hub.live().then(say); } });
   api.commands.add({ name: "/hub-send", run: (arg) => { const [target, text] = JSON.parse(arg); api.hub.send(target, text).then(say); } });
   api.commands.add({ name: "/hub-access", run: (arg) => { const [target, path, grant, reason] = JSON.parse(arg); api.hub.answerAccess(target, path, grant, reason).then(say); } });
-  api.commands.add({ name: "/hub-dispatch", run: (arg) => { const [folder, prompt, agent, resume] = JSON.parse(arg); api.hub.dispatch(folder, prompt, agent, resume).then(say); } });
+  api.commands.add({ name: "/hub-dispatch", run: (arg) => { const [folder, prompt, agent, resume, task, worker, harness] = JSON.parse(arg); api.hub.dispatch(folder, prompt, agent, resume, task, worker, harness).then(say); } });
   api.commands.add({ name: "/hub-ensure", run: () => { api.hub.ensure(true).then(say); } });
   api.commands.add({ name: "/hub-add", run: () => { api.hub.addTask({ project: "hub-project", title: "First task", note: "made here", sessions: ["claude-fake"] }).then(say); } });
   api.commands.add({ name: "/hub-update", run: (arg) => { api.hub.updateTask(JSON.parse(arg)).then(say); } });
@@ -341,6 +341,7 @@ const main = async (): Promise<void> => {
   l.session = "fake";
   l.state = "idle";
   l.title = "fake session";
+  l.harness = "coding";
   l.registeredMs = Date.now();
   ok("the fake lightcode registers", await client.register(l));
 
@@ -352,6 +353,7 @@ const main = async (): Promise<void> => {
   }
   ok("a live lightcode is listed by key", fakeLive !== null);
   eq("with what it runs", str(fakeLive?.["folder"]) + " " + str(fakeLive?.["state"]) + " " + str(fakeLive?.["title"]), "/tmp/fake idle fake session");
+  eq("and its harness", str(fakeLive?.["harness"]), "coding");
   ok("without its port or token", fakeLive !== null && !("port" in fakeLive) && !("token" in fakeLive));
 
   run.current.assistant = true;
@@ -430,10 +432,10 @@ const main = async (): Promise<void> => {
   mkdirSync(fakePaths.dir, { recursive: true });
   writeFileSync(fakePaths.state, JSON.stringify(new HubState(process.pid, dispatcher.port, dispatcher.token, Date.now()).toJson()));
   run.current.hubRoot = fakeRoot;
-  const dispatched = recordOf(await asked(alone, '/hub-dispatch ["/work/place","do the thing","acp","session-9"]'));
+  const dispatched = recordOf(await asked(alone, '/hub-dispatch ["/work/place","do the thing","acp","session-9","t-1","Alpha","jobs"]'));
   ok("dispatch answers the pid", dispatched?.["ok"] === true && dispatched?.["pid"] === 5151);
   const dispatchBody = recordOf(JSON.parse(dispatcher.bodies[dispatcher.bodies.length - 1]) as unknown);
-  eq("the dispatch's folder, prompt, agent and resume", [str(dispatchBody?.["folder"]), str(dispatchBody?.["prompt"]), str(dispatchBody?.["agent"]), str(dispatchBody?.["resume"])].join(" / "), "/work/place / do the thing / acp / session-9");
+  eq("the dispatch's folder, prompt, agent, resume, task, worker and harness", [str(dispatchBody?.["folder"]), str(dispatchBody?.["prompt"]), str(dispatchBody?.["agent"]), str(dispatchBody?.["resume"]), str(dispatchBody?.["task"]), str(dispatchBody?.["worker"]), str(dispatchBody?.["harness"])].join(" / "), "/work/place / do the thing / acp / session-9 / t-1 / Alpha / jobs");
   run.current.hubRoot = "";
   dispatcher.close();
   closeLightcode(alone);
