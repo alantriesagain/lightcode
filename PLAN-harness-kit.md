@@ -1,5 +1,7 @@
 # Plan: light's harness kit and its harnesses
 
+The kit moved back into lightcode at `packages/harness` on 2026-12-17. The rest of this plan is historical.
+
 Status: agreed with Alan (2026-12-16), simplified the same day to one kit, one app and harnesses.
 Done by 2026-12-16: phases 0 to 3 (the renames; the harness definition, the declared layout, git out
 of the shared layers, fs.write and fs.watch, light agent per harness; light's Table, Lanes and

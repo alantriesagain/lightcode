@@ -26,20 +26,20 @@ The light agent (`lightcode --light-agent`) is lightcode's own binary and stays 
 ## What the code does today
 
 The facts the design rests on, checked against the code (paths in the light checkout are under
-`light/packages/`).
+`light/packages/`; the harness kit's are under `packages/harness/` in lightcode).
 
 ### Where agents start
 
 | Agent | Command built at | Spawned with |
 |---|---|---|
-| Claude Code | `harness/plugins/claude/index.ts:645-687` (`start`), the binary from `executableOf` (`:484`): `--claude`, else `claude` on PATH, else `~/.local/bin/claude` | `api.process.spawn(command, { cwd: realpath, scoped: true })` |
-| ACP agents | `harness/plugins/acp/acp-agent.ts:1203-1211` (`spawn`), the words from `plugins.acp.agents.<id>.command` (`acp/agents.ts:89-103`, defaults `:37-74`) | `{ cwd: realpath, scoped: true }`, or over ssh with `device` |
+| Claude Code | `packages/harness/plugins/claude/index.ts:645-687` (`start`), the binary from `executableOf` (`:484`): `--claude`, else `claude` on PATH, else `~/.local/bin/claude` | `api.process.spawn(command, { cwd: realpath, scoped: true })` |
+| ACP agents | `packages/harness/plugins/acp/acp-agent.ts:1203-1211` (`spawn`), the words from `plugins.acp.agents.<id>.command` (`acp/agents.ts:89-103`, defaults `:37-74`) | `{ cwd: realpath, scoped: true }`, or over ssh with `device` |
 | ACP side commands (`sessions`, `tools`, `skills`, `forget`) | `acp/acp-agent.ts:276-283`, `acp/sessions.ts:69-85` | `api.process.run` (a shell line, no scope) |
 | lightcode's Task subagents on ACP targets | `acp/index.ts:418-442` (`SubagentRun.launch`), wrapped by `box.mjs jail` or `box.mjs ssh` when the target has a box | `{ cwd }` |
-| pi | `harness/plugins/pi/index.ts:754-776`, `plugins.pi.command` | `{ cwd }` |
+| pi | `packages/harness/plugins/pi/index.ts:754-776`, `plugins.pi.command` | `{ cwd }` |
 | `--serve-agent` workers | `src/modes/serve-agent.ts:97-106,159-171`, `src/bridge/claude-acp.ts:293-304` | node `spawn` |
 
-The core's spawn is `harness/runtime/runtime.ts:698-732`: `device` goes over ssh, `scoped` wraps the
+The core's spawn is `packages/harness/runtime/runtime.ts:698-732`: `device` goes over ssh, `scoped` wraps the
 argv with `Scope.wrap(command, folders, cwd)` (`services/scope.ts`, a bubblewrap or sandbox-exec
 lock), then `plugins/process.ts:165` starts `env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT <argv>`
 with piped stdio. `Scope.wrap` is the seam a container wrapper sits beside: it already receives the
@@ -60,7 +60,7 @@ command, the session's folders and the cwd.
   `.config/opencode`, `.local/state/opencode`). lightcode lists and reopens opencode's sessions only
   through the agent (`session/list`, `session/load`, the side commands), so they must persist
   between containers.
-- **lightcode's MCP server.** It listens on `127.0.0.1:<random port>` (`harness/agent/mcp.ts:207`)
+- **lightcode's MCP server.** It listens on `127.0.0.1:<random port>` (`packages/harness/agent/mcp.ts:207`)
   with a token per agent plugin. Claude gets `--mcp-config <file>`, a file under
   `$TMPDIR/lightcode-mcp-XXXX/` mode 0600 (`mcp.ts:184-198`), or inline JSON when the file is gone
   (`claude/index.ts:665-667`). ACP agents get the URL in `session/new`, `session/load` and
@@ -82,10 +82,10 @@ command, the session's folders and the cwd.
 ### What else depends on the CLIs being installed
 
 - The default agent on a first launch is Claude only when `claudeExecutable` finds it, else the
-  light agent (`harness/services/default-agent.ts:54-72`); onboarding says an ACP agent's CLI must
+  light agent (`packages/harness/services/default-agent.ts:54-72`); onboarding says an ACP agent's CLI must
   be installed (`src/views/onboarding.ts:104,136-137`).
 - The worker checks probe `claude` and `opencode` on PATH, their versions and auth
-  (`harness/services/worker/check.ts:75-84`, `node-info.ts:117-230`, install hints in
+  (`packages/harness/services/worker/check.ts:75-84`, `node-info.ts:117-230`, install hints in
   `steps.ts:126-143`).
 - **The box jail mounts the host's agent binaries** (`box/box.mjs:91`,
   `TOOL_NAMES = ["node", "pnpm", "opencode", "claude"]`, mounted at `:1175`). This project's boxed
@@ -193,7 +193,7 @@ base image).
 
 ### The wrapper
 
-A `Container` service in the kit (`harness/services/container.ts`, beside `scope.ts`):
+A `Container` service in the kit (`packages/harness/services/container.ts`, beside `scope.ts`):
 
 - `wrap(agent, command, folders, cwd): string[]` gives, for Podman,
   `podman run -i --rm --init --name lightcode-<pid>-<n> --label lightcode.pid=<pid>
@@ -269,10 +269,10 @@ answers (`<engine> version`), whatever is on PATH: the default-agent choice, onb
    file ownership in the project under `keep-id`; stdin EOF ending the container; what a SIGKILLed
    client leaves behind; the start time per launch; `pasta:-T,<port>` reaching the MCP server and
    not other loopback ports.
-1. **The core and the two plugins** (in light, a branch and a pull request): `Container`, homes and
+1. **The core and the two plugins** (in lightcode): `Container`, homes and
    their choice, the `container` option on spawn and run, the claude plugin's history and skills
    read from the home, the running-elsewhere check skipped, the acp plugin and its side commands,
-   the sweep, `harness.d.ts`, `test/api.test.ts`. Tests on a `test/fake-podman.mjs` that records
+   the sweep, `packages/harness/harness.d.ts`, `test/api.test.ts`. Tests on a `test/fake-podman.mjs` that records
    its argv and runs the inner command (as `test/fake-box.mjs` does for the box), a test with the
    setting off, and a `fake-container` selftest.
 2. **Images, login and the setting's edges**: the shipped Dockerfile, `ensure` with progress,

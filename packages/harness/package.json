@@ -1,0 +1,26 @@
+{
+  "name": "@lightstart/harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The harness kit: what a terminal app needs to let a user work with agents on one kind of work. The agent-neutral conversation, the chat views, the screen's columns and tabs, light agent (an agent of its own over model APIs), and the MCP server, titles and summaries an app serves its agents with.",
+  "exports": {
+    ".": "./index.ts",
+    "./*": "./*"
+  },
+  "dependencies": {
+    "@lightstart/highlight": "link:../../light/packages/highlight",
+    "@lightstart/kernel": "link:../../light/packages/kernel",
+    "@lightstart/lib": "link:../../light/packages/lib",
+    "@lightstart/light": "link:../../light/packages/light",
+    "@lightstart/plugins": "link:../../light/packages/plugins",
+    "@lightstart/pty": "link:../../light/packages/pty",
+    "@lightstart/tui": "link:../../light/packages/tui",
+    "@lightstart/tui-markdown": "link:../../light/packages/tui-markdown",
+    "@lightstart/workspace": "link:../../light/packages/workspace"
+  },
+  "devDependencies": {
+    "@lightstart/test": "link:../../light/packages/test",
+    "@types/node": "^26.6.5"
+  }
+}
