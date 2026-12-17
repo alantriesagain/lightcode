@@ -392,7 +392,21 @@ class SubagentRun {
     );
   }
 
+  /** The target's agent id when it runs in a container for this run's folder, else "". */
+  private containerAgent(): string {
+    const folder = this.boxFolder.length > 0 ? this.boxFolder : this.cwd;
+    return this.api.process.container(this.target.agent, folder) !== null ? this.target.agent : "";
+  }
+
   private begin(prompt: string): Promise<string> {
+    const container = this.containerAgent();
+    if (container.length > 0) {
+      if (this.target.box.length > 0) {
+        this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "running", summary: "starting the container" });
+        this.flush();
+      }
+      return this.launch(prompt, "", container);
+    }
     if (this.target.box.length > 0) {
       if (this.box === null) {
         this.fail("no box is configured for " + this.target.name);
@@ -415,7 +429,7 @@ class SubagentRun {
     return this.launch(prompt, "");
   }
 
-  private launch(prompt: string, boxKind: string): Promise<string> {
+  private launch(prompt: string, boxKind: string, container: string = ""): Promise<string> {
     const command = resolved(this.api, this.entry.command);
     let words = command;
     this.servedUrl = this.mcpPort > 0 ? "http://127.0.0.1:" + String(this.mcpPort) + "/mcp" : "";
@@ -439,7 +453,9 @@ class SubagentRun {
         words = ["node", this.box.config.script, "ssh", "--forward-proxy", String(this.box.config.proxyPort), ...extra, "--", ...command];
       }
     }
-    const p = this.api.process.spawn(words, { cwd: this.cwd }, {
+    const options: { cwd: string; container?: string } = { cwd: this.cwd };
+    if (container.length > 0) options.container = container;
+    const p = this.api.process.spawn(words, options, {
       // Each batch goes under the card as it comes, so the run streams and no one call carries all of it.
       lines: (lines) =>
         this.guard("its output", () => {
@@ -1048,14 +1064,23 @@ harness.plugin({
       name: "box",
       draw: () => {
         if (tasks.targets.length === 0) return [];
-        if (tasks.box === null || tasks.targets.some((t) => t.box.length === 0)) return [{ text: "unboxed", fg: harness.theme.warn }];
+        const folder = api.state.active().folder;
         let bwrap = false;
         let vm = false;
+        let container = false;
         for (const t of tasks.targets) {
+          if (api.process.container(t.agent, folder) !== null) {
+            container = true;
+            continue;
+          }
+          if (tasks.box === null || t.box.length === 0) return [{ text: "unboxed", fg: harness.theme.warn }];
           if (t.box === "vm") vm = true;
           else bwrap = true;
         }
-        return [{ text: bwrap && vm ? "boxed: mixed" : vm ? "boxed: vm" : "boxed: bwrap", fg: harness.theme.ok }];
+        if ((bwrap && vm) || (container && (bwrap || vm))) return [{ text: "boxed: mixed", fg: harness.theme.ok }];
+        if (vm) return [{ text: "boxed: vm", fg: harness.theme.ok }];
+        if (bwrap) return [{ text: "boxed: bwrap", fg: harness.theme.ok }];
+        return [{ text: "boxed: container", fg: harness.theme.ok }];
       },
     });
     /** The ACP main's calls of lightcode's Task tool that are in flight, which the Task tool runs under. */

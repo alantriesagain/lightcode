@@ -12,6 +12,7 @@ export const agentId = (id: string): string => {
 };
 
 export interface Entry {
+  id: string;
   name: string;
   command: string[];
   /** A command that prints the agent's sessions as JSON ([] for none). */
@@ -36,6 +37,7 @@ export interface Entry {
 
 export const DEFAULT_AGENTS: Record<string, Entry> = {
   opencode: {
+    id: "opencode",
     name: "opencode",
     command: ["opencode", "acp"],
     sessions: ["opencode", "session", "list", "--format", "json"],
@@ -48,6 +50,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     serves: "",
   },
   dsh: {
+    id: "dsh",
     name: "DeepSeek Harness",
     command: ["dsh", "--profile", "acp"],
     sessions: [],
@@ -60,6 +63,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     serves: "",
   },
   "light-agent": {
+    id: "light-agent",
     name: "light agent",
     command: ["{lightcode}", "--light-agent"],
     sessions: ["{lightcode}", "--light-agent-sessions"],
@@ -98,7 +102,7 @@ export const agentsOf = (section: unknown): Record<string, Entry> => {
     const device = str(e?.device);
     // A device entry may leave its command to the plugin: it starts `lightcode --serve-agent` there.
     if (e === null || (command.length === 0 && device.length === 0)) continue;
-    out[id] = { name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: agentId(str(e.serves)) };
+    out[id] = { id, name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: agentId(str(e.serves)) };
   }
   return out;
 };

@@ -78,7 +78,7 @@ export const deleteSession = (api: harness.Api, entry: Entry, folder: string, si
     return;
   }
   const local = resolved(api, entry.forget).map((w) => w.split("{session}").join(sid));
-  api.process.run("cd " + quote(folder) + " && " + local.map(quote).join(" "), "", 15000).then(
+  api.process.run("cd " + quote(folder) + " && " + local.map(quote).join(" "), "", 15000, { container: entry.id, cwd: folder }).then(
     (r) => api.note(entry.name + ": " + (r.code === 0 ? "deleted " + what + " " + sid : "could not delete " + what + " " + sid + ": " + (r.timedOut ? "timed out" : r.err.trim()))),
     (e) => api.note(entry.name + ": could not delete " + what + " " + sid + ": " + String(e)),
   );

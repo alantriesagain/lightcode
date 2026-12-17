@@ -47,6 +47,7 @@ export const generatedOf = (workers: harness.Worker[], configIds: string[]): Rec
       const id = agent + "@" + label;
       if (configIds.includes(id)) continue;
       out[id] = {
+        id,
         name: (AGENT_NAMES[agent] ?? agent) + " on " + label,
         command: [],
         sessions: [],

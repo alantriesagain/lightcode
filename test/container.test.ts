@@ -370,13 +370,13 @@ const main = async (): Promise<void> => {
       infoAnswer = null;
     }
     ok(
-      "api.process.container answers engine, image and home",
+      "api.process.container answers engine, image and home, the home not made before the agent starts",
       infoAnswer !== null &&
         infoAnswer.engine === fakePodman &&
         infoAnswer.image === "localhost/test/echo:1" &&
         typeof infoAnswer.home === "string" &&
-        infoAnswer.home === realpathSync(join(appStore, "containers", "homes", "default")) &&
-        existsSync(infoAnswer.home),
+        infoAnswer.home === join(appStore, "containers", "homes", "default") &&
+        !existsSync(infoAnswer.home),
     );
     chat.submit("/none");
     ok("api.process.container answers null for an unlisted agent", (await dump("none:")).includes("none:null"));

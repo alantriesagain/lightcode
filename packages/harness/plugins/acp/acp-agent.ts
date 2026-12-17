@@ -277,7 +277,7 @@ export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCall
     if (entry.device.length > 0) {
       return onDevice(deviceLine(words), folder, timeout);
     }
-    return api.process.run(throughFile(folder, resolved(api, words)), "", timeout).then(
+    return api.process.run(throughFile(folder, resolved(api, words)), "", timeout, { container: id, cwd: folder }).then(
       (r) => ({ code: r.code, out: r.out }),
       () => ({ code: -1, out: "" }),
     );
@@ -1157,7 +1157,7 @@ export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCall
   };
 
   /** Start the process and initialize it, then `then`; "" or why it could not start. */
-  const launch = (command: string[], options: { cwd?: string; scoped?: boolean; device?: string; forwards?: { remotePort: number; localPort: number }[] }, then: () => void): string => {
+  const launch = (command: string[], options: { cwd?: string; scoped?: boolean; device?: string; container?: string; forwards?: { remotePort: number; localPort: number }[] }, then: () => void): string => {
     // Its lines and its end are heard while it is the process (one killed is replaced at once).
     const seq = ++processes;
     const p = api.process.spawn(command, options, {
@@ -1208,7 +1208,7 @@ export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCall
       cwd = where;
       // Sessions made and left by processes before this one go (not the one this process loads again).
       sweep(api, entries, fresh);
-      return launch(resolved(api, entry.command), { cwd: where, scoped: true }, then);
+      return launch(resolved(api, entry.command), { cwd: where, scoped: true, container: id }, then);
     }
     // A device entry runs in the worker's folder for the session; its command goes there, with a
     // reverse forward of lightcode's MCP port when there is a server for the agent. Its project

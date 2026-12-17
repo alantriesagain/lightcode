@@ -131,9 +131,16 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     api.conversation.apply(batch, id);
   };
   const readFile = (path: string): string | null => api.fs.text(path);
-  /** Claude Code's config folder (the section's, else $CLAUDE_CONFIG_DIR, else ~/.claude): its skills folder is under it. */
+  /** The container home for `f` (the session's folder when none is given), "" when this agent is not containerized. */
+  const containerHome = (f: string = ""): string => {
+    const info = api.process.container(id, f.length > 0 ? f : folder.length > 0 ? folder : api.state.active().folder);
+    return info !== null ? info.home : "";
+  };
+  /** Claude Code's config folder (the section's, else the container home's, else $CLAUDE_CONFIG_DIR, else ~/.claude): its skills folder is under it. */
   const configDir = (): string => {
     if (config.length > 0) return config;
+    const home = containerHome();
+    if (home.length > 0) return home + "/.claude";
     const env = api.fs.env("CLAUDE_CONFIG_DIR");
     return env.length > 0 ? env : api.fs.home() + "/.claude";
   };
@@ -226,17 +233,20 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
   /** The listing's cache (by file name: its size and time, and what it read). */
   const listed = new Map<string, { size: number; mtimeMs: number; s: Listed }>();
 
-  const projectsRoot = (): string => {
+  const projectsRoot = (f: string): string => {
     if (projects.length > 0) return projects;
+    const home = containerHome(f);
+    if (home.length > 0) return home + "/.claude/projects";
     const config = api.fs.env("CLAUDE_CONFIG_DIR");
     return config.length > 0 ? config + "/projects" : api.fs.home() + "/.claude/projects";
   };
   // Claude Code names a project folder after its process's cwd, which has its links resolved.
-  const projectDir = (f: string): string => projectsRoot() + "/" + api.fs.realpath(f).replace(/[^A-Za-z0-9]/g, "-");
+  const projectDir = (f: string): string => projectsRoot(f) + "/" + api.fs.realpath(f).replace(/[^A-Za-z0-9]/g, "-");
   const fileOf = (sid: string): string => (safeId(sid) ? projectDir(folder || api.state.active().folder) + "/" + sid + ".jsonl" : "");
-  /** The pid of a live Claude running `sid` that lightcode did not start, from the records Claude Code keeps beside its projects folder (sessions/<pid>.json) and its process in /proc; 0 when none, and always 0 without /proc (macOS). */
+  /** The pid of a live Claude running `sid` that lightcode did not start, from the records Claude Code keeps beside its projects folder (sessions/<pid>.json) and its process in /proc; 0 when none, in a container (a container pid says nothing of the host's processes), and always 0 without /proc (macOS). */
   const runningElsewhere = (sid: string): number => {
-    const dir = projectsRoot().replace(/\/[^/]*$/, "") + "/sessions";
+    if (containerHome().length > 0) return 0;
+    const dir = projectsRoot(folder || api.state.active().folder).replace(/\/[^/]*$/, "") + "/sessions";
     const self = api.fs.read("/proc/self/stat", 0, 1024);
     const me = self.slice(0, self.indexOf(" "));
     for (const e of api.fs.list(dir)) {
@@ -483,6 +493,7 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
   /** The CLI to start: `--claude`'s path, one on PATH, the installer's default, else the bare name. */
   const executableOf = (given: string): string => {
     if (given.length > 0) return given;
+    if (containerHome().length > 0) return "claude";
     for (const dir of api.fs.env("PATH").split(":")) {
       if (dir.length > 0 && api.fs.stat(dir + "/claude") !== null) return dir + "/claude";
     }
@@ -684,7 +695,7 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     if (Object.keys(settings).length > 0) command.push("--settings", JSON.stringify(settings));
     command.push("--permission-prompt-tool", "stdio", "--forward-subagent-text", "--replay-user-messages", ...o.args);
     const mine = ++processes;
-    const p = api.process.spawn(command, { cwd: folder, scoped: true }, {
+    const p = api.process.spawn(command, { cwd: folder, scoped: true, container: id }, {
       lines: (ls) => {
         if (mine !== processes) return;
         for (const l of ls) line(l, true);

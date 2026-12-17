@@ -4,7 +4,7 @@
 // is the user's own config.json alone, never a project's .lightcode/config.json: an agent can edit
 // its project, so a project must not change its mounts, homes or whether it is containerized.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
@@ -29,8 +29,39 @@ export class ContainerRun {
   }
 }
 
-/** The user's containers setting: the store's own config.json, never a project's (a project cannot change its own container). */
-export const containersSettingOf = (store: Store | null): ContainersConfig => (store !== null ? store.readConfig().containers : new ContainersConfig());
+/** The setting last read, and the config.json it came from (its path, size and time). */
+class SettingCache {
+  path = "";
+  size = -1;
+  mtimeMs = -1;
+  setting = new ContainersConfig();
+}
+const cache = new SettingCache();
+
+/**
+ * The user's containers setting: the store's own config.json, never a project's (a project cannot
+ * change its own container). Read again only when the file changed, since plugins ask on draws and
+ * on every history read.
+ */
+export const containersSettingOf = (store: Store | null): ContainersConfig => {
+  if (store === null) return new ContainersConfig();
+  const path = store.configPath;
+  let size = -2;
+  let mtimeMs = -2;
+  try {
+    const st = statSync(path);
+    size = st.size;
+    mtimeMs = st.mtimeMs;
+  } catch {
+    // No config.json: the setting is off, read below as the defaults.
+  }
+  if (cache.path === path && cache.size === size && cache.mtimeMs === mtimeMs) return cache.setting;
+  cache.path = path;
+  cache.size = size;
+  cache.mtimeMs = mtimeMs;
+  cache.setting = store.readConfig().containers;
+  return cache.setting;
+};
 
 /** A container's name, counted within this process. */
 let containerSeq = 0;
@@ -97,18 +128,24 @@ export class Container {
     return this.setting.home.length > 0 ? this.setting.home : "default";
   }
 
+  /** The folder `agentId` uses as its container home for `folder`, without creating it. */
+  homePath(agentId: string, folder: string): string {
+    return join(this.root, "containers", "homes", this.homeNameOf(agentId, folder));
+  }
+
   /** The folder `agentId` uses as its container home for `folder`, created if it is missing. */
   homeOf(agentId: string, folder: string): string {
-    const path = join(this.root, "containers", "homes", this.homeNameOf(agentId, folder));
+    const path = this.homePath(agentId, folder);
     mkdirSync(path, { recursive: true });
     return realPath(path);
   }
 
-  /** What `agentId` runs in for `folder`: engine, image and home folder; null when it is not listed. */
+  /** What `agentId` runs in for `folder`: engine, image and home folder (made when the agent starts); null when it is not listed. */
   info(agentId: string, folder: string): ContainerInfo | null {
     const agent = this.agentOf(agentId);
     if (agent === null) return null;
-    return { engine: this.setting.engine, image: agent.image, home: this.homeOf(agentId, folder) };
+    const path = this.homePath(agentId, folder);
+    return { engine: this.setting.engine, image: agent.image, home: existsSync(path) ? realPath(path) : path };
   }
 
   /** The container's flags up to `-w`, with the name it was given. */
