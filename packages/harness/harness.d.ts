@@ -917,8 +917,24 @@ declare namespace harness {
       pressSegment(name: string): boolean;
     };
     process: {
-      /** Run `command` under `sh -c` with `input` on its stdin, killed past `timeoutMs` (2 s by default). */
-      run(command: string, input?: string, timeoutMs?: number): Promise<{ code: number; out: string; err: string; timedOut: boolean }>;
+      /**
+       * Run `command` under `sh -c` with `input` on its stdin, killed past `timeoutMs` (2 s by default).
+       * With `container` (an agent id), that agent's container runs the line when config.json's
+       * containers lists it, starting in `cwd` (through its image and the session's folders, home
+       * and mounts); otherwise the line runs on the host.
+       */
+      run(
+        command: string,
+        input?: string,
+        timeoutMs?: number,
+        options?: { container?: string; cwd?: string },
+      ): Promise<{ code: number; out: string; err: string; timedOut: boolean }>;
+      /**
+       * Whether agent `agentId` runs in a container for `folder` (default: the session's first folder),
+       * and with what: its engine, image and home folder on the host (`~/.lightcode/containers/homes/`
+       * or the store's); null when config.json's containers does not list it.
+       */
+      container(agentId: string, folder?: string): { engine: string; image: string; home: string } | null;
       /**
        * Start `command` (the program, then its arguments) and keep it running: its output reaches
        * `lines` in batches, its end `exit`, what it writes to stderr (or why it did not start) `error`.
@@ -931,6 +947,12 @@ declare namespace harness {
        * starts its agent scoped. Without a lock available (or with "scope": "off") it runs as usual.
        */
       /**
+       * With `container`, the program runs inside agent id `container`'s container when config.json's
+       * containers lists that agent: its home is the configured one, the session's folders and the
+       * `--add-dir` folders are mounted at their paths, the MCP server's port is forwarded and the
+       * host's `scoped` lock is skipped (the container is the lock). An unlisted agent runs as usual.
+       */
+      /**
        * With `device`, the command runs on that device of the registry (`Devices`, DEVICES.md), an
        * `ssh` or `vm` one, over its shared connection: the ssh client stays open here and its stdin,
        * stdout and stderr are the process's. `cwd` is ignored (the command runs on the worker: put a
@@ -941,7 +963,7 @@ declare namespace harness {
        */
       spawn(
         command: string[],
-        options?: { cwd?: string; scoped?: boolean; device?: string; forwards?: { remotePort: number; localPort: number }[] },
+        options?: { cwd?: string; scoped?: boolean; device?: string; container?: string; forwards?: { remotePort: number; localPort: number }[] },
         handlers?: {
           lines?(lines: string[]): void;
           exit?(code: number): void;

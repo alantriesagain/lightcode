@@ -52,6 +52,59 @@ export class ScopeConfig {
   rules: string[] = [];
 }
 
+/** An agent that runs in a container: its image, the program inside it when it is not the image's, and the home it uses ("" to inherit the container's). */
+export class ContainerAgent {
+  readonly id: string;
+  readonly image: string;
+  readonly command: string[];
+  readonly home: string;
+
+  constructor(id: string, image: string, command: string[], home: string) {
+    this.id = id;
+    this.image = image;
+    this.command = command;
+    this.home = home;
+  }
+}
+
+/** A project folder (or a folder inside it) that uses home `home`. */
+export class ContainerHome {
+  readonly folder: string;
+  readonly home: string;
+
+  constructor(folder: string, home: string) {
+    this.folder = folder;
+    this.home = home;
+  }
+}
+
+/** An extra folder mounted into every container, read-only unless `writable`. */
+export class ContainerMount {
+  readonly path: string;
+  readonly writable: boolean;
+
+  constructor(path: string, writable: boolean) {
+    this.path = path;
+    this.writable = writable;
+  }
+}
+
+/**
+ * config.json's "containers": whether agents run inside rootless Podman containers, and how. `engine`
+ * is the engine program, `home` the default home name and `homes` the folder-to-home choices (`~`
+ * is the home folder), `env` the host variables passed in, `mounts` the extra folders, `approval`
+ * the mode a session starts in when its agent runs in a container, and `agents` the agents that do.
+ */
+export class ContainersConfig {
+  engine = "podman";
+  home = "default";
+  homes: ContainerHome[] = [];
+  env: string[] = [];
+  mounts: ContainerMount[] = [];
+  approval = "full";
+  agents: ContainerAgent[] = [];
+}
+
 export class Config {
   /** The "plugins" object as read (null: none, every plugin on with its defaults). */
   plugins: unknown = null;
@@ -73,6 +126,8 @@ export class Config {
   summaries = "session";
   /** Whether an agent's process is locked to the session's folders (`"scope"`). */
   scope = new ScopeConfig();
+  /** Which agents run in containers, and how (`"containers"`). */
+  containers = new ContainersConfig();
   /** "orchestrator": agents run on workers, keys stay off this machine and Bash runs in the box (REMOTE.md); "default" leaves all as it is. */
   profile = "default";
   /** Why the file was not used as written, or what was moved in it ("" for neither). */
@@ -96,6 +151,16 @@ interface Fields {
   pluginMemoryMb?: unknown;
   summaries?: unknown;
   scope?: unknown;
+  containers?: unknown;
+  engine?: unknown;
+  home?: unknown;
+  homes?: unknown;
+  env?: unknown;
+  mounts?: unknown;
+  approval?: unknown;
+  agents?: unknown;
+  image?: unknown;
+  command?: unknown;
   profile?: unknown;
   harness?: unknown;
   mode?: unknown;
@@ -173,6 +238,72 @@ const scopeConfigOf = (v: unknown): ScopeConfig => {
   if (Array.isArray(f.writable)) for (const p of f.writable as unknown[]) if (typeof p === "string" && p.trim().length > 0) c.writable.push(p.trim());
   if (f.answers === "user" || f.answers === "assistant") c.answers = f.answers;
   if (Array.isArray(f.rules)) for (const r of f.rules as unknown[]) if (typeof r === "string" && r.trim().length > 0) c.rules.push(r.trim());
+  return c;
+};
+
+/** A home name: letters, digits, underscore, dot and dash. */
+const HOME_NAME = /^[A-Za-z0-9_.-]+$/;
+
+const homeNameOf = (v: unknown): string => (typeof v === "string" && HOME_NAME.test(v) ? v : "");
+
+/**
+ * config.json's "containers": absent leaves the feature off (no agents listed), invalid values fall
+ * back to their defaults, and homes, env, mounts and agents keep only their valid entries.
+ */
+const containersConfigOf = (v: unknown): ContainersConfig => {
+  const c = new ContainersConfig();
+  const f = fields(v);
+  if (f === null) return c;
+  if (typeof f.engine === "string" && f.engine.trim().length > 0) c.engine = f.engine.trim();
+  const home = homeNameOf(f.home);
+  if (home.length > 0) c.home = home;
+  if (isRecord(f.homes)) {
+    const homes = f.homes as Record<string, unknown>;
+    for (const key of Object.keys(homes)) {
+      const folder = key.trim();
+      const name = homeNameOf(homes[key]);
+      if (folder.length > 0 && name.length > 0) c.homes.push(new ContainerHome(folder, name));
+    }
+  }
+  if (Array.isArray(f.env)) {
+    for (const name of f.env as unknown[]) {
+      if (typeof name !== "string") continue;
+      const trimmed = name.trim();
+      if (trimmed.length > 0 && !c.env.includes(trimmed)) c.env.push(trimmed);
+    }
+  }
+  if (Array.isArray(f.mounts)) {
+    for (const mount of f.mounts as unknown[]) {
+      if (typeof mount !== "string") continue;
+      let text = mount.trim();
+      let writable = false;
+      if (text.endsWith(":rw")) {
+        writable = true;
+        text = text.slice(0, text.length - 3).trim();
+      }
+      if (text.length > 0) c.mounts.push(new ContainerMount(text, writable));
+    }
+  }
+  // Plan is never a starting mode (host/approval.ts): it needs a mode to return to.
+  if (f.approval === "ask" || f.approval === "auto" || f.approval === "full") c.approval = f.approval;
+  if (isRecord(f.agents)) {
+    const agents = f.agents as Record<string, unknown>;
+    for (const key of Object.keys(agents)) {
+      const id = key.trim();
+      const entry = fields(agents[key]);
+      if (id.length === 0 || entry === null) continue;
+      const image = typeof entry.image === "string" ? entry.image.trim() : "";
+      if (image.length === 0) continue;
+      const command: string[] = [];
+      if (Array.isArray(entry.command)) {
+        for (const word of entry.command as unknown[]) {
+          if (typeof word === "string" && word.trim().length > 0) command.push(word.trim());
+        }
+      }
+      const home = homeNameOf(entry.home);
+      c.agents.push(new ContainerAgent(id, image, command, home));
+    }
+  }
   return c;
 };
 
@@ -388,6 +519,7 @@ export class Store {
     if (root.profile === "orchestrator") c.profile = "orchestrator";
     if (root.summaries === "session" || root.summaries === "turn" || root.summaries === "both" || root.summaries === "off") c.summaries = root.summaries;
     c.scope = scopeConfigOf(root.scope);
+    c.containers = containersConfigOf(root.containers);
     if (root.permissions !== undefined) c.permissions = root.permissions;
     c.log = logConfigOf(root.log);
     if (root.pluginMemoryMb !== undefined) {

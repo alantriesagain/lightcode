@@ -5,6 +5,8 @@ import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { parseJson, recordOf, listOf } from "@lightstart/lib/json.ts";
 import { Forward } from "../services/vm/ssh.ts";
+import { Container, containersSettingOf } from "../services/container.ts";
+import { Store } from "../services/store.ts";
 import { str, num, strs, answer } from "./values.ts";
 
 /** The reverse forwards a plugin named as JSON: `{ remotePort, localPort, localHost? }` each. */
@@ -27,10 +29,21 @@ const forwardsOf = (text: string): Forward[] => {
 export const answerProcess = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
   switch (name) {
     case "process.run":
-      rt.runProcess(str(a[0]), str(a[1]), str(a[2]), num(a[3]), num(a[4]));
+      rt.runProcess(str(a[0]), str(a[1]), str(a[2]), num(a[3]), num(a[6]), str(a[4]), str(a[5]));
       return answer(null);
     case "process.spawn":
-      return answer(rt.spawnProcess(str(a[0]), strs(a[1]), str(a[2]), str(a[3]).length > 0, str(a[4]), forwardsOf(str(a[5])), num(a[6]), num(a[7]), num(a[8]), num(a[9])));
+      return answer(rt.spawnProcess(str(a[0]), strs(a[1]), str(a[2]), str(a[3]).length > 0, str(a[4]), str(a[5]), forwardsOf(str(a[6])), num(a[7]), num(a[8]), num(a[9]), num(a[10])));
+    case "process.container": {
+      const agent = str(a[0]);
+      let folder = str(a[1]);
+      if (folder.length === 0) {
+        const folders = rt.host.conversation.folders;
+        folder = folders.length > 0 ? folders[0] : rt.host.workspace.folder;
+      }
+      const store = rt.host.session.store;
+      const svc = new Container(containersSettingOf(store), store !== null ? store.root : Store.defaultRoot());
+      return answer(svc.info(agent, folder));
+    }
     case "process.write": {
       const p = rt.process(num(a[0]));
       if (p !== null) p.write(str(a[1]));
@@ -55,11 +68,15 @@ export const answerProcess = (rt: JsRuntime, name: string, a: unknown[]): HostAn
 };
 
 /** The `process` namespace of the plugin API, its JS side: the calls these answers take. */
-export const NAMESPACE_PROCESS = new PreludePart("process", `        run: (command, input, timeoutMs) => later("process.run", id, String(command), String(input ?? ""), Number(timeoutMs ?? 2000)),
+export const NAMESPACE_PROCESS = new PreludePart("process", `        run: (command, input, timeoutMs, options) => {
+          const o = options ?? {};
+          return later("process.run", id, String(command), String(input ?? ""), Number(timeoutMs ?? 2000), String(o.container ?? ""), String(o.cwd ?? ""));
+        },
+        container: (agentId, folder) => call("process.container", String(agentId), String(folder ?? "")),
         spawn: (command, options, handlers) => {
           const h = handlers ?? {};
           const o = options ?? {};
-          const pid = call("process.spawn", id, Array.from(command, String), String(o.cwd ?? ""), o.scoped === true ? "1" : "", String(o.device ?? ""), JSON.stringify(Array.from(o.forwards ?? [], (f) => ({ remotePort: Number(f.remotePort ?? 0), localPort: Number(f.localPort ?? 0), localHost: String(f.localHost ?? "127.0.0.1") }))), opt(h.lines, (lines) => { h.lines(lines); }), opt(h.exit, (code) => { h.exit(code); }), opt(h.error, (text) => { h.error(text); }), opt(h.forward, (remotePort, localPort) => { h.forward(remotePort, localPort); }));
+          const pid = call("process.spawn", id, Array.from(command, String), String(o.cwd ?? ""), o.scoped === true ? "1" : "", String(o.device ?? ""), String(o.container ?? ""), JSON.stringify(Array.from(o.forwards ?? [], (f) => ({ remotePort: Number(f.remotePort ?? 0), localPort: Number(f.localPort ?? 0), localHost: String(f.localHost ?? "127.0.0.1") }))), opt(h.lines, (lines) => { h.lines(lines); }), opt(h.exit, (code) => { h.exit(code); }), opt(h.error, (text) => { h.error(text); }), opt(h.forward, (remotePort, localPort) => { h.forward(remotePort, localPort); }));
           return Object.freeze({
             started: pid >= 0,
             write: (line) => call("process.write", pid, String(line)),

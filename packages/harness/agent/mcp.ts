@@ -140,6 +140,11 @@ export class McpServer {
     this.name = name;
   }
 
+  /** The folder holding the config files written for agents ("" until the first is written). */
+  get configDir(): string {
+    return this.runDir;
+  }
+
   /** The token of plugin `owner`'s requests, made on its first ask and kept for the process; with `only`, a client of its own that may use those tools alone. */
   tokenFor(owner: string, only: string[] = []): string {
     const key = only.join("\u0000");

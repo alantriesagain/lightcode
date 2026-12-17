@@ -16,7 +16,9 @@ import { Plugin } from "@lightstart/kernel/plugin.ts";
 import type { StateFile } from "@lightstart/kernel/settings.ts";
 import { mergeColumns, mergePlugins } from "@lightstart/harness/services/project-folder.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
-import { PluginDefault } from "@lightstart/harness/services/store.ts";
+import { PluginDefault, Store } from "@lightstart/harness/services/store.ts";
+import { Container, containersSettingOf } from "@lightstart/harness/services/container.ts";
+import type { Approval } from "@lightstart/harness/host/approval.ts";
 
 export class Plugins {
   readonly host: Host;
@@ -75,6 +77,10 @@ export class Plugins {
         const before = k.settings.state("approvalBeforePlan");
         this.host.approval.set(typeof before === "string" && before !== "plan" ? before : "ask");
       } else this.host.approval.set(mode);
+    } else {
+      const store = this.host.session.store;
+      const containers = new Container(containersSettingOf(store), store !== null ? store.root : Store.defaultRoot());
+      if (containers.listed(this.host.session.agentId.peek())) this.host.approval.approval.value = containers.setting.approval as Approval;
     }
     this.prepare();
     for (const p of extra) k.use(p);

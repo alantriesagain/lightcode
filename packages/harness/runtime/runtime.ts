@@ -12,6 +12,7 @@
 // stops every JS plugin, drops what they added, and evaluates the sources again in a fresh context.
 import { trail } from "@lightstart/lib/log.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Host } from "../host/host.ts";
@@ -36,6 +37,7 @@ import { ProcessTable } from "./processes.ts";
 import { HostRouter } from "./router.ts";
 import { ViewTable } from "./view-registry.ts";
 import { Scope, scopeSettingOf } from "../services/scope.ts";
+import { Container, containersSettingOf } from "../services/container.ts";
 import { DeviceInfo, Devices } from "../services/devices.ts";
 import { Forward, parseAllocatedPort } from "../services/vm/ssh.ts";
 import { Store } from "../services/store.ts";
@@ -254,6 +256,8 @@ export class JsRuntime extends Bridge {
   private closers: Closer[] = [];
   /** Whether the session's agent said it is not locked (the setting on, no lock available). */
   private scopeNoticed = false;
+  /** Whether stale containers were swept this run (once, on the first containerized spawn). */
+  private containerSwept = false;
   /** The agents plugins brought, and the processes they started (by handle). */
   agents: JsAgent[] = [];
   private readonly processes = new ProcessTable();
@@ -694,12 +698,58 @@ export class JsRuntime extends Bridge {
     return this.processes.find(id);
   }
 
-  /** Start plugin `owner`'s long-running `command` in `cwd`; its lines, exit and errors go to `onLines`, `onExit`, `onError`. Answers its handle, -1 when it could not start (`onError` hears why). With `scoped`, it runs locked to the session's folders and the config's writable paths (services/scope.ts). With `device`, it runs on that registry device over its shared connection (REMOTE.md, "What crosses a link"). */
-  spawnProcess(owner: string, command: string[], cwd: string, scoped: boolean, device: string, forwards: Forward[], onLines: number, onExit: number, onError: number, onForward: number): number {
+  /** The MCP server's port from its URL, 0 when it is not listening. */
+  private mcpPort(): number {
+    const url = this.mcp.url;
+    if (url.length === 0) return 0;
+    const colon = url.lastIndexOf(":");
+    if (colon < 0) return 0;
+    const slash = url.indexOf("/", colon);
+    const port = Number(url.slice(colon + 1, slash > 0 ? slash : url.length));
+    return Number.isFinite(port) && port > 0 ? port : 0;
+  }
+
+  /** The container service over the user's store setting, read now (config can change while running). */
+  private containerService(): Container {
+    const store = this.host.session.store;
+    return new Container(containersSettingOf(store), store !== null ? store.root : Store.defaultRoot());
+  }
+
+  /** Remove container `name` asynchronously, once its client ended; the result is ignored. */
+  private removeContainer(svc: Container, name: string): void {
+    if (name.length === 0) return;
+    const argv = svc.removeArgv(name);
+    if (argv.length === 0) return;
+    try {
+      const child = spawn(argv[0], argv.slice(1), { stdio: "ignore" });
+      child.on("error", () => {});
+      child.unref();
+    } catch {
+      // The engine went away: nothing to remove.
+    }
+  }
+
+  /** Start plugin `owner`'s long-running `command` in `cwd`; its lines, exit and errors go to `onLines`, `onExit`, `onError`. Answers its handle, -1 when it could not start (`onError` hears why). With `scoped`, it runs locked to the session's folders and the config's writable paths (services/scope.ts). With `device`, it runs on that registry device over its shared connection (REMOTE.md, "What crosses a link"). With `container`, it runs inside that agent's container when config.json's containers lists it, and `scoped` is skipped. */
+  spawnProcess(owner: string, command: string[], cwd: string, scoped: boolean, device: string, container: string, forwards: Forward[], onLines: number, onExit: number, onError: number, onForward: number): number {
     if (device.length > 0) return this.spawnDeviceProcess(owner, command, device, forwards, onLines, onExit, onError, onForward);
     const l = this.life(owner);
     let argv = command;
-    if (scoped) {
+    let containerSvc: Container | null = null;
+    let containerName = "";
+    if (container.length > 0) {
+      const svc = this.containerService();
+      if (svc.listed(container)) {
+        if (!this.containerSwept) {
+          this.containerSwept = true;
+          svc.sweep();
+        }
+        const run = svc.wrap(container, command, this.host.conversation.folders, cwd, this.mcpPort(), this.mcp.configDir);
+        argv = run.argv;
+        containerSvc = svc;
+        containerName = run.name;
+      }
+    }
+    if (containerSvc === null && scoped) {
       const scope = new Scope(scopeSettingOf(this.host.session.store));
       const state = scope.state();
       if (!state.locked && scope.setting.mode === "on" && !this.scopeNoticed) {
@@ -717,6 +767,7 @@ export class JsRuntime extends Bridge {
     };
     p.onExit = (code: number) => {
       this.processes.remove(p);
+      if (containerSvc !== null) this.removeContainer(containerSvc, containerName);
       if (live() && onExit >= 0) this.invoke(owner, onExit, "[" + String(code) + "]");
     };
     p.onError = (text: string) => {
@@ -981,16 +1032,29 @@ export class JsRuntime extends Bridge {
    * Run `command` under `sh -c` with `input` on its stdin, killed past `timeoutMs` (and answered
    * at once: a child it started may hold the output open), its output capped at 64 MB; plugin
    * `owner`'s `fn` gets `[null, { code, out, err, timedOut }]` (or `[message, null]` when it
-   * cannot start), unless the plugins were loaded again meanwhile.
+   * cannot start), unless the plugins were loaded again meanwhile. With `container` listed, the
+   * shell line runs inside that agent's container (starting in `cwd`) instead of on the host.
    */
-  runProcess(owner: string, command: string, input: string, timeoutMs: number, fn: number): void {
+  runProcess(owner: string, command: string, input: string, timeoutMs: number, fn: number, container = "", cwd = ""): void {
     const l = this.life(owner);
     const o = new SpawnOptions();
     o.input = input;
     o.timeoutMs = Math.max(10, timeoutMs);
     o.maxBytes = PROCESS_OUT_MAX;
     o.killSignal = "SIGKILL";
-    void spawnCapped("sh", ["-c", command], o).then((run: ProcessRun) => {
+    let program = "sh";
+    let args = ["-c", command];
+    if (container.length > 0) {
+      const svc = this.containerService();
+      if (svc.listed(container)) {
+        const run = svc.wrapShell(container, command, this.host.conversation.folders, cwd, this.mcpPort(), this.mcp.configDir);
+        if (run.argv.length > 0) {
+          program = run.argv[0];
+          args = run.argv.slice(1);
+        }
+      }
+    }
+    void spawnCapped(program, args, o).then((run: ProcessRun) => {
       if (!this.alive(l)) return;
       const result = run.error.length > 0 ? "[" + json(run.error) + ",null]" : "[null," + objectText(["code", "out", "err", "timedOut"], [String(run.code), json(run.text), json(run.errOut.toString("utf8")), json(run.timedOut)]) + "]";
       this.invoke(owner, fn, result);
