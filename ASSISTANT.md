@@ -100,6 +100,14 @@ when the parameter is absent or empty. `GET /api/projects` lists each project fo
 `project.json` or a `tasks.jsonl`, by name, with its id, its open count (todo, doing, blocked and
 review) and its done count.
 
+Tasks are the one list lightcode and carlOS share. The jobs agent keeps what waits on Alan there
+(jobs/AGENTS.md, "Tasks"), the jobs harness's Needs you column and the Board show them, and so does
+Tasks on a carlOS phone paired with the computer: the phone asks carlOS's AI host on the computer
+(`system/ai/host` in carlOS, a sealed `/v2/tasks` over the home network), which forwards to the hub
+on the loopback and starts it when none runs. The hub never listens beyond the loopback. One
+computer's hub holds the tasks; the phone keeps its last answer to show, read only, while the
+computer is out of reach.
+
 ## Folders and access
 
 A session has folders: the one it started in, and any it adds (`/add-folder` in `plugins/folders`,
@@ -144,7 +152,7 @@ token, and SIGHUP ignored so it outlives its terminal. `--hub-stop` asks a runni
 The hub keeps the live lightcodes that register (an entry whose process is gone dropped when the
 state is read), forwards a message to a session's control endpoint by its key or its pid, and is the
 one writer of each project's tasks. `POST /api/dispatch` starts `lightcode --dir <folder>` (with
-`--agent`, `--resume` and `--prompt` when given) in a pseudo-terminal the hub owns; a folder that
+`--harness`, `--agent`, `--resume` and `--prompt` when given) in a pseudo-terminal the hub owns; a folder that
 does not exist is refused, and the terminal is xterm-256color with truecolor, 160 x 48 until a client
 attaches. With `worker`, the agent runs on that worker: the hub resolves it to the generated ACP
 entry `<agent>@<worker>` (the agent from the request, light-agent when empty), refusing a worker that is
@@ -236,11 +244,14 @@ kept.
 The `plugins/assistant` plugin is registered only where that section says enabled, so no other
 lightcode offers its tools. It reads nothing up front. Its prompt describes the records (the
 generated `RECORDS.md`) and its tools: Sessions, Session, Cost, Outcomes, Projects and Tasks answer
-from the records in plain lines with local times; RecordsGuide answers `RECORDS.md`; Live lists the
-lightcodes running now; Send messages a running session as the assistant, never the user, and only
-when the user asked or agreed; Dispatch starts a session through the hub and answers the attach
-command; AddTask and UpdateTask keep a project's tasks through the hub; AnswerAccess answers an
-access request as described above.
+from the records in plain lines with local times; RecordsGuide answers `RECORDS.md`; AddTask and
+UpdateTask keep a project's tasks through the hub; AnswerAccess answers an access request as
+described above.
+
+The fleet tools are a kit plugin, `plugins/fleet`, that the assistant and jobs harnesses load and
+any other may turn on. Live lists the lightcodes running now with each one's harness; Send messages
+a running session as the assistant, never the user, and only when the user asked or agreed; Dispatch
+starts a session through the hub, naming a harness when asked, and answers the attach command.
 
 ## What is left
 
