@@ -1,6 +1,6 @@
 # Plan: agents in containers
 
-Status: phases 0 and 1 done (the spike, then the core and the two plugins: c391b2b, 6ac49a0); phase 2 next. The setting is read from the user's config.json only, like scope, and per-project homes are its `homes` map (project path to home name). Phase 1 supports Podman only.
+Status: phases 0, 1 and 2 done: the spike; the core and the Claude and opencode plugins (c391b2b, 6ac49a0); images built or pulled on first use with `projects` replacing phase 1's `homes` (52b8b22); `--container-login` and README's "Agents in containers" (ff40958). Task subagents already run in their agent's container instead of the box (6ac49a0), without the box's egress allowlist. Codex joined through PLAN-codex.md (4fd1b9a, 9d55be4). The setting is read from the user's config.json only, like scope. Podman only so far; phases 3 to 6 are next.
 
 ## The goal
 
