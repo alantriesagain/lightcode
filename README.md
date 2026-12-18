@@ -452,6 +452,100 @@ is a short guide to using it; PLUGINS.md's "The agent part" has the API.
 
 Its code is `@lightstart/harness`'s `light-agent/` at `packages/harness/light-agent` (its README has the files).
 
+## Agents in containers
+
+A `containers` section of the user's `config.json` runs Claude Code and opencode inside rootless
+Podman containers instead of from binaries on the host. The host needs neither CLI installed. An
+agent in a container sees only the session's folders, its container home and lightcode's MCP server
+port. Each agent keeps its state in a home under `~/.lightcode/containers/homes/<name>/`, mounted as
+the agent's `$HOME` at its own host path. Claude Code's home holds `.claude/` and `.claude.json`,
+with its credentials, sessions, settings and skills; opencode's holds `.local/share/opencode`,
+`.config/opencode` and `.local/state/opencode`, with its credentials and session store.
+
+The setting is read from the user's own `~/.lightcode/config.json` only, never a project's
+`.lightcode/config.json`, because an agent can edit its project and a project must not change its
+own mounts, homes or whether an agent is containerized. A minimal setting lists the two agents:
+
+```json
+{
+  "containers": {
+    "agents": { "claude": {}, "opencode": {} }
+  }
+}
+```
+
+The fields of `containers`:
+
+- `engine`: the engine program, `podman` by default.
+- `home`: the default home name, `default` by default.
+- `env`: names of host environment variables passed into the container, such as
+  `ANTHROPIC_API_KEY`; values never appear in the config.
+- `mounts`: extra folders mounted at their own paths, read-only unless written `"<path>:rw"`. A
+  leading `~` is the home folder.
+- `approval`: the approval mode a containerized session starts in, `ask`, `auto` or `full`; `full`
+  by default. `/approval` still changes it.
+- `agents`: the agents that run in a container, keyed by the agent's id (`claude`, `opencode`, or an
+  `plugins.acp.agents` id). Each entry takes `image` (a tag to pull), `build` (a Containerfile path,
+  `~` for the home folder, built and tagged), `version` (for Claude Code's built-in image and
+  opencode's official image), `command` (the program inside the container when the image names it
+  otherwise, or another agent's program and arguments), and `home` (the home name).
+- `projects`: entries keyed by a project folder (or a leading `~` path), the longest match applying
+  to a folder inside it. Each takes its own `home`, its own `mounts` added to the global ones, and
+  `agents` whose fields override the global agent's field by field (image, build and version as one
+  choice). An agent listed only in a project runs in a container only there.
+
+The home an agent uses for a folder is chosen in this order: the agent's `home` in the matching
+project's `agents` entry, the agent's `home` in the global `agents` entry, the project's `home`,
+the global `home`, then `default`. Several homes keep several accounts or uses apart.
+
+Without an image, build or version, `claude` uses lightcode's own image, a Debian image with
+Claude Code's native installer at a pinned version, built under `~/.lightcode/containers/images/claude`
+on first use and tagged `localhost/lightcode/claude:<version>`. `opencode` uses its official image,
+`ghcr.io/anomalyco/opencode:<version>`, pulled on first use. A `build` entry is tagged from a hash of
+its Containerfile, so editing the file builds a new image. The first use of an image posts a notice
+while it is pulled or built.
+
+`lightcode --container-login <agent> [--login-home <name>] [--copy-host]` logs an agent's home in on the
+terminal and exits. It resolves the agent for the current folder as the app does (`claude` and
+`opencode` resolve with their built-in defaults before the setting lists them), prints the agent,
+image and home, and prepares the image when it is missing, exiting with the prepare's code if it
+fails. With `--copy-host`, it first copies the host's own state into the home without overwriting
+anything already there, naming each skipped target and each missing source, and printing each
+source's size first: for Claude Code `~/.claude` and `~/.claude.json`, for opencode
+`~/.local/share/opencode`, `~/.config/opencode` and `~/.local/state/opencode`. It then runs the login
+with the terminal attached: `claude`, after printing to type `/login` and then `/exit`; `opencode
+auth login`; or another agent's configured program with its own login. The mode exits with the
+engine's code.
+
+A Task subagent whose target agent is containerized runs in that agent's container instead of a box,
+with the same folders and MCP server.
+
+This repository's `box/Containerfile` is lightcode's own agent image: Claude Code, opencode, node
+24, pnpm, clang, zig 0.16.0 and python3, the toolchain building and testing lightcode needs. A
+projects entry uses it and mounts the sibling checkouts `../light` and `../scriptc` writable:
+
+```json
+{
+  "containers": {
+    "agents": { "claude": {}, "opencode": {} },
+    "projects": {
+      "~/Projects/lightcode": {
+        "mounts": ["~/Projects/light:rw", "~/Projects/scriptc:rw"],
+        "agents": {
+          "claude": { "build": "~/Projects/lightcode/box/Containerfile" },
+          "opencode": { "build": "~/Projects/lightcode/box/Containerfile" }
+        }
+      }
+    }
+  }
+}
+```
+
+Limits: the engine is Podman only for now, on Linux. The image holds the toolchain a project's
+builds and tests need, so a project whose tools are missing needs its own `build` entry. Claude
+Code's running-elsewhere check is off for an agent in a container because its recorded pids mean
+nothing on the host.
+
 ## Over SSH
 
 lightcode is a terminal program, so it runs on a machine you reach over SSH with nothing installed

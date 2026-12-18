@@ -4,8 +4,8 @@
 // server's port, and the sweep that removes containers left behind by a killed client. The setting
 // is the user's own config.json alone, never a project's .lightcode/config.json: an agent can edit
 // its project, so a project must not change its mounts, homes or whether it is containerized.
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
@@ -133,6 +133,76 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
+/** One host path copied into a container home, and where it goes. */
+export class HostStateCopy {
+  readonly source: string;
+  readonly target: string;
+
+  constructor(source: string, target: string) {
+    this.source = source;
+    this.target = target;
+  }
+}
+
+/** The host state `agentId` can copy into `home`: Claude's or opencode's folders, from `sourceRoot` (the host's home folder). */
+export const hostStateCopies = (agentId: string, home: string, sourceRoot: string): HostStateCopy[] => {
+  const paths: string[] = [];
+  if (agentId === "claude") paths.push(".claude", ".claude.json");
+  else if (agentId === "opencode") paths.push(".local/share/opencode", ".config/opencode", ".local/state/opencode");
+  const out: HostStateCopy[] = [];
+  for (const rel of paths) out.push(new HostStateCopy(join(sourceRoot, rel), join(home, rel)));
+  return out;
+};
+
+/** Whether `path` itself exists, a dangling link included. */
+const pathExists = (path: string): boolean => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** A source's size as `du -sh` prints it, "unknown" when that cannot be read. */
+const sizeOf = (path: string): string => {
+  try {
+    const run = spawnSync("du", ["-sh", path], { encoding: "utf8", timeout: 120000 });
+    if (run.status === 0 && typeof run.stdout === "string") {
+      const line = run.stdout.split("\n")[0] ?? "";
+      const tab = line.indexOf("\t");
+      const size = tab > 0 ? line.slice(0, tab).trim() : line.trim();
+      if (size.length > 0) return size;
+    }
+  } catch {
+    // Fall through to the fallback.
+  }
+  return "unknown size";
+};
+
+/**
+ * Copy `agentId`'s host state from `sourceRoot` into `home` once: a missing source or an existing
+ * target is skipped and named, each source's size is printed before `cp -a` copies it (modes and
+ * links preserved). A failed copy throws.
+ */
+export const copyHostState = (agentId: string, home: string, sourceRoot: string, out: (line: string) => void): void => {
+  mkdirSync(home, { recursive: true });
+  for (const item of hostStateCopies(agentId, home, sourceRoot)) {
+    if (!pathExists(item.source)) {
+      out("skip " + item.source + ": not found");
+      continue;
+    }
+    if (pathExists(item.target)) {
+      out("skip " + item.target + ": already exists");
+      continue;
+    }
+    out("copy " + item.source + " (" + sizeOf(item.source) + ") -> " + item.target);
+    mkdirSync(dirname(item.target), { recursive: true });
+    const run = spawnSync("cp", ["-a", item.source, item.target], { stdio: "inherit" });
+    if (run.status !== 0) throw new Error("could not copy " + item.source);
+  }
+};
+
 export class Container {
   readonly setting: ContainersConfig;
   readonly root: string;
@@ -255,6 +325,68 @@ export class Container {
     const path = this.homePath(agentId, folder);
     mkdirSync(path, { recursive: true });
     return realPath(path);
+  }
+
+  /** The agent `agentId` logs in as for `folder`: a built-in resolves with its defaults even when the setting does not list it. */
+  private loginAgentOf(agentId: string, folder: string): ContainerAgent | null {
+    const listed = this.resolved(agentId, folder);
+    if (listed !== null) return listed;
+    if (agentId === "claude" || agentId === "opencode") return new ContainerAgent(agentId, "", "", "", [], "");
+    return null;
+  }
+
+  /** The image `agentId` logs in to for `folder`, or null when it does not resolve. */
+  loginImage(agentId: string, folder: string): ContainerImage | null {
+    const agent = this.loginAgentOf(agentId, folder);
+    return agent !== null ? this.imageFor(agent) : null;
+  }
+
+  /** The home `agentId` logs in to for `folder`: `homeOverride` when given (already a valid name), else the setting's precedence. */
+  loginHomePath(agentId: string, folder: string, homeOverride = ""): string {
+    const name = homeOverride.length > 0 ? homeOverride : this.homeNameOf(agentId, folder);
+    return join(this.root, "containers", "homes", name);
+  }
+
+  /** The login home, created if it is missing. */
+  loginHomeOf(agentId: string, folder: string, homeOverride = ""): string {
+    const path = this.loginHomePath(agentId, folder, homeOverride);
+    mkdirSync(path, { recursive: true });
+    return realPath(path);
+  }
+
+  /** What `agentId` logs in to for `folder`: engine, image and home folder, or null when it does not resolve. */
+  loginInfo(agentId: string, folder: string, homeOverride = ""): ContainerInfo | null {
+    const image = this.loginImage(agentId, folder);
+    if (image === null) return null;
+    const path = this.loginHomePath(agentId, folder, homeOverride);
+    return { engine: this.setting.engine, image: image.tag, home: existsSync(path) ? realPath(path) : path };
+  }
+
+  /** The argv that logs `agentId` in for `folder` on its terminal: the home as $HOME and workdir, the setting's env, the agent's login program. */
+  loginArgv(agentId: string, folder: string, homeOverride = ""): string[] {
+    const agent = this.loginAgentOf(agentId, folder);
+    const image = this.loginImage(agentId, folder);
+    if (agent === null || image === null) return [];
+    const home = this.loginHomeOf(agentId, folder, homeOverride);
+    const args: string[] = [this.setting.engine, "run", "-it", "--rm", "--init", "--userns=keep-id", "-e", "HOME=" + home, "-v", home + ":" + home, "-w", home];
+    for (const env of this.setting.env) args.push("-e", env);
+    let program = agentId;
+    if (agentId === "claude") program = "claude";
+    else if (agentId === "opencode") program = "opencode";
+    else if (agent.command.length > 0) program = agent.command[0];
+    args.push("--entrypoint", program, image.tag);
+    if (agentId === "opencode") args.push("auth", "login");
+    return args;
+  }
+
+  /** Whether `image` is present in the engine (`<engine> image exists <tag>`, exit 0). */
+  imagePresent(image: ContainerImage): boolean {
+    try {
+      const run = spawnSync(this.setting.engine, ["image", "exists", image.tag], { stdio: "ignore", timeout: 10000 });
+      return run.status === 0;
+    } catch {
+      return false;
+    }
   }
 
   /** What `agentId` runs in for `folder`: engine, image and home folder (made when the agent starts); null when it is not listed. */

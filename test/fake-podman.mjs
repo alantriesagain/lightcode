@@ -67,7 +67,7 @@ if (command === "build") {
 if (command !== "run") process.exit(0);
 
 const valueFlags = new Set(["--name", "--label", "--userns", "--network", "-e", "-v", "-w", "--entrypoint"]);
-const boolFlags = new Set(["-i", "--rm", "--init"]);
+const boolFlags = new Set(["-i", "-it", "--rm", "--init"]);
 let entrypoint = "";
 let workdir = "";
 let home = "";

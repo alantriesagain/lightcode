@@ -32,6 +32,9 @@ export default defineApp({
     harness: { description: "The kind of work: coding (default), assistant or jobs; else the trusted folder's or the user's config.json \"harness\"" },
     assistant: { flag: true, description: "Open lightcode as the assistant, in its own folder (~/" + identity.storeFolder + "/assistant)" },
     service: { description: "A system service command: list, install <name>, remove <name>" },
+    "container-login": { description: "Log an agent's container home in: --container-login <agent> [--login-home <name>] [--copy-host]" },
+    "login-home": { description: "The container home name for --container-login" },
+    "copy-host": { flag: true, description: "Copy the host's own agent state into the home before logging in (--container-login)" },
   },
   stores: {
     main: {

@@ -254,7 +254,7 @@ const scopeConfigOf = (v: unknown): ScopeConfig => {
 /** A home name: letters, digits, underscore, dot and dash. */
 const HOME_NAME = /^[A-Za-z0-9_.-]+$/;
 
-const homeNameOf = (v: unknown): string => (typeof v === "string" && HOME_NAME.test(v) ? v : "");
+export const homeNameOf = (v: unknown): string => (typeof v === "string" && HOME_NAME.test(v) ? v : "");
 
 /** Whether `id` is one of the agents with a built-in container image. */
 const builtinContainerAgent = (id: string): boolean => id === "claude" || id === "opencode";
