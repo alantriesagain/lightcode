@@ -94,6 +94,7 @@ const defaultSpecs = (home: string): string[] => [
   "~/.config/opencode",
   "~/.local/share/opencode",
   "~/.local/state/opencode",
+  "~/.codex",
   "~/" + identity.storeFolder + "/harness",
   "~/" + identity.storeFolder + "/logs",
   "~/.cache",

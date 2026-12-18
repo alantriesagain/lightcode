@@ -133,7 +133,22 @@ export const folderCarries = (checkPlugin: (file: string) => ProjectFile): Folde
 
 /** The agents, by name; `then` hears the id chosen. */
 export const askAgent = (agents: AgentChoice[], then: (id: string) => void): void => {
-  const options = agents.slice(0, 4).map((a) => ({ label: a.name, description: a.id === "claude" ? "Anthropic's agent, through the claude CLI" : a.id === "light-agent" ? "light agent, lightcode's own; it needs a model provider's key" : a.id + ", over ACP; its CLI must be installed" }));
+  const shown = agents.slice(0, 4);
+  if (shown.some((a) => a.id === "opencode") && !shown.some((a) => a.id === "codex")) {
+    const codex = agents.find((a) => a.id === "codex");
+    if (codex !== undefined) shown.push(codex);
+  }
+  const options = shown.map((a) => ({
+    label: a.name,
+    description:
+      a.id === "claude"
+        ? "Anthropic's agent, through the claude CLI"
+        : a.id === "light-agent"
+          ? "light agent, lightcode's own; it needs a model provider's key"
+          : a.id === "codex"
+            ? "OpenAI Codex, through the codex CLI; it must be installed or containerized and logged in"
+            : a.id + ", over ACP; its CLI must be installed",
+  }));
   askOne("Agent", "Agent", "Which agent do you want to talk to? /agent changes it later. Without a choice, lightcode uses its own light agent when a model provider has a key, else Claude Code when the claude CLI is found, else the light agent.", options, (label: string) => {
     const a = agents.find((x) => x.name === label);
     then(a !== undefined ? a.id : "");

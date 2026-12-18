@@ -1,5 +1,5 @@
 // The agents section: each entry the conversation can talk to, the defaults the plugin ships
-// (opencode, the DeepSeek Harness, lightcode's light agent), and the reading of an entry from config.json.
+// (opencode, the DeepSeek Harness, lightcode's light agent, Codex through lightcode's own bridge), and the reading of an entry from config.json.
 
 import { obj, str, list } from "./json.ts";
 
@@ -31,6 +31,8 @@ export interface Entry {
   device: string;
   /** For a device entry without a command, the agent `--serve-agent` serves: "light-agent", "opencode" or "claude" ("" to read it from the command). */
   serves: string;
+  /** The entry's command is a lightcode bridge that starts its own child in the container. */
+  selfContainer: boolean;
   /** A generated worker entry whose worker went away while its session runs: kept, named so, until the session ends. */
   offline?: boolean;
 }
@@ -48,6 +50,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     own: false,
     device: "",
     serves: "",
+    selfContainer: false,
   },
   dsh: {
     id: "dsh",
@@ -61,6 +64,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     own: false,
     device: "",
     serves: "",
+    selfContainer: false,
   },
   "light-agent": {
     id: "light-agent",
@@ -74,6 +78,21 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     own: true,
     device: "",
     serves: "",
+    selfContainer: false,
+  },
+  codex: {
+    id: "codex",
+    name: "Codex",
+    command: ["{lightcode}", "--codex-acp"],
+    sessions: [],
+    tools: [],
+    skills: [],
+    forget: ["codex", "delete", "{session}"],
+    midTurn: false,
+    own: false,
+    device: "",
+    serves: "",
+    selfContainer: true,
   },
 };
 
@@ -102,7 +121,7 @@ export const agentsOf = (section: unknown): Record<string, Entry> => {
     const device = str(e?.device);
     // A device entry may leave its command to the plugin: it starts `lightcode --serve-agent` there.
     if (e === null || (command.length === 0 && device.length === 0)) continue;
-    out[id] = { id, name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: agentId(str(e.serves)) };
+    out[id] = { id, name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: agentId(str(e.serves)), selfContainer: id === "codex" || e.selfContainer === true };
   }
   return out;
 };

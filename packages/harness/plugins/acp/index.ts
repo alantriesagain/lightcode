@@ -394,6 +394,7 @@ class SubagentRun {
 
   /** The target's agent id when it runs in a container for this run's folder, else "". */
   private containerAgent(): string {
+    if (this.entry.selfContainer) return "";
     const folder = this.boxFolder.length > 0 ? this.boxFolder : this.cwd;
     return this.api.process.container(this.target.agent, folder) !== null ? this.target.agent : "";
   }

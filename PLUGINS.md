@@ -443,12 +443,19 @@ entry, with the command that starts it in ACP mode:
 }
 ```
 
-Three agents ship by default: `opencode`, `dsh` (`dsh --profile acp`, the DeepSeek Harness,
-installed with `npm install -g @deepseek-ai/dsh`) and `light-agent`, lightcode's own agent, served by
+Four agents ship by default: `opencode`, `dsh` (`dsh --profile acp`, the DeepSeek Harness,
+installed with `npm install -g @deepseek-ai/dsh`), `light-agent`, lightcode's own agent, served by
 the running binary (`{lightcode}` in an entry's commands is its path): `lightcode --light-agent` speaks
-ACP on stdio, and its side commands answer the entry's `tools`, `skills`, `sessions` and `forget`.
-An entry with `own: true` gets the project's prompt text and trust in `_meta.lightcode` with each
-session and prompt. An entry with the id of a default replaces it.
+ACP on stdio, and its side commands answer the entry's `tools`, `skills`, `sessions` and `forget`,
+and `codex`, OpenAI Codex through lightcode's own bridge: `{lightcode} --codex-acp` speaks ACP on
+stdio and runs `codex app-server` from PATH (or `$LIGHTCODE_CODEX`, or `--codex <program>`); its
+`forget` command is `["codex", "delete", "{session}"]`, its `sessions`, `tools` and `skills` are
+empty and the bridge answers `session/list` from `thread/list`. An entry with `selfContainer: true`
+names a lightcode bridge whose child runs in the entry's container (phase 2 of the Codex plan); the
+`codex` entry sets it and a configured `codex` entry keeps it even when its command is replaced,
+while the bridge itself stays on the host. An entry with `own: true` gets the project's prompt text
+and trust in `_meta.lightcode` with each session and prompt. An entry with the id of a default
+replaces it.
 
 An entry may name a registry device (`device`, DEVICES.md): its command then runs there over the
 device's shared SSH connection instead of here, and lightcode's MCP server is forwarded back to the
@@ -853,7 +860,7 @@ phase, the agent's events) and the screen as it was.
 | `status` | the session table under the chat and the calls' under the tools column, their segments and command cells | `separator`, `lines`, `toolsLines` | |
 | `models` | F5, `/model`, `/effort`, the `model` segment | `list` (Claude Code's), `agents` (another agent's, by id), `effort` (`default`, by `providers`, by `models`) | the model chosen, by agent; the effort chosen, by model, provider and overall |
 | `claude` | Claude Code as the agent: its CLI over stream-json, its records read into the conversation, its transcripts resumed and listed, its status line data, its skills (from disk before it starts); `/subagents` (Claude Code's own, lightcode's Task, or both) | `id`, `projects`, `configDir`, `keepSubagents` | the subagents in use: the mode and its model |
-| `acp` | the agents spoken to over ACP, opencode and the DeepSeek Harness by default: their session, started with lightcode, their turns, calls, diffs, todo lists, subagents, permissions, model, effort and mode (config options), and sessions; lightcode's MCP server offered to them; `Task`, `TaskStop` and `SendMessage`, subagents over configured ACP targets, in the foreground or background | `agents`, `tasks` | sessions made and not written to, deleted when left |
+| `acp` | the agents spoken to over ACP, opencode, the DeepSeek Harness and Codex by default: their session, started with lightcode, their turns, calls, diffs, todo lists, subagents, permissions, model, effort and mode (config options), and sessions; lightcode's MCP server offered to them; `Task`, `TaskStop` and `SendMessage`, subagents over configured ACP targets, in the foreground or background | `agents`, `tasks` | sessions made and not written to, deleted when left |
 | `ask` | lightcode's tools for an agent without its own: `AskUser` (questions in the request panel), `PresentPlan` (a plan to approve, leaving plan mode) | `names` | |
 | `note` | the session's journal: the `Note` tool records a decision and why, a finding, an outcome, a blocker, or what the user asked to remember, one short note per call; `/note <text>` keeps the user's own note under the `user` tag | | |
 | `folders` | `/add-folder [path]` adds a folder the agent may write in (a `~` expanded, a relative path from the session's first folder) and says the agent gets it when its turn ends; with no path it lists the session's folders | | |

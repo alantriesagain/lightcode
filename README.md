@@ -186,8 +186,13 @@ The conversation talks to an agent a plugin brings. When neither config.json's `
 `--agent <id>` names one, lightcode uses its own light agent when a model provider has a key, else Claude
 Code when the `claude` CLI is found, else the light agent (which says how to add a key). Claude Code's
 plugin runs its CLI over stream-json (`packages/harness/plugins/claude/index.ts`). The `acp` plugin brings the agents that speak ACP, the Agent
-Client Protocol, opencode among its defaults (`opencode acp`); another one is an entry in its
+Client Protocol, opencode (`opencode acp`), the DeepSeek Harness, lightcode's own light agent and
+Codex among its defaults; another one is an entry in its
 section with the command that starts it (`"gemini": {"command": ["gemini", "--experimental-acp"]}`).
+`codex` is lightcode's own bridge: `lightcode --agent codex` starts `lightcode --codex-acp`, which
+speaks ACP to lightcode and runs the official `codex` CLI's `app-server` over JSON-RPC on the host.
+On the host it needs `codex` on PATH and logged in (`codex login`, or `codex login --with-api-key`).
+`LIGHTCODE_CODEX` (or `--codex <program>` on `lightcode --codex-acp`) names another Codex program.
 Their turns, calls with their diffs, plans, permissions (answered in the request panel), modes and
 sessions show as Claude Code's do; titles Claude writes are for Claude Code's sessions only. An ACP
 agent's session starts with lightcode, so its models and efforts can be chosen before the first

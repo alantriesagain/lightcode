@@ -58,6 +58,7 @@ export const generatedOf = (workers: harness.Worker[], configIds: string[]): Rec
         own: agent === "light-agent",
         device: w.id,
         serves: agent,
+        selfContainer: false,
       };
     }
   }

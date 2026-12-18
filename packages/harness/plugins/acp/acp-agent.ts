@@ -1208,6 +1208,12 @@ export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCall
       cwd = where;
       // Sessions made and left by processes before this one go (not the one this process loads again).
       sweep(api, entries, fresh);
+      if (entry.selfContainer) {
+        // The bridge starts on the host and puts its own child in the container; a containerized
+        // bridge is not wrapped by the host scope lock.
+        const scoped = api.process.container(id, where) === null;
+        return launch(resolved(api, entry.command), { cwd: where, scoped }, then);
+      }
       return launch(resolved(api, entry.command), { cwd: where, scoped: true, container: id }, then);
     }
     // A device entry runs in the worker's folder for the session; its command goes there, with a

@@ -36,6 +36,7 @@
     "node_modules",
     "dist",
     "out",
-    "**/native/out"
+    "**/native/out",
+    "test/fixtures/codex-schema"
   ]
 }
