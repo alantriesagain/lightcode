@@ -6,6 +6,9 @@ import { obj, str, list } from "./json.ts";
 import { agentId } from "./agents.ts";
 import { quote } from "./shell.ts";
 
+/** How long a starting proxy has to say it listens before a run goes on without it. */
+const PROXY_READY_MS = 10000;
+
 /** A subagent target: the `subagent_type` Claude names, the agent entry it runs on, its model ("" for the entry's default), its effort ("" for the model's default), what it is for, and the box kind it runs in ("" when it is unboxed). */
 export interface TaskTarget {
   name: string;
@@ -145,15 +148,50 @@ export class BoxRunner {
     const command = ["node", script, "proxy", "--port", String(this.config.proxyPort)];
     if (this.config.allow.length > 0) command.push("--allow-extra", this.config.allow.join(","));
     if (this.localMcp > 0) command.push("--allow-local", String(this.localMcp));
+    // Resolved once the proxy says it listens (its socket then exists for a jail, and its state is
+    // written before `up` writes the box's), or when it ends or does not say so in time.
+    let settle: (() => void) | null = null;
+    const listening = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const heard = (text: string): void => {
+      if (settle !== null && text.includes("listening")) {
+        const done = settle;
+        settle = null;
+        done();
+      }
+    };
     const p = this.api.process.spawn(command, {}, {
       lines: (lines) => {
-        for (const l of lines) this.api.note("box proxy: " + l);
+        for (const l of lines) {
+          this.api.note("box proxy: " + l);
+          heard(l);
+        }
       },
-      error: (text) => this.api.note("box proxy: " + text.trimEnd()),
+      error: (text) => {
+        this.api.note("box proxy: " + text.trimEnd());
+        heard(text);
+      },
+      exit: (code) => {
+        if (this.proxy === p) this.proxy = null;
+        if (settle !== null) {
+          this.api.note("box proxy: ended with code " + String(code) + " before it listened");
+          const done = settle;
+          settle = null;
+          done();
+        }
+      },
     });
     if (!p.started) return Promise.reject(new Error("cannot start the box's proxy"));
     this.proxy = p;
-    return Promise.resolve();
+    this.api.after(PROXY_READY_MS, () => {
+      if (settle === null) return;
+      this.api.note("box proxy: no listening line after " + String(PROXY_READY_MS) + " ms; going on");
+      const done = settle;
+      settle = null;
+      done();
+    });
+    return listening;
   }
 
   private async ready(folder: string, kind: string): Promise<string> {

@@ -132,6 +132,8 @@ const main = async (): Promise<void> => {
   const boxLog = join(boxDir, "calls.jsonl");
   const acpLog = join(boxDir, "acp.jsonl");
   process.env.FAKE_BOX_DIR = boxDir;
+  // A proxy slow to start: the box comes up only once it says it listens, so its state stays the box's.
+  process.env.FAKE_BOX_PROXY_DELAY_MS = "700";
   process.env.FAKE_BOX_LOG = boxLog;
   execFileSync("git", ["init", "-q"], { cwd: folder });
   execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: folder });
@@ -192,6 +194,7 @@ const main = async (): Promise<void> => {
   eq("and no box again", String(afterSecond.filter((x) => x.cmd === "up").length), "1");
   c.model.closeTurn(null);
 
+  delete process.env.FAKE_BOX_PROXY_DELAY_MS;
   const outside = mkdtempSync(join(tmpdir(), "lightcode-task-box-outside-"));
   c.model.openTurn("main", 0, true);
   c.model.block("", "b4", TOOL, "toolu-b4", "Task", "");

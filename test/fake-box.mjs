@@ -81,9 +81,15 @@ if (command === "up") {
 
 if (command === "proxy") {
   record({ cmd: "proxy", args });
-  const state = read();
-  write({ running: state.running, projects: state.projects, proxy: true });
-  say("proxy listening");
+  // FAKE_BOX_PROXY_DELAY_MS: a slow start, the proxy marked and "listening" said only after it.
+  const delay = Number(process.env.FAKE_BOX_PROXY_DELAY_MS || "0");
+  const listen = () => {
+    const state = read();
+    write({ running: state.running, projects: state.projects, proxy: true });
+    say("proxy listening");
+  };
+  if (delay > 0) setTimeout(listen, delay);
+  else listen();
   const stop = () => {
     const now = read();
     write({ running: now.running, projects: now.projects, proxy: false });
@@ -94,6 +100,11 @@ if (command === "proxy") {
   setInterval(() => {}, 1000);
 } else if (command === "ssh" || command === "jail") {
   record({ cmd: command, args });
+  // As the real ones: a run through the proxy needs it listening.
+  if ((args.includes("--forward-proxy") || args.includes("--proxy-port")) && !read().proxy) {
+    say("the proxy socket is missing; start the proxy and run " + command + " again");
+    process.exit(1);
+  }
   let index = args.indexOf("--");
   if (index < 0) index = args.length;
   const words = args.slice(index + 1);
