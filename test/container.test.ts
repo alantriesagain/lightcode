@@ -245,6 +245,57 @@ const main = async (): Promise<void> => {
     eq("opencode's version picks the official tag", verSvc.imageOf("opencode", workspace)?.tag ?? "", "ghcr.io/anomalyco/opencode:1.20.0");
     eq("an unknown agent with only a version is not listed", String(verSvc.listed("other", workspace)), "false");
 
+    // Codex's built-in image: `"codex": {}` is enough, version moves the tag, the Containerfile is
+    // written under the store and built with CODEX_VERSION, and info/loginImage answer.
+    const codexRoot = temp("lightcode-container-codex-");
+    writeFileSync(join(codexRoot, "config.json"), JSON.stringify({ containers: { agents: { codex: {} } } }) + "\n");
+    const codexCfg = new Store(codexRoot).readConfig().containers;
+    const codexSvc = new Container(codexCfg, codexRoot);
+    const codexImg = codexSvc.imageOf("codex", workspace);
+    eq("codex with nothing set resolves to its built-in tag at the default version", codexImg !== null ? codexImg.tag + " " + codexImg.kind + " " + codexImg.version : "", "localhost/lightcode/codex:0.178.0 codex 0.178.0");
+    const codexPrep = codexImg !== null ? codexSvc.prepareArgv(codexImg) : [];
+    const codexFile = join(codexRoot, "containers", "images", "codex", "Containerfile");
+    ok(
+      "codex prepare builds its Containerfile with the version argument",
+      codexPrep[0] === "build" &&
+        valueAfter(codexPrep, "-t") === "localhost/lightcode/codex:0.178.0" &&
+        valueAfter(codexPrep, "-f") === codexFile &&
+        allAfter(codexPrep, "--build-arg").includes("CODEX_VERSION=0.178.0") &&
+        codexPrep[codexPrep.length - 1] === dirname(codexFile),
+    );
+    const codexText = existsSync(codexFile) ? readFileSync(codexFile, "utf8") : "";
+    ok(
+      "the built-in Codex Containerfile is written under the store",
+      codexText.includes("FROM docker.io/library/debian:trixie-slim") &&
+        codexText.includes("ca-certificates curl git ripgrep bubblewrap bash procps") &&
+        codexText.includes("ARG CODEX_VERSION=0.178.0") &&
+        codexText.includes("rust-v${CODEX_VERSION}") &&
+        codexText.includes("codex-${triple}-unknown-linux-musl.tar.gz") &&
+        codexText.includes("/usr/local/bin/codex") &&
+        codexText.includes("codex --version") &&
+        codexText.includes("ENV NO_BROWSER=1"),
+    );
+    ok("codex prepareLine quotes the engine, build and version", codexImg !== null && codexSvc.prepareLine(codexImg).includes("'--build-arg'") && codexSvc.prepareLine(codexImg).includes("'CODEX_VERSION=0.178.0'"));
+    const codexInfo = codexSvc.info("codex", workspace);
+    ok(
+      "codex info answers engine, image and home",
+      codexInfo !== null && codexInfo.engine === "podman" && codexInfo.image === "localhost/lightcode/codex:0.178.0" && codexInfo.home === join(codexRoot, "containers", "homes", "default"),
+    );
+    eq("codex loginImage answers the unlisted built-in too", new Container(new ContainersConfig(), codexRoot).loginImage("codex", workspace)?.tag ?? "", "localhost/lightcode/codex:0.178.0");
+
+    const codexVerRoot = temp("lightcode-container-codex-ver-");
+    writeFileSync(join(codexVerRoot, "config.json"), JSON.stringify({ containers: { agents: { codex: { version: "0.179.0" } } } }) + "\n");
+    const codexVerSvc = new Container(new Store(codexVerRoot).readConfig().containers, codexVerRoot);
+    const codexVerImg = codexVerSvc.imageOf("codex", workspace);
+    const codexVerPrep = codexVerImg !== null ? codexVerSvc.prepareArgv(codexVerImg) : [];
+    ok(
+      "codex's version moves the tag and the build argument",
+      codexVerImg !== null &&
+        codexVerImg.tag === "localhost/lightcode/codex:0.179.0" &&
+        valueAfter(codexVerPrep, "-t") === "localhost/lightcode/codex:0.179.0" &&
+        allAfter(codexVerPrep, "--build-arg").includes("CODEX_VERSION=0.179.0"),
+    );
+
     const buildDir = temp("lightcode-container-build-");
     const buildFile = join(buildDir, "Containerfile");
     writeFileSync(buildFile, "FROM a\n");

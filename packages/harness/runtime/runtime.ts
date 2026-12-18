@@ -12,7 +12,7 @@
 // stops every JS plugin, drops what they added, and evaluates the sources again in a fresh context.
 import { trail } from "@lightstart/lib/log.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Host } from "../host/host.ts";
@@ -720,16 +720,10 @@ export class JsRuntime extends Bridge {
     return new Container(containersSettingOf(store), store !== null ? store.root : Store.defaultRoot());
   }
 
-  /** Whether `image` is present in the engine (`<engine> image exists <tag>`, exit 0), asked once per tag per run and remembered when present. */
+  /** Whether `image` is present in the engine, asked once per tag per run and remembered when present. */
   private imagePresent(svc: Container, image: ContainerImage): boolean {
     if (this.presentImages.has(image.tag)) return true;
-    let present = false;
-    try {
-      const run = spawnSync(svc.setting.engine, ["image", "exists", image.tag], { stdio: "ignore", timeout: 10000 });
-      present = run.status === 0;
-    } catch {
-      present = false;
-    }
+    const present = svc.imagePresent(image);
     if (present) this.presentImages.add(image.tag);
     return present;
   }
@@ -746,16 +740,7 @@ export class JsRuntime extends Bridge {
 
   /** Remove container `name` asynchronously, once its client ended; the result is ignored. */
   private removeContainer(svc: Container, name: string): void {
-    if (name.length === 0) return;
-    const argv = svc.removeArgv(name);
-    if (argv.length === 0) return;
-    try {
-      const child = spawn(argv[0], argv.slice(1), { stdio: "ignore" });
-      child.on("error", () => {});
-      child.unref();
-    } catch {
-      // The engine went away: nothing to remove.
-    }
+    svc.remove(name);
   }
 
   /** Start plugin `owner`'s long-running `command` in `cwd`; its lines, exit and errors go to `onLines`, `onExit`, `onError`. Answers its handle, -1 when it could not start (`onError` hears why). With `scoped`, it runs locked to the session's folders and the config's writable paths (services/scope.ts). With `device`, it runs on that registry device over its shared connection (REMOTE.md, "What crosses a link"). With `container`, it runs inside that agent's container when config.json's containers lists it, and `scoped` is skipped. */
@@ -776,8 +761,7 @@ export class JsRuntime extends Bridge {
         const run = svc.wrap(container, command, this.host.conversation.folders, cwd, this.mcpPort(), this.mcp.configDir);
         const image = svc.imageOf(container, cwd);
         if (image !== null && !this.imagePresent(svc, image)) {
-          const prepare = svc.prepareLine(image);
-          argv = ["sh", "-c", prepare + ' 1>&2 && exec "$@"', "sh"].concat(run.argv);
+          argv = svc.prepareExec(image, run);
           prepareTag = image.tag;
           this.noticePrepare(container, image);
         } else {

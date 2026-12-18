@@ -1,6 +1,6 @@
 # Plan: OpenAI Codex as a lightcode agent, bridged by lightcode itself
 
-Status: planned (2026-12-17). It builds on the container work in PLAN-docker-agents.md. The
+Status: phases 1 and 2 implemented. It builds on the container work in PLAN-docker-agents.md. The
 architecture is fixed: lightcode owns the bridge and there is no third-party adapter, no SDK and no
 npm package wrapping Codex.
 

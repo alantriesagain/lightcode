@@ -13,11 +13,12 @@ import { errorMessage } from "@lightstart/lib/json.ts";
 
 export const matches = (argv: readonly string[]): boolean => argv.includes("--container-login");
 
-/** `--container-login`'s words: the agent, the home name when given, and whether to copy host state. */
+/** `--container-login`'s words: the agent, the home name when given, whether to copy host state, and whether Codex logs in with OPENAI_API_KEY. */
 export class ContainerLoginArgs {
   agent = "";
   home = "";
   copyHost = false;
+  apiKey = false;
 }
 
 export const parseContainerLoginArgs = (argv: readonly string[]): ContainerLoginArgs => {
@@ -42,6 +43,10 @@ export const parseContainerLoginArgs = (argv: readonly string[]): ContainerLogin
       parsed.copyHost = true;
       continue;
     }
+    if (word === "--api-key") {
+      parsed.apiKey = true;
+      continue;
+    }
     if (word.startsWith("--")) throw new Error("unknown option: " + word);
   }
   if (parsed.agent.length === 0) throw new Error("--container-login needs an agent");
@@ -57,6 +62,8 @@ export interface ContainerLoginRunner {
   /** The host's user folder `--copy-host` copies agent state from (homedir() in the mode). */
   hostHome: string;
   store: Store;
+  /** The environment `--api-key` reads OPENAI_API_KEY from (process.env in the mode). */
+  env?: Record<string, string | undefined>;
   /** Run `argv` on the terminal and answer its exit code (127 when it cannot start). */
   exec(argv: string[]): Promise<number>;
 }
@@ -72,6 +79,17 @@ export const runContainerLogin = async (argv: readonly string[], runner: Contain
   if (args.home.length > 0 && homeNameOf(args.home).length === 0) {
     runner.err("--login-home takes a name of letters, digits, underscore, dot and dash");
     return 2;
+  }
+  if (args.apiKey && args.agent !== "codex") {
+    runner.err("--api-key is only for codex");
+    return 2;
+  }
+  if (args.apiKey) {
+    const env = runner.env ?? process.env;
+    if ((env["OPENAI_API_KEY"] ?? "").trim().length === 0) {
+      runner.err("--api-key needs OPENAI_API_KEY in the environment");
+      return 1;
+    }
   }
   const store = runner.store;
   const svc = new Container(containersSettingOf(store), store.root);
@@ -106,13 +124,17 @@ export const runContainerLogin = async (argv: readonly string[], runner: Contain
       runner.err(identity.name + " container-login: " + errorMessage(err, "copy failed"));
       return 1;
     }
+    if (args.agent === "codex") runner.out("The host and the container now share one ChatGPT refresh token; one of them may have to log in again.");
   }
   if (args.agent === "claude") {
     runner.out("In Claude Code, type /login, then /exit when it says you are logged in.");
+  } else if (args.agent === "codex") {
+    if (args.apiKey) runner.out("Logging in with OPENAI_API_KEY from the environment.");
+    else runner.out("Codex prints a URL and a code: open the URL on any device and enter the code.");
   } else if (args.agent !== "opencode") {
     runner.out("Log in with " + args.agent + "'s own login.");
   }
-  const login = svc.loginArgv(args.agent, folder, args.home);
+  const login = svc.loginArgv(args.agent, folder, args.home, args.apiKey);
   if (login.length === 0) {
     runner.err(identity.name + ": could not build the login command for " + args.agent);
     return 1;
@@ -151,5 +173,6 @@ export const main = (argv: readonly string[]): Promise<number> =>
     cwd: process.cwd(),
     hostHome: homedir(),
     store: new Store(Store.defaultRoot()),
+    env: process.env,
     exec: runInherit,
   });

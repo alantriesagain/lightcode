@@ -257,7 +257,7 @@ const HOME_NAME = /^[A-Za-z0-9_.-]+$/;
 export const homeNameOf = (v: unknown): string => (typeof v === "string" && HOME_NAME.test(v) ? v : "");
 
 /** Whether `id` is one of the agents with a built-in container image. */
-const builtinContainerAgent = (id: string): boolean => id === "claude" || id === "opencode";
+const builtinContainerAgent = (id: string): boolean => id === "claude" || id === "opencode" || id === "codex";
 
 /** The mounts list: each a path, an optional `:rw` making it writable; invalid entries are skipped. */
 const containerMountsOf = (v: unknown): ContainerMount[] => {

@@ -47,6 +47,8 @@ const main = async (): Promise<void> => {
   const oldLog = process.env["FAKE_PODMAN_LOG"];
   const oldImages = process.env["FAKE_PODMAN_IMAGES"];
   const oldFail = process.env["FAKE_PODMAN_FAIL_PREPARE"];
+  const oldPath = process.env["PATH"] ?? "";
+  const oldKey = process.env["OPENAI_API_KEY"];
   try {
     const folder = temp("lightcode-login-folder-");
 
@@ -76,6 +78,25 @@ const main = async (): Promise<void> => {
     );
     eq("an unlisted unknown agent does not resolve", String(empty.loginImage("nope", folder)), "null");
     eq("and has no login argv", empty.loginArgv("nope", folder).join(" "), "");
+
+    // Codex resolves unlisted with its built-in image, device-auth login, and the --api-key pipe.
+    const codexArgv = empty.loginArgv("codex", folder);
+    const codexAt = codexArgv.indexOf("--entrypoint");
+    ok(
+      "codex's entrypoint is codex login --device-auth on the built-in image",
+      codexAt >= 0 && codexArgv.slice(codexAt).join(" ") === "--entrypoint codex localhost/lightcode/codex:0.178.0 login --device-auth",
+    );
+    eq("codex loginImage is the built-in tag", empty.loginImage("codex", folder)?.tag ?? "", "localhost/lightcode/codex:0.178.0");
+    const apiArgv = empty.loginArgv("codex", folder, "", true);
+    const apiAt = apiArgv.indexOf("--entrypoint");
+    ok(
+      "codex --api-key runs sh without a tty, passing OPENAI_API_KEY and piping it to codex login",
+      apiArgv.includes("-i") &&
+        !apiArgv.includes("-it") &&
+        allAfter(apiArgv, "-e").includes("OPENAI_API_KEY") &&
+        apiAt >= 0 &&
+        apiArgv.slice(apiAt).join(" ") === '--entrypoint sh localhost/lightcode/codex:0.178.0 -c printf %s "$OPENAI_API_KEY" | codex login --with-api-key',
+    );
 
     // A configured agent: engine, env through, an image override, and `--login-home` overrides the home name.
     const cfgRoot = temp("lightcode-login-cfg-");
@@ -205,6 +226,20 @@ const main = async (): Promise<void> => {
       openLines.some((l: string) => l.startsWith("skip ") && l.includes(join(openSource, ".local", "state", "opencode")) && l.includes("not found")),
     );
 
+    // Codex copies ~/.codex into the container home.
+    const codexSource = temp("lightcode-login-codex-source-");
+    mkdirSync(join(codexSource, ".codex"), { recursive: true });
+    writeFileSync(join(codexSource, ".codex", "auth.json"), "{\"token\":\"v\"}\n");
+    chmodSync(join(codexSource, ".codex", "auth.json"), 0o600);
+    const codexHome = temp("lightcode-login-codex-home-");
+    const codexLines: string[] = [];
+    copyHostState("codex", codexHome, codexSource, (line: string): void => {
+      codexLines.push(line);
+    });
+    eq("codex's .codex folder is copied", readFileSync(join(codexHome, ".codex", "auth.json"), "utf8"), "{\"token\":\"v\"}\n");
+    eq("codex's copied file mode is preserved", String(statSync(join(codexHome, ".codex", "auth.json")).mode & 0o777), String(0o600));
+    ok("the copied codex source is named", codexLines.some((l: string) => l.startsWith("copy ") && l.includes(join(codexSource, ".codex"))));
+
     // The mode refuses an agent that is not containerized, with why, and runs nothing.
     const noneStoreRoot = temp("lightcode-login-none-");
     const noneStore = new Store(noneStoreRoot);
@@ -316,6 +351,141 @@ const main = async (): Promise<void> => {
     eq("a failed prepare exits with its code", String(failCode), "1");
     eq("the login did not run after the failed prepare", String(calls(failLog).filter((c: Logged) => c.args[0] === "run").length), "0");
 
+    // Codex login through fake-podman: device auth prints the URL and code instruction first, and
+    // --api-key pipes OPENAI_API_KEY into codex's stdin without it reaching argv or the log.
+    const apiBin = temp("lightcode-login-api-bin-");
+    const apiOutDir = temp("lightcode-login-api-out-");
+    const apiArgsFile = join(apiOutDir, "args.txt");
+    const apiStdinFile = join(apiOutDir, "stdin.txt");
+    const apiCodex = join(apiBin, "codex");
+    writeFileSync(apiCodex, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"" + apiArgsFile + "\"\ncat > \"" + apiStdinFile + "\"\n");
+    chmodSync(apiCodex, 0o755);
+    process.env["PATH"] = apiBin + ":" + oldPath;
+    const apiLog = join(temp("lightcode-login-api-log-"), "podman.jsonl");
+    const apiImages = join(temp("lightcode-login-api-images-"), "images.txt");
+    writeFileSync(apiImages, "localhost/lightcode/codex:0.178.0\n");
+    process.env["FAKE_PODMAN_LOG"] = apiLog;
+    process.env["FAKE_PODMAN_IMAGES"] = apiImages;
+    const apiStoreRoot = temp("lightcode-login-api-store-");
+    writeFileSync(join(apiStoreRoot, "config.json"), JSON.stringify({ containers: { engine: fakePodman } }) + "\n");
+    const apiStore = new Store(apiStoreRoot);
+    const apiKey = "sk-test-fake-key-123";
+    process.env["OPENAI_API_KEY"] = apiKey;
+    const apiOutLines: string[] = [];
+    const apiRunner: ContainerLoginRunner = {
+      out: (line: string): void => {
+        apiOutLines.push(line);
+      },
+      err: (line: string): void => {
+        apiOutLines.push("err:" + line);
+      },
+      cwd: folder,
+      hostHome: hostSource,
+      store: apiStore,
+      env: { OPENAI_API_KEY: apiKey },
+      exec: (argv: string[]): Promise<number> => {
+        const r = spawnSync(argv[0], argv.slice(1), { stdio: "ignore" });
+        return Promise.resolve(r.status === null ? 1 : r.status);
+      },
+    };
+    const apiCode = await runContainerLogin(["--container-login", "codex", "--api-key"], apiRunner);
+    eq("codex --api-key exits 0", String(apiCode), "0");
+    ok("the instruction says OPENAI_API_KEY comes from the environment", apiOutLines.some((l: string) => l.includes("OPENAI_API_KEY")));
+    eq("the fake key reached codex's stdin", existsSync(apiStdinFile) ? readFileSync(apiStdinFile, "utf8") : "", apiKey);
+    const apiRecordedArgs = existsSync(apiArgsFile) ? readFileSync(apiArgsFile, "utf8") : "";
+    eq("fake codex got login --with-api-key", apiRecordedArgs.split("\n").filter((l: string) => l.length > 0).join(" "), "login --with-api-key");
+    const apiPodman = calls(apiLog);
+    ok(
+      "the podman argv passes -e OPENAI_API_KEY and the stdin pipe, never the key",
+      apiPodman.some((c: Logged) => c.args.includes("-i") && !c.args.includes("-it") && c.args.includes("-e") && c.args.includes("OPENAI_API_KEY") && c.args.includes("--entrypoint") && c.args[c.args.indexOf("--entrypoint") + 1] === "sh") &&
+        !apiPodman.some((c: Logged) => c.args.some((a: string) => a.includes(apiKey))) &&
+        !apiOutLines.some((l: string) => l.includes(apiKey)),
+    );
+
+    const deviceEvents: string[] = [];
+    const deviceRoot = temp("lightcode-login-device-store-");
+    writeFileSync(join(deviceRoot, "config.json"), JSON.stringify({ containers: { engine: fakePodman } }) + "\n");
+    const deviceStore = new Store(deviceRoot);
+    const deviceRunner: ContainerLoginRunner = {
+      out: (line: string): void => {
+        deviceEvents.push("out:" + line);
+      },
+      err: (line: string): void => {
+        deviceEvents.push("err:" + line);
+      },
+      cwd: folder,
+      hostHome: codexSource,
+      store: deviceStore,
+      exec: (argv: string[]): Promise<number> => {
+        deviceEvents.push("exec:" + argv.join(" "));
+        return Promise.resolve(0);
+      },
+    };
+    const deviceCode = await runContainerLogin(["--container-login", "codex", "--copy-host"], deviceRunner);
+    eq("codex device login with --copy-host exits 0", String(deviceCode), "0");
+    ok(
+      "the device login instruction is printed before running codex login --device-auth",
+      deviceEvents.some((l: string) => l === "out:Codex prints a URL and a code: open the URL on any device and enter the code.") &&
+        deviceEvents.some(
+          (l: string) =>
+            l.startsWith("exec:") &&
+            l.endsWith("--entrypoint codex localhost/lightcode/codex:0.178.0 login --device-auth") &&
+            deviceEvents.indexOf(l) > deviceEvents.indexOf("out:Codex prints a URL and a code: open the URL on any device and enter the code."),
+        ),
+    );
+    ok(
+      "--copy-host copies .codex and prints the shared refresh token note",
+      existsSync(join(deviceRoot, "containers", "homes", "default", ".codex", "auth.json")) &&
+        deviceEvents.some((l: string) => l === "out:The host and the container now share one ChatGPT refresh token; one of them may have to log in again."),
+    );
+
+    // Another agent cannot use --api-key, and an empty key is refused before anything starts.
+    const refusedOut: string[] = [];
+    let refusedExec = 0;
+    const refusedRunner: ContainerLoginRunner = {
+      out: (line: string): void => {
+        refusedOut.push(line);
+      },
+      err: (line: string): void => {
+        refusedOut.push("err:" + line);
+      },
+      cwd: folder,
+      hostHome: hostSource,
+      store: apiStore,
+      env: { OPENAI_API_KEY: apiKey },
+      exec: (): Promise<number> => {
+        refusedExec++;
+        return Promise.resolve(0);
+      },
+    };
+    const otherCode = await runContainerLogin(["--container-login", "claude", "--api-key"], refusedRunner);
+    eq("--api-key is refused for another agent", String(otherCode), "2");
+    ok("the refusal says --api-key is only for codex", refusedOut.some((l: string) => l.includes("only for codex")));
+    const emptyOut: string[] = [];
+    let emptyExec = 0;
+    const emptyRunner: ContainerLoginRunner = {
+      out: (line: string): void => {
+        emptyOut.push(line);
+      },
+      err: (line: string): void => {
+        emptyOut.push("err:" + line);
+      },
+      cwd: folder,
+      hostHome: hostSource,
+      store: apiStore,
+      env: {},
+      exec: (): Promise<number> => {
+        emptyExec++;
+        return Promise.resolve(0);
+      },
+    };
+    const emptyCode = await runContainerLogin(["--container-login", "codex", "--api-key"], emptyRunner);
+    eq("an empty OPENAI_API_KEY is refused", String(emptyCode), "1");
+    ok(
+      "the refusal names OPENAI_API_KEY and nothing starts",
+      emptyOut.some((l: string) => l.includes("OPENAI_API_KEY")) && refusedExec === 0 && emptyExec === 0,
+    );
+
     const claudeOut: string[] = [];
     const claudeRunner: ContainerLoginRunner = {
       out: (line: string): void => {
@@ -351,6 +521,9 @@ const main = async (): Promise<void> => {
     else process.env["FAKE_PODMAN_IMAGES"] = oldImages;
     if (oldFail === undefined) delete process.env["FAKE_PODMAN_FAIL_PREPARE"];
     else process.env["FAKE_PODMAN_FAIL_PREPARE"] = oldFail;
+    process.env["PATH"] = oldPath;
+    if (oldKey === undefined) delete process.env["OPENAI_API_KEY"];
+    else process.env["OPENAI_API_KEY"] = oldKey;
     for (const dir of roots) rmSync(dir, { recursive: true, force: true });
   }
   done();

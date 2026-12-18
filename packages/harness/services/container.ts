@@ -18,6 +18,9 @@ export const CLAUDE_DEFAULT_VERSION = "2.1.282";
 /** The version of opencode the official image uses when the setting names none. */
 export const OPENCODE_DEFAULT_VERSION = "1.19.5";
 
+/** The version of Codex the built-in image installs when the setting names none. */
+export const CODEX_DEFAULT_VERSION = "0.178.0";
+
 /** The Dockerfile lightcode builds the built-in Claude image from (the spike's, built and run). */
 export const CLAUDE_DOCKERFILE = [
   "FROM docker.io/library/debian:trixie-slim",
@@ -25,6 +28,19 @@ export const CLAUDE_DOCKERFILE = [
   "RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep bash procps && rm -rf /var/lib/apt/lists/*",
   'RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION" && cp -L /root/.local/bin/claude /usr/local/bin/claude && rm -rf /root/.local /root/.claude /root/.claude.json',
   "ENV DISABLE_AUTOUPDATER=1",
+  "",
+].join("\n");
+
+/** The Containerfile lightcode builds the built-in Codex image from: Debian slim and the official musl release binary. */
+export const CODEX_DOCKERFILE = [
+  "FROM docker.io/library/debian:trixie-slim",
+  "ARG CODEX_VERSION=0.178.0",
+  "RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep bubblewrap bash procps && rm -rf /var/lib/apt/lists/*",
+  'RUN set -eu; arch="$(uname -m)"; case "$arch" in x86_64|amd64) triple=x86_64;; aarch64|arm64) triple=aarch64;; *) echo "unsupported architecture $arch" >&2; exit 1;; esac; \\',
+  '    curl -fsSL -o /tmp/codex.tgz "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-${triple}-unknown-linux-musl.tar.gz"; \\',
+  '    tar -xzf /tmp/codex.tgz -C /tmp; install -m 0755 "/tmp/codex-${triple}-unknown-linux-musl" /usr/local/bin/codex; \\',
+  '    rm -f /tmp/codex.tgz "/tmp/codex-${triple}-unknown-linux-musl"; codex --version',
+  "ENV NO_BROWSER=1",
   "",
 ].join("\n");
 
@@ -46,7 +62,7 @@ export class ContainerRun {
   }
 }
 
-/** How an image is made: "pull" (a tag), "build" (a Containerfile with its context folder), or "claude" (the built-in Dockerfile at a version). */
+/** How an image is made: "pull" (a tag), "build" (a Containerfile with its context folder), or "claude"/"codex" (a built-in Dockerfile/Containerfile at a version). */
 export class ContainerImage {
   readonly tag: string;
   readonly kind: string;
@@ -149,6 +165,7 @@ export const hostStateCopies = (agentId: string, home: string, sourceRoot: strin
   const paths: string[] = [];
   if (agentId === "claude") paths.push(".claude", ".claude.json");
   else if (agentId === "opencode") paths.push(".local/share/opencode", ".config/opencode", ".local/state/opencode");
+  else if (agentId === "codex") paths.push(".codex");
   const out: HostStateCopy[] = [];
   for (const rel of paths) out.push(new HostStateCopy(join(sourceRoot, rel), join(home, rel)));
   return out;
@@ -287,6 +304,10 @@ export class Container {
       const version = agent.version.length > 0 ? agent.version : OPENCODE_DEFAULT_VERSION;
       return new ContainerImage("ghcr.io/anomalyco/opencode:" + version, "pull", "", "", "");
     }
+    if (agent.id === "codex") {
+      const version = agent.version.length > 0 ? agent.version : CODEX_DEFAULT_VERSION;
+      return new ContainerImage("localhost/lightcode/codex:" + version, "codex", "", "", version);
+    }
     return null;
   }
 
@@ -331,7 +352,7 @@ export class Container {
   private loginAgentOf(agentId: string, folder: string): ContainerAgent | null {
     const listed = this.resolved(agentId, folder);
     if (listed !== null) return listed;
-    if (agentId === "claude" || agentId === "opencode") return new ContainerAgent(agentId, "", "", "", [], "");
+    if (agentId === "claude" || agentId === "opencode" || agentId === "codex") return new ContainerAgent(agentId, "", "", "", [], "");
     return null;
   }
 
@@ -362,20 +383,27 @@ export class Container {
     return { engine: this.setting.engine, image: image.tag, home: existsSync(path) ? realPath(path) : path };
   }
 
-  /** The argv that logs `agentId` in for `folder` on its terminal: the home as $HOME and workdir, the setting's env, the agent's login program. */
-  loginArgv(agentId: string, folder: string, homeOverride = ""): string[] {
+  /** The argv that logs `agentId` in for `folder` on its terminal: the home as $HOME and workdir, the setting's env, the agent's login program; `apiKey` feeds OPENAI_API_KEY to `codex login --with-api-key` on stdin. */
+  loginArgv(agentId: string, folder: string, homeOverride = "", apiKey = false): string[] {
     const agent = this.loginAgentOf(agentId, folder);
     const image = this.loginImage(agentId, folder);
     if (agent === null || image === null) return [];
     const home = this.loginHomeOf(agentId, folder, homeOverride);
-    const args: string[] = [this.setting.engine, "run", "-it", "--rm", "--init", "--userns=keep-id", "-e", "HOME=" + home, "-v", home + ":" + home, "-w", home];
+    const args: string[] = [this.setting.engine, "run", apiKey ? "-i" : "-it", "--rm", "--init", "--userns=keep-id", "-e", "HOME=" + home, "-v", home + ":" + home, "-w", home];
     for (const env of this.setting.env) args.push("-e", env);
+    if (apiKey) args.push("-e", "OPENAI_API_KEY");
     let program = agentId;
     if (agentId === "claude") program = "claude";
     else if (agentId === "opencode") program = "opencode";
+    else if (agentId === "codex") program = agent.command.length > 0 ? agent.command[0] : "codex";
     else if (agent.command.length > 0) program = agent.command[0];
+    if (agentId === "codex" && apiKey) {
+      args.push("--entrypoint", "sh", image.tag, "-c", 'printf %s "$OPENAI_API_KEY" | codex login --with-api-key');
+      return args;
+    }
     args.push("--entrypoint", program, image.tag);
     if (agentId === "opencode") args.push("auth", "login");
+    else if (agentId === "codex") args.push("login", "--device-auth");
     return args;
   }
 
@@ -399,7 +427,7 @@ export class Container {
     return { engine: this.setting.engine, image: image.tag, home: existsSync(path) ? realPath(path) : path };
   }
 
-  /** The argv that prepares `image`: pull it, or build it (the built-in Dockerfile written to the store for Claude). */
+  /** The argv that prepares `image`: pull it, or build it (the built-in Dockerfile written to the store for Claude, Containerfile for Codex). */
   prepareArgv(image: ContainerImage): string[] {
     if (image.kind === "pull") return ["pull", image.tag];
     if (image.kind === "claude") {
@@ -408,6 +436,13 @@ export class Container {
       const file = join(dir, "Dockerfile");
       writeFileSync(file, CLAUDE_DOCKERFILE);
       return ["build", "-t", image.tag, "-f", file, "--build-arg", "CLAUDE_VERSION=" + image.version, dir];
+    }
+    if (image.kind === "codex") {
+      const dir = join(this.root, "containers", "images", "codex");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "Containerfile");
+      writeFileSync(file, CODEX_DOCKERFILE);
+      return ["build", "-t", image.tag, "-f", file, "--build-arg", "CODEX_VERSION=" + image.version, dir];
     }
     if (image.kind === "build") return ["build", "-t", image.tag, "-f", image.file, image.context];
     return [];
@@ -424,6 +459,13 @@ export class Container {
     const args = this.prepareArgv(image);
     if (args.length === 0) return "";
     return [this.setting.engine].concat(args).map(quote).join(" ");
+  }
+
+  /** `run`'s argv behind a shell that prepares `image` first (`prepareLine 1>&2 && exec "$@"`). */
+  prepareExec(image: ContainerImage, run: ContainerRun): string[] {
+    const prepare = this.prepareLine(image);
+    if (prepare.length === 0) return run.argv;
+    return ["sh", "-c", prepare + ' 1>&2 && exec "$@"', "sh"].concat(run.argv);
   }
 
   /** The container's flags up to `-w`, with the name it was given. */
@@ -509,6 +551,20 @@ export class Container {
   /** The argv that removes container `name` and what it runs. */
   removeArgv(name: string): string[] {
     return [this.setting.engine, "rm", "-f", name];
+  }
+
+  /** Remove container `name` asynchronously, once its client ended; the result is ignored. */
+  remove(name: string): void {
+    if (name.length === 0) return;
+    const argv = this.removeArgv(name);
+    if (argv.length === 0) return;
+    try {
+      const child = spawn(argv[0], argv.slice(1), { stdio: "ignore" });
+      child.on("error", () => {});
+      child.unref();
+    } catch {
+      // The engine went away: nothing to remove.
+    }
   }
 
   /**

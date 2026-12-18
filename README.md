@@ -192,6 +192,10 @@ section with the command that starts it (`"gemini": {"command": ["gemini", "--ex
 `codex` is lightcode's own bridge: `lightcode --agent codex` starts `lightcode --codex-acp`, which
 speaks ACP to lightcode and runs the official `codex` CLI's `app-server` over JSON-RPC on the host.
 On the host it needs `codex` on PATH and logged in (`codex login`, or `codex login --with-api-key`).
+With `containers.agents.codex` set for the folder, the bridge stays on the host and runs
+`codex app-server` in the built-in Codex container image, so the host needs neither Codex nor node;
+the login is in the container (`lightcode --container-login codex`). `codex` is selected with
+`--agent codex`.
 `LIGHTCODE_CODEX` (or `--codex <program>` on `lightcode --codex-acp`) names another Codex program.
 Their turns, calls with their diffs, plans, permissions (answered in the request panel), modes and
 sessions show as Claude Code's do; titles Claude writes are for Claude Code's sessions only. An ACP
@@ -459,22 +463,23 @@ Its code is `@lightstart/harness`'s `light-agent/` at `packages/harness/light-ag
 
 ## Agents in containers
 
-A `containers` section of the user's `config.json` runs Claude Code and opencode inside rootless
-Podman containers instead of from binaries on the host. The host needs neither CLI installed. An
-agent in a container sees only the session's folders, its container home and lightcode's MCP server
-port. Each agent keeps its state in a home under `~/.lightcode/containers/homes/<name>/`, mounted as
-the agent's `$HOME` at its own host path. Claude Code's home holds `.claude/` and `.claude.json`,
-with its credentials, sessions, settings and skills; opencode's holds `.local/share/opencode`,
-`.config/opencode` and `.local/state/opencode`, with its credentials and session store.
+A `containers` section of the user's `config.json` runs Claude Code, opencode and Codex inside
+rootless Podman containers instead of from binaries on the host. The host needs none of their CLIs
+installed. An agent in a container sees only the session's folders, its container home and
+lightcode's MCP server port. Each agent keeps its state in a home under
+`~/.lightcode/containers/homes/<name>/`, mounted as the agent's `$HOME` at its own host path. Claude
+Code's home holds `.claude/` and `.claude.json`, with its credentials, sessions, settings and skills;
+opencode's holds `.local/share/opencode`, `.config/opencode` and `.local/state/opencode`, with its
+credentials and session store; Codex's holds `.codex`, with its auth, config, sessions and skills.
 
 The setting is read from the user's own `~/.lightcode/config.json` only, never a project's
 `.lightcode/config.json`, because an agent can edit its project and a project must not change its
-own mounts, homes or whether an agent is containerized. A minimal setting lists the two agents:
+own mounts, homes or whether an agent is containerized. A minimal setting lists the three agents:
 
 ```json
 {
   "containers": {
-    "agents": { "claude": {}, "opencode": {} }
+    "agents": { "claude": {}, "opencode": {}, "codex": {} }
   }
 }
 ```
@@ -489,11 +494,12 @@ The fields of `containers`:
   leading `~` is the home folder.
 - `approval`: the approval mode a containerized session starts in, `ask`, `auto` or `full`; `full`
   by default. `/approval` still changes it.
-- `agents`: the agents that run in a container, keyed by the agent's id (`claude`, `opencode`, or an
-  `plugins.acp.agents` id). Each entry takes `image` (a tag to pull), `build` (a Containerfile path,
-  `~` for the home folder, built and tagged), `version` (for Claude Code's built-in image and
-  opencode's official image), `command` (the program inside the container when the image names it
-  otherwise, or another agent's program and arguments), and `home` (the home name).
+- `agents`: the agents that run in a container, keyed by the agent's id (`claude`, `opencode`,
+  `codex`, or an `plugins.acp.agents` id). Each entry takes `image` (a tag to pull), `build` (a
+  Containerfile path, `~` for the home folder, built and tagged), `version` (for Claude Code's
+  built-in image, opencode's official image and Codex's built-in image), `command` (the program
+  inside the container when the image names it otherwise, or another agent's program and
+  arguments), and `home` (the home name).
 - `projects`: entries keyed by a project folder (or a leading `~` path), the longest match applying
   to a folder inside it. Each takes its own `home`, its own `mounts` added to the global ones, and
   `agents` whose fields override the global agent's field by field (image, build and version as one
@@ -506,21 +512,29 @@ the global `home`, then `default`. Several homes keep several accounts or uses a
 Without an image, build or version, `claude` uses lightcode's own image, a Debian image with
 Claude Code's native installer at a pinned version, built under `~/.lightcode/containers/images/claude`
 on first use and tagged `localhost/lightcode/claude:<version>`. `opencode` uses its official image,
-`ghcr.io/anomalyco/opencode:<version>`, pulled on first use. A `build` entry is tagged from a hash of
+`ghcr.io/anomalyco/opencode:<version>`, pulled on first use. `codex` uses lightcode's own image, a
+Debian image with the official musl `codex` binary at a pinned version, built under
+`~/.lightcode/containers/images/codex` on first use and tagged `localhost/lightcode/codex:<version>`.
+It includes `bubblewrap`, so Codex's sandbox runs inside rootless Podman. Only `codex app-server`
+runs in the container; the bridge stays on the host. A `build` entry is tagged from a hash of
 its Containerfile, so editing the file builds a new image. The first use of an image posts a notice
 while it is pulled or built.
 
-`lightcode --container-login <agent> [--login-home <name>] [--copy-host]` logs an agent's home in on the
-terminal and exits. It resolves the agent for the current folder as the app does (`claude` and
-`opencode` resolve with their built-in defaults before the setting lists them), prints the agent,
-image and home, and prepares the image when it is missing, exiting with the prepare's code if it
-fails. With `--copy-host`, it first copies the host's own state into the home without overwriting
-anything already there, naming each skipped target and each missing source, and printing each
-source's size first: for Claude Code `~/.claude` and `~/.claude.json`, for opencode
-`~/.local/share/opencode`, `~/.config/opencode` and `~/.local/state/opencode`. It then runs the login
-with the terminal attached: `claude`, after printing to type `/login` and then `/exit`; `opencode
-auth login`; or another agent's configured program with its own login. The mode exits with the
-engine's code.
+`lightcode --container-login <agent> [--login-home <name>] [--copy-host] [--api-key]` logs an agent's
+home in on the terminal and exits. It resolves the agent for the current folder as the app does
+(`claude`, `opencode` and `codex` resolve with their built-in defaults before the setting lists
+them), prints the agent, image and home, and prepares the image when it is missing, exiting with the
+prepare's code if it fails. With `--copy-host`, it first copies the host's own state into the home
+without overwriting anything already there, naming each skipped target and each missing source, and
+printing each source's size first: for Claude Code `~/.claude` and `~/.claude.json`, for opencode
+`~/.local/share/opencode`, `~/.config/opencode` and `~/.local/state/opencode`, for Codex `~/.codex`.
+It then runs the login with the terminal attached: `claude`, after printing to type `/login` and then
+`/exit`; `opencode auth login`; `codex login --device-auth`, after printing that Codex shows a URL and
+a code to open on any device; or another agent's configured program with its own login. `--api-key`
+is for Codex only: it reads `OPENAI_API_KEY` from the environment and pipes it into
+`codex login --with-api-key` on stdin. With `--copy-host` for Codex, the host and the container share
+one ChatGPT refresh token, so one of them may have to log in again. The mode exits with the engine's
+code.
 
 A Task subagent whose target agent is containerized runs in that agent's container instead of a box,
 with the same folders and MCP server.

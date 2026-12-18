@@ -1,13 +1,15 @@
 // OpenAI Codex served as an ACP agent by lightcode's own bridge: ACP on stdio in, `codex app-server`
 // JSON-RPC out. The child starts on the first session/new and is shared by the bridge's sessions;
-// the ACP session id is the Codex thread id. This is phase 1 (host chat): thread start/read/list/
-// resume/fork, turns, item and notification mapping, command and file-change approvals, cancel,
-// child exit, logging and the trail.
+// the ACP session id is the Codex thread id. On the host it runs `codex app-server` from PATH; when
+// the user's containers setting lists codex for the folder, the bridge stays on the host and runs
+// app-server inside the built-in Codex image.
 import { spawn, type ChildProcess } from "node:child_process";
 import { errorMessage, listOf, listText, num, objectText, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { AcpServer, Incoming } from "@lightstart/harness/light-agent/acp/server.ts";
 import { identity } from "@lightstart/harness/identity.ts";
+import { Container, ContainerImage, containersSettingOf } from "@lightstart/harness/services/container.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import { BUILD_VERSION } from "../runtime/build-info.ts";
 
 /** The Codex version whose app-server protocol the bridge speaks. */
@@ -21,8 +23,19 @@ export class CodexAcpOptions {
   folder = "";
   /** Arguments after `app-server` (a test points the fake at a fixture or scenario). */
   extraArgs: string[] = [];
-  /** The store root (phase 2's container setting); kept for the mode's shape. */
+  /** The store root for the containers setting ("" uses Store.defaultRoot()). */
   storeRoot = "";
+}
+
+/** What `session/new` (or whichever request starts the child) adds to the container: extra folders and lightcode's MCP port. */
+class ChildContext {
+  readonly folders: string[];
+  readonly mcpPort: number;
+
+  constructor(folders: string[], mcpPort: number) {
+    this.folders = folders;
+    this.mcpPort = mcpPort;
+  }
 }
 
 /** A word quoted for `sh -c`. */
@@ -166,6 +179,12 @@ export class CodexAcpBridge {
   private bridgeFolder = "";
   private killTimer: ReturnType<typeof setTimeout> | null = null;
   private closing = false;
+  /** The child runs in a container: its service, container name and the prepare notice sent once per tag. */
+  private containerSvc: Container | null = null;
+  private containerName = "";
+  private containerized = false;
+  private containerSwept = false;
+  private readonly containerNotices = new Set<string>();
   /** The bridge is closed (by close or after its child exited). */
   closed = false;
   /** Where the bridge's log lines go (the mode's log); "" drops them. */
@@ -183,10 +202,11 @@ export class CodexAcpBridge {
     this.server.listen();
   }
 
-  /** End the child and drop its container (when one is used; phase 2). */
+  /** End the child and drop its container (when one is used). */
   close(): void {
     this.closed = true;
     this.closing = true;
+    this.removeContainer();
     const child = this.child;
     if (child !== null) {
       try {
@@ -263,7 +283,7 @@ export class CodexAcpBridge {
 
   // ---- the child: spawn, JSON-RPC, exit ----
 
-  private async ensureChild(folder: string): Promise<void> {
+  private async ensureChild(folder: string, context: ChildContext): Promise<void> {
     const where = folder.length > 0 ? folder : this.options.folder.length > 0 ? this.options.folder : process.cwd();
     if (this.initialized && this.child !== null) {
       this.checkFolder(where);
@@ -275,7 +295,7 @@ export class CodexAcpBridge {
       return;
     }
     this.bridgeFolder = where;
-    this.starting = this.startChild(where);
+    this.starting = this.startChild(where, context);
     try {
       await this.starting;
     } finally {
@@ -289,8 +309,8 @@ export class CodexAcpBridge {
     }
   }
 
-  private async startChild(folder: string): Promise<void> {
-    this.spawnChild(folder);
+  private async startChild(folder: string, context: ChildContext): Promise<void> {
+    this.spawnChild(folder, context);
     const params = jsonObject([
       field("clientInfo", jsonObject([field("name", jstr(identity.name)), field("title", jstr(identity.name)), field("version", jstr(BUILD_VERSION))])),
       field("capabilities", jsonObject([field("experimentalApi", "true"), field("requestAttestation", "false")])),
@@ -302,14 +322,27 @@ export class CodexAcpBridge {
     this.initialized = true;
   }
 
-  private spawnChild(folder: string): void {
-    const given = this.options.executable.length > 0 ? this.options.executable : (process.env["LIGHTCODE_CODEX"] ?? "");
-    const executable = given.length > 0 ? given : "codex";
-    const args: string[] = ["app-server"];
-    for (const arg of this.options.extraArgs) args.push(arg);
-    const line = "cd " + quote(folder) + " && exec env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CODEX_SANDBOX -u CODEX_SANDBOX_NETWORK_DISABLED " + [executable, ...args].map(quote).join(" ");
-    this.note("codex-acp: child " + executable + " app-server in " + folder + (this.options.extraArgs.length > 0 ? " " + this.options.extraArgs.join(" ") : ""));
-    const child = spawn("sh", ["-c", line], { stdio: ["pipe", "pipe", "pipe"] });
+  /** Say once per tag that `image` is being prepared for its first use. */
+  private noticeImage(image: ContainerImage): void {
+    if (this.containerNotices.has(image.tag)) return;
+    this.containerNotices.add(image.tag);
+    const verb = image.kind === "pull" ? "pulling" : "building";
+    const message = verb + " the codex image " + image.tag + " (its first use; Codex starts when it is done)";
+    this.note("codex-acp: " + message);
+    this.server.notify("_lightcode/ui", jsonObject([field("sessionId", jstr("")), field("method", jstr("notify")), field("notifyType", jstr("info")), field("message", jstr(message))]));
+  }
+
+  /** Remove the child's container asynchronously once, when its client exits or the bridge closes. */
+  private removeContainer(): void {
+    if (this.containerSvc === null || this.containerName.length === 0) return;
+    const svc = this.containerSvc;
+    const name = this.containerName;
+    this.containerName = "";
+    svc.remove(name);
+  }
+
+  /** Add the child's stdout/stderr and exit handlers. */
+  private watchChild(child: ChildProcess): void {
     this.child = child;
     this.childBuffer = "";
     this.childStderr = "";
@@ -345,6 +378,43 @@ export class CodexAcpBridge {
         trail.leave(at);
       }
     });
+  }
+
+  private spawnChild(folder: string, context: ChildContext): void {
+    const store = new Store(this.options.storeRoot.length > 0 ? this.options.storeRoot : Store.defaultRoot());
+    const svc = new Container(containersSettingOf(store), store.root);
+    if (svc.listed("codex", folder)) {
+      if (!this.containerSwept) {
+        this.containerSwept = true;
+        svc.sweep();
+      }
+      const image = svc.imageOf("codex", folder);
+      const command = ["codex", "app-server"];
+      for (const arg of this.options.extraArgs) command.push(arg);
+      const run = svc.wrap("codex", command, context.folders, folder, context.mcpPort, "");
+      if (image !== null && run.name.length > 0) {
+        this.containerized = true;
+        this.containerSvc = svc;
+        this.containerName = run.name;
+        let argv = run.argv;
+        if (!svc.imagePresent(image)) {
+          argv = svc.prepareExec(image, run);
+          this.noticeImage(image);
+        }
+        this.note("codex-acp: child in container " + run.name + " image " + image.tag + " in " + folder + (this.options.extraArgs.length > 0 ? " " + this.options.extraArgs.join(" ") : ""));
+        const child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "pipe"] });
+        this.watchChild(child);
+        return;
+      }
+    }
+    const given = this.options.executable.length > 0 ? this.options.executable : (process.env["LIGHTCODE_CODEX"] ?? "");
+    const executable = given.length > 0 ? given : "codex";
+    const args: string[] = ["app-server"];
+    for (const arg of this.options.extraArgs) args.push(arg);
+    const line = "cd " + quote(folder) + " && exec env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CODEX_SANDBOX -u CODEX_SANDBOX_NETWORK_DISABLED " + [executable, ...args].map(quote).join(" ");
+    this.note("codex-acp: child " + executable + " app-server in " + folder + (this.options.extraArgs.length > 0 ? " " + this.options.extraArgs.join(" ") : ""));
+    const child = spawn("sh", ["-c", line], { stdio: ["pipe", "pipe", "pipe"] });
+    this.watchChild(child);
   }
 
   private drainStderr(): void {
@@ -438,6 +508,7 @@ export class CodexAcpBridge {
 
   /** The child ended or failed to start: fail calls, refuse prompts, cancel approvals, clear sessions. */
   private childGone(message: string, code: number): void {
+    this.removeContainer();
     if (this.child === null && !this.initialized && this.sessions.size === 0 && this.childPending.size === 0 && this.approvals.size === 0 && !this.closing) {
       // Already handled (error followed by close).
       return;
@@ -487,6 +558,7 @@ export class CodexAcpBridge {
   // ---- auth, models, config ----
 
   private loginMessage(): string {
+    if (this.containerized) return "Codex is not logged in. Run `lightcode --container-login codex` (device code), or `lightcode --container-login codex --api-key` with OPENAI_API_KEY.";
     return "Codex is not logged in. Run `codex login` (device/browser login), or `codex login --with-api-key`.";
   }
 
@@ -507,8 +579,8 @@ export class CodexAcpBridge {
   }
 
   /** Ensure the child is initialized and read auth and models once (auth again after account/updated). */
-  private async prepare(folder: string, refuseSignedOut: boolean): Promise<void> {
-    await this.ensureChild(folder);
+  private async prepare(folder: string, refuseSignedOut: boolean, context: ChildContext): Promise<void> {
+    await this.ensureChild(folder, context);
     if (!this.authChecked || this.authStale) {
       const result = await this.childCall("account/read", "{}");
       const record = recordOf(result);
@@ -649,11 +721,35 @@ export class CodexAcpBridge {
     return this.options.folder.length > 0 ? this.options.folder : process.cwd();
   }
 
+  /** The extra folders and lightcode MCP port a session call gives the child's container. */
+  private contextOf(params: Record<string, unknown> | null): ChildContext {
+    const folders: string[] = [];
+    if (params !== null) for (const value of listOf(params["additionalDirectories"])) {
+      const path = str(value);
+      if (path.length > 0) folders.push(path);
+    }
+    let mcpPort = 0;
+    if (params !== null) {
+      for (const value of listOf(params["mcpServers"])) {
+        const server = recordOf(value);
+        if (server === null || str(server["type"]) !== "http" || str(server["name"]) !== identity.mcpServer) continue;
+        const url = str(server["url"]);
+        const colon = url.lastIndexOf(":");
+        if (colon < 0) continue;
+        const slash = url.indexOf("/", colon);
+        const port = Number(url.slice(colon + 1, slash > 0 ? slash : url.length));
+        if (Number.isFinite(port) && port > 0) mcpPort = port;
+        break;
+      }
+    }
+    return new ChildContext(folders, mcpPort);
+  }
+
   private async newSession(m: Incoming): Promise<void> {
     try {
       const params = recordOf(m.params);
       const folder = this.folderOf(params);
-      await this.prepare(folder, true);
+      await this.prepare(folder, true, this.contextOf(params));
       const model = this.defaultModel();
       if (model === null) throw new Error("Codex offered no models");
       const t = new CodexThread("", folder);
@@ -708,7 +804,7 @@ export class CodexAcpBridge {
       const folder = this.folderOf(params);
       const id = params !== null ? str(params["sessionId"]) : "";
       if (id.length === 0) throw new Error("session/resume needs a sessionId");
-      await this.prepare(folder, true);
+      await this.prepare(folder, true, this.contextOf(params));
       const servers = params !== null ? listOf(params["mcpServers"]) : [];
       const config = this.mcpConfigText(servers);
       const placeholder = new CodexThread(id, folder);
@@ -729,7 +825,7 @@ export class CodexAcpBridge {
       const folder = this.folderOf(params);
       const id = params !== null ? str(params["sessionId"]) : "";
       if (id.length === 0) throw new Error("session/load needs a sessionId");
-      await this.prepare(folder, true);
+      await this.prepare(folder, true, this.contextOf(params));
       const read = await this.childCall("thread/read", jsonObject([field("threadId", jstr(id)), field("includeTurns", "true")]));
       const readThread = recordOf(recordOf(read)?.["thread"]);
       if (readThread === null) throw new Error("Codex returned no thread " + id);
@@ -763,7 +859,7 @@ export class CodexAcpBridge {
     try {
       const params = recordOf(m.params);
       const folder = this.folderOf(params);
-      await this.prepare(folder, false);
+      await this.prepare(folder, false, this.contextOf(params));
       const sessions: string[] = [];
       let cursor: string | null = null;
       let capped = false;
@@ -811,7 +907,7 @@ export class CodexAcpBridge {
       if (parentId.length === 0) throw new Error("session/fork needs a sessionId");
       const parent = this.sessions.get(parentId);
       const folder = this.folderOf(params);
-      await this.prepare(folder, true);
+      await this.prepare(folder, true, this.contextOf(params));
       const servers = params !== null ? listOf(params["mcpServers"]) : [];
       const config = this.mcpConfigText(servers);
       const placeholder = new CodexThread(parentId, folder);
