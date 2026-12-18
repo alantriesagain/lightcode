@@ -52,29 +52,37 @@ export class ScopeConfig {
   rules: string[] = [];
 }
 
-/** An agent that runs in a container: its image, the program inside it when it is not the image's, and the home it uses ("" to inherit the container's). */
+/** An agent that runs in a container: an image to pull, a Containerfile to build, or a built-in version (each "" when not set), the program inside it when it is not the image's, and the home it uses ("" to inherit). */
 export class ContainerAgent {
   readonly id: string;
   readonly image: string;
+  readonly build: string;
+  readonly version: string;
   readonly command: string[];
   readonly home: string;
 
-  constructor(id: string, image: string, command: string[], home: string) {
+  constructor(id: string, image: string, build: string, version: string, command: string[], home: string) {
     this.id = id;
     this.image = image;
+    this.build = build;
+    this.version = version;
     this.command = command;
     this.home = home;
   }
 }
 
-/** A project folder (or a folder inside it) that uses home `home`. */
-export class ContainerHome {
+/** A project folder (and every folder inside it): its home ("" for none), the mounts it adds to the global ones, and the agents it adds or overrides field by field. */
+export class ContainerProject {
   readonly folder: string;
   readonly home: string;
+  readonly mounts: ContainerMount[];
+  readonly agents: ContainerAgent[];
 
-  constructor(folder: string, home: string) {
+  constructor(folder: string, home: string, mounts: ContainerMount[], agents: ContainerAgent[]) {
     this.folder = folder;
     this.home = home;
+    this.mounts = mounts;
+    this.agents = agents;
   }
 }
 
@@ -91,18 +99,18 @@ export class ContainerMount {
 
 /**
  * config.json's "containers": whether agents run inside rootless Podman containers, and how. `engine`
- * is the engine program, `home` the default home name and `homes` the folder-to-home choices (`~`
- * is the home folder), `env` the host variables passed in, `mounts` the extra folders, `approval`
- * the mode a session starts in when its agent runs in a container, and `agents` the agents that do.
+ * is the engine program, `home` the default home name, `env` the host variables passed in, `mounts`
+ * the extra folders, `approval` the mode a session starts in when its agent runs in a container,
+ * `agents` the agents that do, and `projects` the per-folder sections (a longer matching folder wins).
  */
 export class ContainersConfig {
   engine = "podman";
   home = "default";
-  homes: ContainerHome[] = [];
   env: string[] = [];
   mounts: ContainerMount[] = [];
   approval = "full";
   agents: ContainerAgent[] = [];
+  projects: ContainerProject[] = [];
 }
 
 export class Config {
@@ -154,12 +162,14 @@ interface Fields {
   containers?: unknown;
   engine?: unknown;
   home?: unknown;
-  homes?: unknown;
   env?: unknown;
   mounts?: unknown;
   approval?: unknown;
   agents?: unknown;
+  projects?: unknown;
   image?: unknown;
+  build?: unknown;
+  version?: unknown;
   command?: unknown;
   profile?: unknown;
   harness?: unknown;
@@ -246,9 +256,60 @@ const HOME_NAME = /^[A-Za-z0-9_.-]+$/;
 
 const homeNameOf = (v: unknown): string => (typeof v === "string" && HOME_NAME.test(v) ? v : "");
 
+/** Whether `id` is one of the agents with a built-in container image. */
+const builtinContainerAgent = (id: string): boolean => id === "claude" || id === "opencode";
+
+/** The mounts list: each a path, an optional `:rw` making it writable; invalid entries are skipped. */
+const containerMountsOf = (v: unknown): ContainerMount[] => {
+  const out: ContainerMount[] = [];
+  if (!Array.isArray(v)) return out;
+  for (const mount of v as unknown[]) {
+    if (typeof mount !== "string") continue;
+    let text = mount.trim();
+    let writable = false;
+    if (text.endsWith(":rw")) {
+      writable = true;
+      text = text.slice(0, text.length - 3).trim();
+    }
+    if (text.length > 0) out.push(new ContainerMount(text, writable));
+  }
+  return out;
+};
+
+/**
+ * An agents section: `keepPartial` keeps entries that only override a field (a project's), else an
+ * entry with no image, build or version is kept only for a built-in agent (whose image is defaulted).
+ */
+const containerAgentsOf = (v: unknown, keepPartial: boolean): ContainerAgent[] => {
+  const out: ContainerAgent[] = [];
+  if (!isRecord(v)) return out;
+  const agents = v as Record<string, unknown>;
+  for (const key of Object.keys(agents)) {
+    const id = key.trim();
+    const entry = fields(agents[key]);
+    if (id.length === 0 || entry === null) continue;
+    const image = typeof entry.image === "string" ? entry.image.trim() : "";
+    const build = typeof entry.build === "string" ? entry.build.trim() : "";
+    const version = typeof entry.version === "string" ? entry.version.trim() : "";
+    const builtin = builtinContainerAgent(id);
+    if (!keepPartial && !builtin && image.length === 0 && build.length === 0) continue;
+    const command: string[] = [];
+    if (Array.isArray(entry.command)) {
+      for (const word of entry.command as unknown[]) {
+        if (typeof word === "string" && word.trim().length > 0) command.push(word.trim());
+      }
+    }
+    const home = homeNameOf(entry.home);
+    const empty = image.length === 0 && build.length === 0 && version.length === 0 && command.length === 0 && home.length === 0;
+    if (empty && !builtin) continue;
+    out.push(new ContainerAgent(id, image, build, version, command, home));
+  }
+  return out;
+};
+
 /**
  * config.json's "containers": absent leaves the feature off (no agents listed), invalid values fall
- * back to their defaults, and homes, env, mounts and agents keep only their valid entries.
+ * back to their defaults, and env, mounts, agents and projects keep only their valid entries.
  */
 const containersConfigOf = (v: unknown): ContainersConfig => {
   const c = new ContainersConfig();
@@ -257,14 +318,6 @@ const containersConfigOf = (v: unknown): ContainersConfig => {
   if (typeof f.engine === "string" && f.engine.trim().length > 0) c.engine = f.engine.trim();
   const home = homeNameOf(f.home);
   if (home.length > 0) c.home = home;
-  if (isRecord(f.homes)) {
-    const homes = f.homes as Record<string, unknown>;
-    for (const key of Object.keys(homes)) {
-      const folder = key.trim();
-      const name = homeNameOf(homes[key]);
-      if (folder.length > 0 && name.length > 0) c.homes.push(new ContainerHome(folder, name));
-    }
-  }
   if (Array.isArray(f.env)) {
     for (const name of f.env as unknown[]) {
       if (typeof name !== "string") continue;
@@ -272,36 +325,17 @@ const containersConfigOf = (v: unknown): ContainersConfig => {
       if (trimmed.length > 0 && !c.env.includes(trimmed)) c.env.push(trimmed);
     }
   }
-  if (Array.isArray(f.mounts)) {
-    for (const mount of f.mounts as unknown[]) {
-      if (typeof mount !== "string") continue;
-      let text = mount.trim();
-      let writable = false;
-      if (text.endsWith(":rw")) {
-        writable = true;
-        text = text.slice(0, text.length - 3).trim();
-      }
-      if (text.length > 0) c.mounts.push(new ContainerMount(text, writable));
-    }
-  }
+  c.mounts = containerMountsOf(f.mounts);
   // Plan is never a starting mode (host/approval.ts): it needs a mode to return to.
   if (f.approval === "ask" || f.approval === "auto" || f.approval === "full") c.approval = f.approval;
-  if (isRecord(f.agents)) {
-    const agents = f.agents as Record<string, unknown>;
-    for (const key of Object.keys(agents)) {
-      const id = key.trim();
-      const entry = fields(agents[key]);
-      if (id.length === 0 || entry === null) continue;
-      const image = typeof entry.image === "string" ? entry.image.trim() : "";
-      if (image.length === 0) continue;
-      const command: string[] = [];
-      if (Array.isArray(entry.command)) {
-        for (const word of entry.command as unknown[]) {
-          if (typeof word === "string" && word.trim().length > 0) command.push(word.trim());
-        }
-      }
-      const home = homeNameOf(entry.home);
-      c.agents.push(new ContainerAgent(id, image, command, home));
+  c.agents = containerAgentsOf(f.agents, false);
+  if (isRecord(f.projects)) {
+    const projects = f.projects as Record<string, unknown>;
+    for (const key of Object.keys(projects)) {
+      const folder = key.trim();
+      const entry = fields(projects[key]);
+      if (folder.length === 0 || entry === null) continue;
+      c.projects.push(new ContainerProject(folder, homeNameOf(entry.home), containerMountsOf(entry.mounts), containerAgentsOf(entry.agents, true)));
     }
   }
   return c;

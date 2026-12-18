@@ -12,7 +12,7 @@
 // stops every JS plugin, drops what they added, and evaluates the sources again in a fresh context.
 import { trail } from "@lightstart/lib/log.ts";
 import { errorMessage } from "@lightstart/lib/json.ts";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Host } from "../host/host.ts";
@@ -37,7 +37,7 @@ import { ProcessTable } from "./processes.ts";
 import { HostRouter } from "./router.ts";
 import { ViewTable } from "./view-registry.ts";
 import { Scope, scopeSettingOf } from "../services/scope.ts";
-import { Container, containersSettingOf } from "../services/container.ts";
+import { Container, ContainerImage, containersSettingOf } from "../services/container.ts";
 import { DeviceInfo, Devices } from "../services/devices.ts";
 import { Forward, parseAllocatedPort } from "../services/vm/ssh.ts";
 import { Store } from "../services/store.ts";
@@ -258,6 +258,11 @@ export class JsRuntime extends Bridge {
   private scopeNoticed = false;
   /** Whether stale containers were swept this run (once, on the first containerized spawn). */
   private containerSwept = false;
+  /** Image tags this run found present (`<engine> image exists` exited 0), and tags whose background prepare it started. */
+  private readonly presentImages = new Set<string>();
+  private readonly preparingImages = new Set<string>();
+  /** Image tags whose first-use prepare notice was posted this run. */
+  private readonly containerNotices = new Set<string>();
   /** The agents plugins brought, and the processes they started (by handle). */
   agents: JsAgent[] = [];
   private readonly processes = new ProcessTable();
@@ -715,6 +720,30 @@ export class JsRuntime extends Bridge {
     return new Container(containersSettingOf(store), store !== null ? store.root : Store.defaultRoot());
   }
 
+  /** Whether `image` is present in the engine (`<engine> image exists <tag>`, exit 0), asked once per tag per run and remembered when present. */
+  private imagePresent(svc: Container, image: ContainerImage): boolean {
+    if (this.presentImages.has(image.tag)) return true;
+    let present = false;
+    try {
+      const run = spawnSync(svc.setting.engine, ["image", "exists", image.tag], { stdio: "ignore", timeout: 10000 });
+      present = run.status === 0;
+    } catch {
+      present = false;
+    }
+    if (present) this.presentImages.add(image.tag);
+    return present;
+  }
+
+  /** Say once per tag that `image` is being prepared for its first use. */
+  private noticePrepare(agentId: string, image: ContainerImage): void {
+    if (this.containerNotices.has(image.tag)) return;
+    this.containerNotices.add(image.tag);
+    const verb = image.kind === "pull" ? "pulling" : "building";
+    const c = this.host.conversation;
+    c.model.notice(verb + " the " + agentId + " image " + image.tag + " (its first use; the agent starts when it is done)", "info", "", "");
+    c.changed();
+  }
+
   /** Remove container `name` asynchronously, once its client ended; the result is ignored. */
   private removeContainer(svc: Container, name: string): void {
     if (name.length === 0) return;
@@ -736,15 +765,24 @@ export class JsRuntime extends Bridge {
     let argv = command;
     let containerSvc: Container | null = null;
     let containerName = "";
+    let prepareTag = "";
     if (container.length > 0) {
       const svc = this.containerService();
-      if (svc.listed(container)) {
+      if (svc.listed(container, cwd)) {
         if (!this.containerSwept) {
           this.containerSwept = true;
           svc.sweep();
         }
         const run = svc.wrap(container, command, this.host.conversation.folders, cwd, this.mcpPort(), this.mcp.configDir);
-        argv = run.argv;
+        const image = svc.imageOf(container, cwd);
+        if (image !== null && !this.imagePresent(svc, image)) {
+          const prepare = svc.prepareLine(image);
+          argv = ["sh", "-c", prepare + ' 1>&2 && exec "$@"', "sh"].concat(run.argv);
+          prepareTag = image.tag;
+          this.noticePrepare(container, image);
+        } else {
+          argv = run.argv;
+        }
         containerSvc = svc;
         containerName = run.name;
       }
@@ -778,6 +816,7 @@ export class JsRuntime extends Bridge {
       if (onError >= 0) this.invoke(owner, onError, "[" + json(error) + "]");
       return -1;
     }
+    if (prepareTag.length > 0) this.presentImages.add(prepareTag);
     this.processes.add(p);
     return p.id;
   }
@@ -1046,7 +1085,30 @@ export class JsRuntime extends Bridge {
     let args = ["-c", command];
     if (container.length > 0) {
       const svc = this.containerService();
-      if (svc.listed(container)) {
+      if (svc.listed(container, cwd)) {
+        const image = svc.imageOf(container, cwd);
+        if (image !== null && !this.imagePresent(svc, image)) {
+          if (!this.preparingImages.has(image.tag)) {
+            this.preparingImages.add(image.tag);
+            const prep = svc.prepareCommand(image);
+            if (prep.length > 0) {
+              try {
+                const child = spawn(prep[0], prep.slice(1), { stdio: "ignore", detached: true });
+                child.on("error", () => {});
+                child.unref();
+              } catch {
+                // The engine went away: the run answers as failed below.
+              }
+            }
+          }
+          if (this.alive(l)) {
+            const result = "[null," + objectText(["code", "out", "err", "timedOut"], ["-1", json(""), json("the " + container + " image is being prepared"), "false"]) + "]";
+            Promise.resolve().then(() => {
+              if (this.alive(l)) this.invoke(owner, fn, result);
+            });
+          }
+          return;
+        }
         const run = svc.wrapShell(container, command, this.host.conversation.folders, cwd, this.mcpPort(), this.mcp.configDir);
         if (run.argv.length > 0) {
           program = run.argv[0];

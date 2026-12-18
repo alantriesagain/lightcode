@@ -110,6 +110,7 @@ const main = async (): Promise<void> => {
     return dir;
   };
   const oldPodman = process.env["FAKE_PODMAN_LOG"];
+  const oldImages = process.env["FAKE_PODMAN_IMAGES"];
   const oldBoxDir = process.env["FAKE_BOX_DIR"];
   const oldBoxLog = process.env["FAKE_BOX_LOG"];
   chmodSync(fakePodman, 0o755);
@@ -124,6 +125,9 @@ const main = async (): Promise<void> => {
   };
 
   try {
+    const imagesPath = join(temp("lightcode-container-images-"), "images.txt");
+    writeFileSync(imagesPath, "localhost/lightcode/claude:test\nlocalhost/test/fake:1\n");
+    process.env["FAKE_PODMAN_IMAGES"] = imagesPath;
     const storeWith = (root: string, config: unknown): Store => {
       mkdirSync(root, { recursive: true });
       writeFileSync(join(root, "config.json"), JSON.stringify(config) + "\n");
@@ -369,6 +373,8 @@ const main = async (): Promise<void> => {
   } finally {
     if (oldPodman === undefined) delete process.env["FAKE_PODMAN_LOG"];
     else process.env["FAKE_PODMAN_LOG"] = oldPodman;
+    if (oldImages === undefined) delete process.env["FAKE_PODMAN_IMAGES"];
+    else process.env["FAKE_PODMAN_IMAGES"] = oldImages;
     if (oldBoxDir === undefined) delete process.env["FAKE_BOX_DIR"];
     else process.env["FAKE_BOX_DIR"] = oldBoxDir;
     if (oldBoxLog === undefined) delete process.env["FAKE_BOX_LOG"];

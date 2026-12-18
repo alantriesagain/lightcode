@@ -1,0 +1,38 @@
+# lightcode's agent image (PLAN-docker-agents.md, phase 2): Claude Code and opencode with what
+# building and testing lightcode needs, the same toolchain the box's VM provisions (box/box.mjs):
+# git, ripgrep, build-essential and clang (the linker scriptc's executables use), node 24, pnpm,
+# zig 0.16.0 (cross builds), python3 (test/drive.py). The user's config.json names it for this
+# project's agents with "build" under containers.projects; lightcode builds it on first use and
+# again when this file changes. The agents run as the user (--userns=keep-id), with $HOME their
+# container home, so nothing here is owned by a user of its own.
+FROM docker.io/library/debian:trixie-slim
+
+ARG CLAUDE_VERSION=2.1.282
+ARG OPENCODE_VERSION=1.19.5
+ARG PNPM_VERSION=10.11.0
+ARG ZIG_VERSION=0.16.0
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      bash ca-certificates curl git ripgrep procps xz-utils build-essential clang python3 \
+ && rm -rf /var/lib/apt/lists/*
+
+# Node 24 from the official tarball, as the box does; pnpm and opencode from npm at pinned versions.
+RUN NODE_BASE=https://nodejs.org/dist/latest-v24.x \
+ && NODE_FILE=$(curl -fsSL "$NODE_BASE/SHASUMS256.txt" | awk '/linux-x64\.tar\.xz$/ {print $2; exit}') \
+ && curl -fsSL -o /tmp/node.tar.xz "$NODE_BASE/$NODE_FILE" \
+ && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
+ && rm -f /tmp/node.tar.xz \
+ && npm install -g --allow-scripts=opencode-ai "pnpm@$PNPM_VERSION" "opencode-ai@$OPENCODE_VERSION" \
+ && npm cache clean --force
+
+RUN curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" \
+ && mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1 \
+ && ln -s /opt/zig/zig /usr/local/bin/zig && rm -f /tmp/zig.tar.xz
+
+RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION" \
+ && cp -L /root/.local/bin/claude /usr/local/bin/claude \
+ && rm -rf /root/.local /root/.claude /root/.claude.json
+
+# The agents update only when this file moves their versions.
+ENV DISABLE_AUTOUPDATER=1 OPENCODE_DISABLE_AUTOUPDATE=1

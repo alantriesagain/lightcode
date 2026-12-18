@@ -1,19 +1,25 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// Agents in rootless Podman containers (PLAN-docker-agents.md, phase 1a): config.json's "containers"
-// parsed (defaults, invalid values ignored, home names, homes longest match, ~ expansion), the
-// Container service's home choice, info, run argv (program basename or an agent's command override,
-// --add-dir mounts, MCP port and config folder, env, mounts read-only or rw, dedup), shell lines,
-// and the run through the app with test/fake-podman.mjs: a listed agent's spawn and run go through
-// the engine, its lines arrive, removal is logged after exit, api.process.container answers; with
-// no containers section (or only a project's .lightcode/config.json) nothing goes through the fake.
-// The approval mode a containerized agent starts in is the configured one unless a mode was saved.
+// Agents in rootless Podman containers (PLAN-docker-agents.md, phases 1a and 2a): config.json's
+// "containers" parsed (defaults, invalid values ignored, home names, projects longest match, ~
+// expansion), image defaults (built-in Claude Dockerfile at a version, official opencode, build tag
+// from the Containerfile's text), the Container service's home precedence, image choice, info, run
+// argv (program basename or an agent's command override, --add-dir mounts, MCP port and config
+// folder, env, mounts read-only or rw, project mounts, dedup), shell lines, preparing images (image
+// exists, pull or build wrapped in sh -c with a once-per-tag notice, a failed prepare ending the
+// process with its stderr, a side command answering "being prepared" and starting one background
+// prepare), and the run through the app with test/fake-podman.mjs: a listed agent's spawn and run
+// go through the engine, its lines arrive, removal is logged after exit, api.process.container
+// answers; with no containers section (or only a project's .lightcode/config.json) nothing goes
+// through the fake. The approval mode a containerized agent starts in is the configured one unless
+// a mode was saved.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PluginSource } from "@lightstart/plugins/sources.ts";
+import { NOTICE } from "@lightstart/harness/conversation/model.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { Container, containersSettingOf } from "@lightstart/harness/services/container.ts";
-import { ContainerAgent, ContainerHome, ContainerMount, ContainersConfig, Store } from "@lightstart/harness/services/store.ts";
+import { ContainerAgent, ContainerMount, ContainerProject, ContainersConfig, Store } from "@lightstart/harness/services/store.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import type { Lightcode } from "../src/compose.ts";
 
@@ -56,6 +62,8 @@ const main = async (): Promise<void> => {
   };
   const oldHome = process.env["HOME"] ?? "";
   const oldEnv = process.env["FAKE_PODMAN_LOG"];
+  const oldImages = process.env["FAKE_PODMAN_IMAGES"];
+  const oldFail = process.env["FAKE_PODMAN_FAIL_PREPARE"];
   const oldPass = process.env["TEST_CONTAINER_ENV"];
 
   try {
@@ -63,7 +71,7 @@ const main = async (): Promise<void> => {
     const absent = new Store(temp("lightcode-container-absent-")).readConfig().containers;
     eq(
       "a config with no containers leaves it off with the defaults",
-      [absent.engine, absent.home, absent.approval, String(absent.homes.length), String(absent.env.length), String(absent.mounts.length), String(absent.agents.length)].join(" "),
+      [absent.engine, absent.home, absent.approval, String(absent.env.length), String(absent.mounts.length), String(absent.agents.length), String(absent.projects.length)].join(" "),
       "podman default full 0 0 0 0",
     );
 
@@ -74,29 +82,45 @@ const main = async (): Promise<void> => {
         containers: {
           engine: "my-engine",
           home: "work",
-          homes: { "/proj": "proj", "~/other": "personal" },
           env: ["ANTHROPIC_API_KEY", "FOO"],
           mounts: ["/ro/path", "/rw/path:rw"],
           approval: "auto",
           agents: {
-            claude: { image: "localhost/lightcode/claude:2.1.282" },
-            opencode: { image: "ghcr.io/anomalyco/opencode:1.19.5", command: ["opencode"], home: "work" },
+            claude: {},
+            opencode: { version: "1.19.5", home: "work" },
+            other: { image: "ghcr.io/x/y:1", command: ["y", "acp"] },
+            built: { build: "~/Projects/box/Containerfile" },
+          },
+          projects: {
+            "~/Projects/lightcode": {
+              home: "default",
+              mounts: ["~/Projects/light:rw", "~/Projects/scriptc:rw"],
+              agents: {
+                claude: { build: "~/Projects/lightcode/box/Containerfile" },
+                opencode: { build: "~/Projects/lightcode/box/Containerfile" },
+                other: { home: "proj-home" },
+              },
+            },
           },
         },
       }) + "\n",
     );
     const valid = new Store(validRoot).readConfig().containers;
     eq("valid engine, home and approval", valid.engine + " " + valid.home + " " + valid.approval, "my-engine work auto");
-    eq("valid homes", valid.homes.map((h: ContainerHome) => h.folder + "=" + h.home).sort().join(","), "/proj=proj,~/other=personal");
     eq("valid env", valid.env.join(","), "ANTHROPIC_API_KEY,FOO");
     eq("valid mounts", valid.mounts.map((m: ContainerMount) => m.path + (m.writable ? ":rw" : ":ro")).join(","), "/ro/path:ro,/rw/path:rw");
+    const agentText = (a: ContainerAgent): string => [a.id, a.image, a.build, a.version, a.command.join(" "), a.home].join("|");
     eq(
-      "valid agents",
-      valid.agents
-        .map((a: ContainerAgent) => a.id + ":" + a.image + ":" + a.command.join(" ") + ":" + a.home)
-        .sort()
-        .join(","),
-      "claude:localhost/lightcode/claude:2.1.282::,opencode:ghcr.io/anomalyco/opencode:1.19.5:opencode:work",
+      "valid global agents keep defaults, image, version and build",
+      valid.agents.map(agentText).sort().join(","),
+      "built||~/Projects/box/Containerfile|||,claude|||||,opencode|||1.19.5||work,other|ghcr.io/x/y:1|||y acp|".split(",").sort().join(","),
+    );
+    const validProject = valid.projects[0] ?? null;
+    eq("valid project folder, home and mounts", validProject !== null ? validProject.folder + " " + validProject.home + " " + validProject.mounts.map((m: ContainerMount) => m.path + (m.writable ? ":rw" : ":ro")).join(",") : "none", "~/Projects/lightcode default ~/Projects/light:rw,~/Projects/scriptc:rw");
+    eq(
+      "valid project agents are partial overrides",
+      validProject !== null ? validProject.agents.map(agentText).sort().join(",") : "",
+      "claude||~/Projects/lightcode/box/Containerfile|||,opencode||~/Projects/lightcode/box/Containerfile|||,other|||||proj-home".split(",").sort().join(","),
     );
 
     const badRoot = temp("lightcode-container-bad-");
@@ -106,16 +130,20 @@ const main = async (): Promise<void> => {
         containers: {
           engine: "",
           home: "bad/name",
-          homes: { "/good": "good", "/bad": "bad name", "/empty": "" },
           env: ["A", "A", "", 7],
           mounts: ["/ro", "/rw:rw", 9, "   "],
           approval: "yolo",
           agents: {
             noimg: { home: "work" },
-            claude: { image: "img" },
+            claude: {},
             badhome: { image: "img2", home: "../bad" },
             emptycmd: { image: "", command: ["x"] },
+            versiononly: { version: "1.2.3" },
             opencode: { image: "img3", command: ["opencode", "  ", "--flag"], home: "work" },
+          },
+          projects: {
+            "": { home: "x" },
+            "/bad": { home: "bad name", mounts: [9, "/ok:rw"], agents: { claude: { build: "" }, weird: { home: "h" } } },
           },
         },
       }) + "\n",
@@ -124,17 +152,16 @@ const main = async (): Promise<void> => {
     eq("invalid engine, home and approval fall back", bad.engine + " " + bad.home + " " + bad.approval, "podman default full");
     writeFileSync(join(badRoot, "config.json"), JSON.stringify({ containers: { approval: "plan" } }) + "\n");
     eq("plan is never a starting approval", new Store(badRoot).readConfig().containers.approval, "full");
-    eq("invalid homes are ignored", bad.homes.map((h: ContainerHome) => h.folder + "=" + h.home).join(","), "/good=good");
     eq("invalid env entries are ignored and deduped", bad.env.join(","), "A");
     eq("mounts keep only valid entries", bad.mounts.map((m: ContainerMount) => m.path + (m.writable ? ":rw" : ":ro")).join(","), "/ro:ro,/rw:rw");
     eq(
-      "agents without an image are ignored and an invalid home inherits",
-      bad.agents
-        .map((a: ContainerAgent) => a.id + ":" + a.image + ":" + a.command.join(" ") + ":" + a.home)
-        .sort()
-        .join(","),
-      "badhome:img2::,claude:img::,opencode:img3:opencode --flag:work",
+      "unknown agents with no image or build are ignored and an invalid home inherits",
+      bad.agents.map(agentText).sort().join(","),
+      "badhome|img2||||,claude|||||,opencode|img3|||opencode --flag|work",
     );
+    const badProject = bad.projects[0] ?? null;
+    eq("invalid project keys are dropped and valid partial entries kept", badProject !== null ? badProject.folder + " " + badProject.mounts.map((m: ContainerMount) => m.path).join(",") + " " + badProject.agents.map((a: ContainerAgent) => a.id).sort().join(",") : "none", "/bad /ok claude,weird");
+    eq("invalid project homes fall back to none", badProject !== null ? badProject.home : "x", "");
 
     // A project's .lightcode/config.json is never the containers setting: only the user's store config counts.
     const userRoot = temp("lightcode-container-user-");
@@ -150,7 +177,7 @@ const main = async (): Promise<void> => {
     const offRoot = temp("lightcode-container-off-");
     eq("with no containers in the store a project's cannot turn it on", String(containersSettingOf(new Store(offRoot)).agents.length), "0");
 
-    // Homes: the agent's own, the longest matching folder, the default home, created on use.
+    // Homes and projects: the agent's own, the longest matching project, the default home, created on use.
     const homeFolder = temp("lightcode-container-home-");
     process.env["HOME"] = homeFolder;
     const storeRoot = temp("lightcode-container-store-");
@@ -163,27 +190,27 @@ const main = async (): Promise<void> => {
     mkdirSync(tildeProject);
     const config = new ContainersConfig();
     config.home = "default-home";
-    config.homes = [
-      new ContainerHome(workspace, "workspace-home"),
-      new ContainerHome(inside, "inside-home"),
-      new ContainerHome(deeper, "deeper-home"),
-      new ContainerHome("~/work-project", "tilde-home"),
+    config.projects = [
+      new ContainerProject(workspace, "workspace-home", [], []),
+      new ContainerProject(inside, "inside-home", [], []),
+      new ContainerProject(deeper, "deeper-home", [], []),
+      new ContainerProject("~/work-project", "tilde-home", [], []),
     ];
     config.agents = [
-      new ContainerAgent("claude", "img-claude", [], ""),
-      new ContainerAgent("opencode", "img-open", ["opencode"], "opencode-home"),
+      new ContainerAgent("claude", "img-claude", "", "", [], ""),
+      new ContainerAgent("opencode", "img-open", "", "", ["opencode"], "opencode-home"),
     ];
     const svc = new Container(config, storeRoot);
-    eq("an unlisted agent is not listed", String(svc.listed("nope")), "false");
-    eq("a listed agent is listed", String(svc.listed("claude")), "true");
+    eq("an unlisted agent is not listed", String(svc.listed("nope", deeper)), "false");
+    eq("a listed agent is listed", String(svc.listed("claude", deeper)), "true");
     const homeDir = (name: string): string => join(storeRoot, "containers", "homes", name);
     const deepHome = svc.homeOf("claude", deeper);
-    eq("the longest folder match wins", deepHome, realpathSync(homeDir("deeper-home")));
+    eq("the longest project match wins", deepHome, realpathSync(homeDir("deeper-home")));
     ok("the chosen home is created", existsSync(homeDir("deeper-home")));
-    eq("a folder inside a match uses that home", svc.homeOf("claude", inside), realpathSync(homeDir("inside-home")));
-    eq("a folder outside every rule uses the default home", svc.homeOf("claude", temp("lightcode-container-other-")), realpathSync(homeDir("default-home")));
-    eq("a ~ path in homes matches", svc.homeOf("claude", tildeProject), realpathSync(homeDir("tilde-home")));
-    eq("an agent's own home wins over the folder rules", svc.homeOf("opencode", deeper), realpathSync(homeDir("opencode-home")));
+    eq("a folder inside a project uses that home", svc.homeOf("claude", inside), realpathSync(homeDir("inside-home")));
+    eq("a folder outside every project uses the default home", svc.homeOf("claude", temp("lightcode-container-other-")), realpathSync(homeDir("default-home")));
+    eq("a ~ path in a project key matches", svc.homeOf("claude", tildeProject), realpathSync(homeDir("tilde-home")));
+    eq("an agent's own home wins over the project homes", svc.homeOf("opencode", deeper), realpathSync(homeDir("opencode-home")));
 
     const info = svc.info("claude", deeper);
     ok(
@@ -191,6 +218,130 @@ const main = async (): Promise<void> => {
       info !== null && info.engine === "podman" && info.image === "img-claude" && info.home === realpathSync(homeDir("deeper-home")) && existsSync(info.home),
     );
     eq("info is null for an unlisted agent", String(svc.info("nope", deeper)), "null");
+
+    // Image defaults, versions, build tags, and the built-in Dockerfile written at prepare.
+    const defCfg = new ContainersConfig();
+    defCfg.agents = [
+      new ContainerAgent("claude", "", "", "", [], ""),
+      new ContainerAgent("opencode", "", "", "", [], ""),
+    ];
+    const defSvc = new Container(defCfg, storeRoot);
+    const claudeDefault = defSvc.imageOf("claude", workspace);
+    const openDefault = defSvc.imageOf("opencode", workspace);
+    eq("claude with nothing set uses the built-in tag at the default version", claudeDefault !== null ? claudeDefault.tag : "", "localhost/lightcode/claude:2.1.282");
+    eq("the built-in claude image is built from its Dockerfile", claudeDefault !== null ? claudeDefault.kind + " " + claudeDefault.version : "", "claude 2.1.282");
+    eq("opencode with nothing set uses the official tag at the default version", openDefault !== null ? openDefault.tag : "", "ghcr.io/anomalyco/opencode:1.19.5");
+    eq("opencode image is pulled", openDefault !== null ? openDefault.kind : "", "pull");
+    eq("an unknown agent with nothing set is not listed", String(defSvc.listed("other", workspace)), "false");
+
+    const verCfg = new ContainersConfig();
+    verCfg.agents = [
+      new ContainerAgent("claude", "", "", "2.2.0", [], ""),
+      new ContainerAgent("opencode", "", "", "1.20.0", [], ""),
+      new ContainerAgent("other", "", "", "1.0", [], ""),
+    ];
+    const verSvc = new Container(verCfg, storeRoot);
+    eq("claude's version picks its built-in tag", verSvc.imageOf("claude", workspace)?.tag ?? "", "localhost/lightcode/claude:2.2.0");
+    eq("opencode's version picks the official tag", verSvc.imageOf("opencode", workspace)?.tag ?? "", "ghcr.io/anomalyco/opencode:1.20.0");
+    eq("an unknown agent with only a version is not listed", String(verSvc.listed("other", workspace)), "false");
+
+    const buildDir = temp("lightcode-container-build-");
+    const buildFile = join(buildDir, "Containerfile");
+    writeFileSync(buildFile, "FROM a\n");
+    const buildCfg = new ContainersConfig();
+    buildCfg.agents = [new ContainerAgent("claude", "", buildFile, "", [], "")];
+    const buildSvc = new Container(buildCfg, storeRoot);
+    const buildImg = buildSvc.imageOf("claude", workspace);
+    ok("a build tag is localhost/lightcode/<agent>-build:<hex>", buildImg !== null && /^localhost\/lightcode\/claude-build:[0-9a-f]+$/.test(buildImg.tag));
+    ok("a build image keeps its file and context folder", buildImg !== null && buildImg.kind === "build" && buildImg.file === realpathSync(buildFile) && buildImg.context === realpathSync(dirname(buildFile)));
+    const tag1 = buildImg !== null ? buildImg.tag : "";
+    eq("the same text gives the same tag", buildSvc.imageOf("claude", workspace)?.tag ?? "", tag1);
+    writeFileSync(buildFile, "FROM b\n");
+    const tag2 = buildSvc.imageOf("claude", workspace)?.tag ?? "";
+    ok("changed text gives a new tag", tag1.length > 0 && tag2.length > 0 && tag1 !== tag2);
+
+    const tildeBuild = join(homeFolder, "Boxfile");
+    writeFileSync(tildeBuild, "FROM c\n");
+    const tildeSvc = new Container(new ContainersConfig(), storeRoot);
+    tildeSvc.setting.agents = [new ContainerAgent("claude", "", "~/Boxfile", "", [], "")];
+    eq("a ~ build path expands to the home folder", tildeSvc.imageOf("claude", workspace)?.file ?? "", realpathSync(tildeBuild));
+
+    const claudePrep = claudeDefault !== null ? defSvc.prepareArgv(claudeDefault) : [];
+    const dockerfilePath = join(storeRoot, "containers", "images", "claude", "Dockerfile");
+    ok(
+      "the built-in prepare builds its Dockerfile with the version argument",
+      claudePrep[0] === "build" && valueAfter(claudePrep, "-t") === "localhost/lightcode/claude:2.1.282" && valueAfter(claudePrep, "-f") === dockerfilePath && allAfter(claudePrep, "--build-arg").includes("CLAUDE_VERSION=2.1.282") && claudePrep[claudePrep.length - 1] === dirname(dockerfilePath),
+    );
+    ok("the built-in Dockerfile is written under the store", existsSync(dockerfilePath) && readFileSync(dockerfilePath, "utf8").includes("FROM docker.io/library/debian:trixie-slim"));
+    const buildPrep = buildImg !== null ? buildSvc.prepareArgv(buildImg) : [];
+    ok(
+      "a build prepare passes -f the file and the context folder",
+      buildPrep[0] === "build" && valueAfter(buildPrep, "-f") === realpathSync(buildFile) && valueAfter(buildPrep, "-t") === tag1 && buildPrep[buildPrep.length - 1] === realpathSync(buildDir),
+    );
+    const pullPrep = openDefault !== null ? defSvc.prepareArgv(openDefault) : [];
+    eq("a pull prepare pulls the tag", pullPrep.join(" "), "pull ghcr.io/anomalyco/opencode:1.19.5");
+    ok("prepareLine quotes every word for sh", openDefault !== null && defSvc.prepareLine(openDefault) === "'podman' 'pull' 'ghcr.io/anomalyco/opencode:1.19.5'");
+
+    // Home precedence: project agent home, global agent home, project home, global home, default.
+    const precCfg = new ContainersConfig();
+    precCfg.home = "global-home";
+    precCfg.agents = [
+      new ContainerAgent("claude", "img", "", "", [], "global-agent-home"),
+      new ContainerAgent("x", "img", "", "", [], "global-agent-home"),
+      new ContainerAgent("y", "img", "", "", [], ""),
+    ];
+    precCfg.projects = [
+      new ContainerProject(workspace, "project-home", [], [
+        new ContainerAgent("claude", "", "", "", [], "project-agent-home"),
+        new ContainerAgent("opencode", "img", "", "", [], "project-agent-home"),
+      ]),
+    ];
+    const precSvc = new Container(precCfg, storeRoot);
+    eq("project agent home wins over global agent home", precSvc.homePath("claude", inside), join(storeRoot, "containers", "homes", "project-agent-home"));
+    eq("global agent home wins over project home", precSvc.homePath("x", inside), join(storeRoot, "containers", "homes", "global-agent-home"));
+    eq("project home is used when the agent has no home", precSvc.homePath("y", inside), join(storeRoot, "containers", "homes", "project-home"));
+    eq("global home is used outside a project", precSvc.homePath("y", temp("lightcode-container-outside-")), join(storeRoot, "containers", "homes", "global-home"));
+    precCfg.home = "";
+    eq("with no home set anywhere the default home is used", precSvc.homePath("y", temp("lightcode-container-outside2-")), join(storeRoot, "containers", "homes", "default"));
+
+    // Project agents override field by field, an agent listed only in a project runs there only,
+    // and project mounts add to the global ones.
+    const overrideMount = temp("lightcode-container-project-mount-");
+    const overrideCfg = new ContainersConfig();
+    overrideCfg.engine = "fake-podman";
+    overrideCfg.agents = [
+      new ContainerAgent("claude", "global/claude:1", "", "", ["gclaude"], "global-home"),
+      new ContainerAgent("b", "global/b:1", "", "", ["gb"], ""),
+    ];
+    overrideCfg.projects = [
+      new ContainerProject(inside, "p-home", [new ContainerMount(overrideMount, true)], [
+        new ContainerAgent("claude", "", "", "", [], "p-agent-home"),
+        new ContainerAgent("b", "local/b:2", "", "", ["pb"], ""),
+        new ContainerAgent("opencode", "local/open:3", "", "", [], ""),
+      ]),
+    ];
+    const osvc = new Container(overrideCfg, storeRoot);
+    eq("an agent listed only in a project is not listed outside it", String(osvc.listed("opencode", workspace)), "false");
+    eq("an agent listed only in a project is listed inside it", String(osvc.listed("opencode", inside)), "true");
+    eq("an agent listed only in a project wraps inside it", osvc.wrap("opencode", ["/usr/bin/opencode", "acp"], [inside], inside, 0, "").argv.includes("local/open:3") ? "local/open:3" : "", "local/open:3");
+    eq("and runs as on the host outside it", osvc.wrap("opencode", ["/usr/bin/opencode", "acp"], [workspace], workspace, 0, "").argv.join(" "), "/usr/bin/opencode acp");
+    const overClaude = osvc.wrap("claude", ["/usr/bin/claude", "-p"], [inside], inside, 0, "");
+    const overAt = overClaude.argv.indexOf("--entrypoint");
+    ok(
+      "a project entry overrides only the fields it sets, inheriting the global image and command",
+      overClaude.argv.includes("global/claude:1") && overAt >= 0 && overClaude.argv.slice(overAt).join(" ") === "--entrypoint gclaude global/claude:1 -p" && osvc.homePath("claude", inside) === join(storeRoot, "containers", "homes", "p-agent-home"),
+    );
+    const overB = osvc.wrap("b", ["/usr/bin/b", "acp"], [inside], inside, 0, "");
+    const overBAt = overB.argv.indexOf("--entrypoint");
+    ok(
+      "a project entry overrides the image and command it sets",
+      overB.argv.includes("local/b:2") && overBAt >= 0 && overB.argv.slice(overBAt).join(" ") === "--entrypoint pb local/b:2 acp",
+    );
+    const outsideB = osvc.wrap("b", ["/usr/bin/b", "acp"], [workspace], workspace, 0, "");
+    const outsideBAt = outsideB.argv.indexOf("--entrypoint");
+    ok("outside its project the global image and command apply", outsideB.argv.includes("global/b:1") && outsideBAt >= 0 && outsideB.argv.slice(outsideBAt).join(" ") === "--entrypoint gb global/b:1 acp");
+    ok("a project mount is added inside the project", allAfter(overClaude.argv, "-v").includes(realpathSync(overrideMount) + ":" + realpathSync(overrideMount)));
+    ok("a project mount is not added outside the project", !allAfter(outsideB.argv, "-v").some((m: string) => m.startsWith(realpathSync(overrideMount) + ":")));
 
     // wrap: the engine argv with flags, mounts, env, MCP port and folder, and dedup.
     const wrapRoot = temp("lightcode-container-wrap-store-");
@@ -208,7 +359,7 @@ const main = async (): Promise<void> => {
     const wrapConfig = new ContainersConfig();
     wrapConfig.engine = "fake-podman";
     wrapConfig.home = "work";
-    wrapConfig.homes = [new ContainerHome(cwd, "cwd-home")];
+    wrapConfig.projects = [new ContainerProject(cwd, "cwd-home", [], [])];
     wrapConfig.env = ["ANTHROPIC_API_KEY", "FOO"];
     wrapConfig.mounts = [
       new ContainerMount(mountRo, false),
@@ -217,8 +368,8 @@ const main = async (): Promise<void> => {
       new ContainerMount("~/mounted-tilde", false),
     ];
     wrapConfig.agents = [
-      new ContainerAgent("claude", "localhost/lightcode/claude:2.1.282", [], ""),
-      new ContainerAgent("opencode", "ghcr.io/anomalyco/opencode:1.19.5", ["opencode", "--extra", "--flag"], "work"),
+      new ContainerAgent("claude", "localhost/lightcode/claude:2.1.282", "", "", [], ""),
+      new ContainerAgent("opencode", "ghcr.io/anomalyco/opencode:1.19.5", "", "", ["opencode", "--extra", "--flag"], "work"),
     ];
     const wrapSvc = new Container(wrapConfig, wrapRoot);
     const run = wrapSvc.wrap(
@@ -293,14 +444,19 @@ const main = async (): Promise<void> => {
     eq("wrapShell keeps the workdir", valueAfter(shell.argv, "-w"), realCwd);
     eq("removeArgv removes by force", wrapSvc.removeArgv("lightcode-1-2").join(" "), "fake-podman rm -f lightcode-1-2");
 
-    // Through the app: a listed agent's process runs through fake-podman, its lines arrive, and
-    // the container is removed after it exits; a shell line runs in a container too.
+    // Through the app: a missing image is built (the built-in Claude image, its Dockerfile written
+    // under the store) before the run through sh -c, with a notice once; a second spawn does not
+    // prepare again; a side command with a missing image answers at once and starts one background
+    // prepare.
     const fakePodman = join(process.cwd(), "test/fake-podman.mjs");
     chmodSync(fakePodman, 0o755);
     const appFolder = temp("lightcode-container-app-");
     const appStore = temp("lightcode-container-app-store-");
     const podmanLog = join(temp("lightcode-container-log-"), "podman.jsonl");
+    const imagesFile = join(temp("lightcode-container-images-"), "images.txt");
+    writeFileSync(imagesFile, "");
     process.env["FAKE_PODMAN_LOG"] = podmanLog;
+    process.env["FAKE_PODMAN_IMAGES"] = imagesFile;
     process.env["TEST_CONTAINER_ENV"] = "kept";
     writeFileSync(
       join(appStore, "config.json"),
@@ -309,34 +465,40 @@ const main = async (): Promise<void> => {
         containers: {
           engine: fakePodman,
           env: ["TEST_CONTAINER_ENV"],
-          agents: { echo: { image: "localhost/test/echo:1" } },
+          agents: { claude: {}, echo: { image: "localhost/test/echo:1" } },
         },
       }) + "\n",
     );
     const plugin = `lightcode.plugin({
   id: "proc-container",
   activate(api) {
-    const log = [];
+    let log = [];
     const rec = (s) => { log.push(s); };
     const cwd = ${JSON.stringify(appFolder)};
     let proc = null;
+    api.commands.add({ name: "/clear", run: () => { log = []; rec("cleared"); } });
     api.commands.add({ name: "/spawn", run: () => {
-      proc = api.process.spawn(["sh", "-c", "echo hello-host; printf 'from\\ncontainer\\n'"], { cwd, container: "echo", scoped: true }, {
+      proc = api.process.spawn(["sh", "-c", "echo hello-host; printf 'from\\ncontainer\\n'"], { cwd, container: "claude", scoped: true }, {
         lines: (ls) => { for (const l of ls) rec("out:" + l); },
         exit: (c) => rec("exit:" + c),
         error: (t) => rec("err:" + t.trim()),
       });
       rec("started:" + proc.started);
     }});
+    api.commands.add({ name: "/side", run: () => {
+      api.process.run("printf side-line", "", 10000, { container: "echo", cwd }).then(
+        (r) => rec("side:" + r.code + ":" + r.err.trim() + ":" + r.out.trim()),
+        (e) => rec("sideerr:" + e.message),
+      );
+    }});
     api.commands.add({ name: "/run", run: () => {
-      api.process.run("printf run-line", "", 10000, { container: "echo", cwd }).then(
-        (r) => rec("run:" + r.code + ":" + r.out.trim()),
+      api.process.run("printf run-line", "", 10000, { container: "claude", cwd }).then(
+        (r) => rec("run:" + r.code + ":" + r.out.trim() + ":" + r.err.trim()),
         (e) => rec("runerr:" + e.message),
       );
     }});
-    api.commands.add({ name: "/info", run: () => rec("info:" + JSON.stringify(api.process.container("echo"))) });
-    api.commands.add({ name: "/default", run: () => rec("default:" + JSON.stringify(api.process.container("echo"))) });
-    api.commands.add({ name: "/none", run: () => rec("none:" + JSON.stringify(api.process.container("claude"))) });
+    api.commands.add({ name: "/info", run: () => rec("info:" + JSON.stringify(api.process.container("claude"))) });
+    api.commands.add({ name: "/none", run: () => rec("none:" + JSON.stringify(api.process.container("other"))) });
     api.commands.add({ name: "/dump", run: () => api.tell(log.join("|")) });
   },
 });`;
@@ -352,12 +514,20 @@ const main = async (): Promise<void> => {
     const chat = w.host.roles.chat;
     const message = (): string => w.host.screen.message.peek();
     const dump = async (need: string): Promise<string> => {
-      for (let i = 0; i < 80; i++) {
+      for (let i = 0; i < 160; i++) {
         chat.submit("/dump");
         await wait(25);
         if (message().includes(need)) return message();
       }
       return message();
+    };
+    const notices = (): string[] => {
+      const out: string[] = [];
+      for (const turn of w.host.conversation.model.turns) {
+        for (const item of turn.after.children) if (item.kind === NOTICE) out.push(item.text);
+        for (const item of turn.body.children) if (item.kind === NOTICE) out.push(item.text);
+      }
+      return out;
     };
 
     chat.submit("/info");
@@ -370,10 +540,10 @@ const main = async (): Promise<void> => {
       infoAnswer = null;
     }
     ok(
-      "api.process.container answers engine, image and home, the home not made before the agent starts",
+      "api.process.container answers engine, the resolved image and the home, the home not made before the agent starts",
       infoAnswer !== null &&
         infoAnswer.engine === fakePodman &&
-        infoAnswer.image === "localhost/test/echo:1" &&
+        infoAnswer.image === "localhost/lightcode/claude:2.1.282" &&
         typeof infoAnswer.home === "string" &&
         infoAnswer.home === join(appStore, "containers", "homes", "default") &&
         !existsSync(infoAnswer.home),
@@ -381,22 +551,34 @@ const main = async (): Promise<void> => {
     chat.submit("/none");
     ok("api.process.container answers null for an unlisted agent", (await dump("none:")).includes("none:null"));
 
+    const dockerfile = join(appStore, "containers", "images", "claude", "Dockerfile");
     chat.submit("/spawn");
     const spawned = await dump("exit:");
     ok("the containerized process started", spawned.includes("started:true"));
     ok("its lines arrive through the container", spawned.includes("out:hello-host") && spawned.includes("out:from") && spawned.includes("out:container"));
     ok("it exits cleanly", spawned.includes("exit:0"));
-    ok("nothing went to its error callback", !spawned.includes("err:"));
+    ok("the prepare's output reaches stderr", spawned.includes("err:fake-podman: build localhost/lightcode/claude:2.1.282"));
+    ok("the built-in Dockerfile is written under the store on first use", existsSync(dockerfile) && readFileSync(dockerfile, "utf8").includes("FROM docker.io/library/debian:trixie-slim") && readFileSync(dockerfile, "utf8").includes("ARG CLAUDE_VERSION"));
     const afterSpawn = calls(podmanLog);
+    const buildIndex = afterSpawn.findIndex((c: Logged) => c.args[0] === "build");
     const runCall = afterSpawn.find((c: Logged) => c.args[0] === "run");
-    ok("the spawn went through the fake engine", runCall !== undefined);
+    ok("the missing image was built before the run", buildIndex >= 0 && runCall !== undefined && afterSpawn.indexOf(runCall) > buildIndex);
+    if (buildIndex >= 0) {
+      const buildArgs = afterSpawn[buildIndex].args;
+      ok(
+        "the build names the built-in tag, Dockerfile and Claude version",
+        valueAfter(buildArgs, "-t") === "localhost/lightcode/claude:2.1.282" && valueAfter(buildArgs, "-f") === dockerfile && allAfter(buildArgs, "--build-arg").includes("CLAUDE_VERSION=2.1.282") && buildArgs[buildArgs.length - 1] === dirname(dockerfile),
+      );
+    }
+    const firstNotices = notices().filter((t: string) => t.includes("building the claude image localhost/lightcode/claude:2.1.282 (its first use; the agent starts when it is done)"));
+    eq("the prepare notice is posted once with the built-in tag", String(firstNotices.length), "1");
     let runArgv: string[] = [];
     let containerName = "";
     if (runCall !== undefined) {
       runArgv = runCall.args;
       containerName = valueAfter(runArgv, "--name");
     }
-    ok("it passed the image, network forward and env", runArgv.includes("localhost/test/echo:1") && valueAfter(runArgv, "--network").startsWith("pasta") && allAfter(runArgv, "-e").includes("TEST_CONTAINER_ENV"));
+    ok("the run passed the image, network forward and env", runArgv.includes("localhost/lightcode/claude:2.1.282") && valueAfter(runArgv, "--network").startsWith("pasta") && allAfter(runArgv, "-e").includes("TEST_CONTAINER_ENV"));
     ok("it mounted the session folder and the home", allAfter(runArgv, "-v").some((m: string) => m.startsWith(realpathSync(appFolder) + ":")) && allAfter(runArgv, "-v").some((m: string) => m.startsWith(realpathSync(join(appStore, "containers", "homes", "default")) + ":")));
     const entryAt = runArgv.indexOf("--entrypoint");
     ok("the host program's basename is the entrypoint", entryAt >= 0 && runArgv[entryAt + 1] === "sh");
@@ -407,12 +589,91 @@ const main = async (): Promise<void> => {
     }
     ok("the container is removed after its client exits", removed);
 
+    const buildsBefore = calls(podmanLog).filter((c: Logged) => c.args[0] === "build").length;
+    const runsBefore = calls(podmanLog).filter((c: Logged) => c.args[0] === "run").length;
+    chat.submit("/clear");
+    await dump("cleared");
+    chat.submit("/spawn");
+    const spawnedAgain = await dump("exit:");
+    ok("a second spawn runs without preparing again", spawnedAgain.includes("out:hello-host") && spawnedAgain.includes("exit:0") && !spawnedAgain.includes("err:"));
+    eq("no second build happened", String(calls(podmanLog).filter((c: Logged) => c.args[0] === "build").length), String(buildsBefore));
+    eq("a second run went through the engine", String(calls(podmanLog).filter((c: Logged) => c.args[0] === "run").length), String(runsBefore + 1));
+    eq("the prepare notice was not posted again", String(notices().filter((t: string) => t.includes("building the claude image localhost/lightcode/claude:2.1.282")).length), "1");
+
     chat.submit("/run");
     const ran = await dump("run:");
-    ok("a shell line runs inside the container through the engine", ran.includes("run:0:run-line"));
+    ok("a shell line runs inside the container through the engine", ran.includes("run:0:run-line:"));
     const runCalls = calls(podmanLog).filter((c: Logged) => c.args[0] === "run");
-    ok("the shell line's run has sh -c and the image", runCalls.length >= 2 && runCalls.some((c: Logged) => c.args.includes("printf run-line") && c.args.includes("localhost/test/echo:1") && c.args.some((a: string) => a === "sh")));
+    ok("the shell line's run has sh -c and the image", runCalls.some((c: Logged) => c.args.includes("printf run-line") && c.args.includes("localhost/lightcode/claude:2.1.282") && c.args.some((a: string) => a === "sh")));
+
+    // A side command with a missing image answers at once with "being prepared" and starts one background prepare.
+    chat.submit("/clear");
+    await dump("cleared");
+    chat.submit("/side");
+    const side = await dump("side:");
+    ok("a side command with a missing image answers as a failed run being prepared", side.includes("side:-1:the echo image is being prepared:") && !side.includes("sideerr:"));
+    let pulledEcho = false;
+    for (let i = 0; i < 80 && !pulledEcho; i++) {
+      await wait(25);
+      pulledEcho = readFileSync(imagesFile, "utf8").includes("localhost/test/echo:1");
+    }
+    ok("one background pull was started", pulledEcho && calls(podmanLog).filter((c: Logged) => c.args[0] === "pull" && c.args[1] === "localhost/test/echo:1").length === 1);
     closeLightcode(w);
+
+    // A failed prepare ends the process with its error on stderr and does not run the agent.
+    const failFolder = temp("lightcode-container-fail-folder-");
+    const failStore = temp("lightcode-container-fail-store-");
+    const failLog = join(temp("lightcode-container-fail-log-"), "podman.jsonl");
+    const failImages = join(temp("lightcode-container-fail-images-"), "images.txt");
+    writeFileSync(failImages, "");
+    process.env["FAKE_PODMAN_LOG"] = failLog;
+    process.env["FAKE_PODMAN_IMAGES"] = failImages;
+    process.env["FAKE_PODMAN_FAIL_PREPARE"] = "1";
+    writeFileSync(
+      join(failStore, "config.json"),
+      JSON.stringify({ scope: "off", containers: { engine: fakePodman, agents: { fail: { image: "localhost/test/fail:1" } } } }) + "\n",
+    );
+    const failPlugin = `lightcode.plugin({
+  id: "proc-container-fail",
+  activate(api) {
+    const log = [];
+    const rec = (s) => { log.push(s); };
+    const cwd = ${JSON.stringify(failFolder)};
+    api.commands.add({ name: "/spawn", run: () => {
+      api.process.spawn(["sh", "-c", "echo should-not-run"], { cwd, container: "fail", scoped: true }, {
+        lines: (ls) => { for (const l of ls) rec("out:" + l); },
+        exit: (c) => rec("exit:" + c),
+        error: (t) => rec("err:" + t.trim())
+      });
+    }});
+    api.commands.add({ name: "/dump", run: () => api.tell(log.join("|")) });
+  },
+});`;
+    const failStoreObj = new Store(failStore);
+    const fail = await openLightcode({
+      folder: failFolder,
+      state: failStoreObj.stateFile(),
+      before: async (opened: Lightcode) => {
+        await opened.host.session.useStore(failStoreObj);
+        opened.js.extra = [new PluginSource("proc-container-fail.js", failPlugin)];
+      },
+    });
+    const failMessage = (): string => fail.host.screen.message.peek();
+    const failDump = async (need: string): Promise<string> => {
+      for (let i = 0; i < 160; i++) {
+        fail.host.roles.chat.submit("/dump");
+        await wait(25);
+        if (failMessage().includes(need)) return failMessage();
+      }
+      return failMessage();
+    };
+    fail.host.roles.chat.submit("/spawn");
+    const failed = await failDump("exit:");
+    ok("a failed prepare ends the process with its code", failed.includes("exit:1"));
+    ok("its error reaches the plugin's error handler", failed.includes("err:fake-podman: pull localhost/test/fail:1 failed"));
+    eq("the agent did not run after the failed prepare", String(calls(failLog).filter((c: Logged) => c.args[0] === "run").length), "0");
+    closeLightcode(fail);
+    delete process.env["FAKE_PODMAN_FAIL_PREPARE"];
 
     // With no containers section the setting is off: even a project config naming containers
     // changes nothing, the command runs on the host and no engine is invoked.
@@ -426,6 +687,7 @@ const main = async (): Promise<void> => {
     writeFileSync(join(offStore, "config.json"), JSON.stringify({ scope: "off" }) + "\n");
     const offLog = join(temp("lightcode-container-off-log-"), "podman.jsonl");
     process.env["FAKE_PODMAN_LOG"] = offLog;
+    process.env["FAKE_PODMAN_IMAGES"] = failImages;
     const offPlugin = `lightcode.plugin({
   id: "proc-container-off",
   activate(api) {
@@ -436,7 +698,7 @@ const main = async (): Promise<void> => {
       api.process.spawn(["sh", "-c", "echo host-line"], { cwd, container: "echo", scoped: true }, {
         lines: (ls) => { for (const l of ls) rec("out:" + l); },
         exit: (c) => rec("exit:" + c),
-        error: (t) => rec("err:" + t.trim()),
+        error: (t) => rec("err:" + t.trim())
       });
     }});
     api.commands.add({ name: "/run", run: () => {
@@ -508,6 +770,10 @@ const main = async (): Promise<void> => {
     else delete process.env["HOME"];
     if (oldEnv === undefined) delete process.env["FAKE_PODMAN_LOG"];
     else process.env["FAKE_PODMAN_LOG"] = oldEnv;
+    if (oldImages === undefined) delete process.env["FAKE_PODMAN_IMAGES"];
+    else process.env["FAKE_PODMAN_IMAGES"] = oldImages;
+    if (oldFail === undefined) delete process.env["FAKE_PODMAN_FAIL_PREPARE"];
+    else process.env["FAKE_PODMAN_FAIL_PREPARE"] = oldFail;
     if (oldPass === undefined) delete process.env["TEST_CONTAINER_ENV"];
     else process.env["TEST_CONTAINER_ENV"] = oldPass;
     for (const dir of roots) rmSync(dir, { recursive: true, force: true });

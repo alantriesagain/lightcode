@@ -1,15 +1,32 @@
 // Agents inside rootless Podman containers (PLAN-docker-agents.md): the home a project and agent
-// use, the argv that runs a process inside a container with the session's folders and the MCP
+// use, the image each agent runs in (pulled, built from a Containerfile, or the built-in Claude
+// image), the argv that runs a process inside a container with the session's folders and the MCP
 // server's port, and the sweep that removes containers left behind by a killed client. The setting
 // is the user's own config.json alone, never a project's .lightcode/config.json: an agent can edit
 // its project, so a project must not change its mounts, homes or whether it is containerized.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { ContainerAgent, ContainersConfig, Store } from "./store.ts";
+import { ContainerAgent, ContainerProject, ContainersConfig, Store } from "./store.ts";
 export { ContainersConfig };
+
+/** The version of Claude Code the built-in image installs when the setting names none. */
+export const CLAUDE_DEFAULT_VERSION = "2.1.282";
+
+/** The version of opencode the official image uses when the setting names none. */
+export const OPENCODE_DEFAULT_VERSION = "1.19.5";
+
+/** The Dockerfile lightcode builds the built-in Claude image from (the spike's, built and run). */
+export const CLAUDE_DOCKERFILE = [
+  "FROM docker.io/library/debian:trixie-slim",
+  "ARG CLAUDE_VERSION",
+  "RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep bash procps && rm -rf /var/lib/apt/lists/*",
+  'RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION" && cp -L /root/.local/bin/claude /usr/local/bin/claude && rm -rf /root/.local /root/.claude /root/.claude.json',
+  "ENV DISABLE_AUTOUPDATER=1",
+  "",
+].join("\n");
 
 /** What the API answers about a containerized agent: its engine, image and home folder. */
 export interface ContainerInfo {
@@ -26,6 +43,26 @@ export class ContainerRun {
   constructor(argv: string[], name: string) {
     this.argv = argv;
     this.name = name;
+  }
+}
+
+/** How an image is made: "pull" (a tag), "build" (a Containerfile with its context folder), or "claude" (the built-in Dockerfile at a version). */
+export class ContainerImage {
+  readonly tag: string;
+  readonly kind: string;
+  /** The Containerfile for a build, "" otherwise. */
+  readonly file: string;
+  /** The build context folder for a build, "" otherwise. */
+  readonly context: string;
+  /** The Claude version for the built-in image, "" otherwise. */
+  readonly version: string;
+
+  constructor(tag: string, kind: string, file: string, context: string, version: string) {
+    this.tag = tag;
+    this.kind = kind;
+    this.file = file;
+    this.context = context;
+    this.version = version;
   }
 }
 
@@ -72,6 +109,19 @@ const expand = (path: string, home: string): string => {
   return path.startsWith("~/") ? join(home, path.slice(2)) : path;
 };
 
+/** A word for `sh`, quoted (the acp plugin's shell.ts style). */
+const quote = (word: string): string => "'" + word.replace(/'/g, "'\\''") + "'";
+
+/** A short hex digest (FNV-1a, 32 bits) of `text`, for a build's tag. */
+const textHash = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+};
+
 /** Whether `pid` is a live process: `/proc/<pid>` on Linux, a signal 0 check elsewhere. */
 const pidAlive = (pid: number): boolean => {
   if (process.platform === "linux") return existsSync("/proc/" + String(pid));
@@ -92,39 +142,106 @@ export class Container {
     this.root = root;
   }
 
-  /** The configured agent `agentId`, or null when it does not run in a container. */
+  /** The globally configured agent `agentId`, or null when config.json does not list it. */
   agentOf(agentId: string): ContainerAgent | null {
     for (const agent of this.setting.agents) if (agent.id === agentId) return agent;
     return null;
   }
 
-  /** Whether agent `agentId` runs in a container. */
-  listed(agentId: string): boolean {
-    return this.agentOf(agentId) !== null;
-  }
-
-  /** The home name `agentId` uses for `folder`: the agent's own, else the longest matching `homes` path, else the default. */
-  private homeNameOf(agentId: string, folder: string): string {
-    const agent = this.agentOf(agentId);
-    if (agent !== null && agent.home.length > 0) return agent.home;
+  /** The longest project folder matching `folder` (`~` expanded, real paths compared), or null. */
+  projectOf(folder: string): ContainerProject | null {
+    if (folder.length === 0) return null;
     const home = homedir();
-    const target = folder.length > 0 ? realPath(folder) : "";
-    let best = "";
-    let bestLength = 0;
-    if (target.length > 0) {
-      for (const rule of this.setting.homes) {
-        const raw = expand(rule.folder, home);
-        if (raw.length === 0) continue;
-        const path = realPath(raw);
-        const prefix = path.endsWith("/") ? path : path + "/";
-        if (target !== path && !target.startsWith(prefix)) continue;
-        if (path.length > bestLength) {
-          best = rule.home;
-          bestLength = path.length;
-        }
+    const target = realPath(folder);
+    let best: ContainerProject | null = null;
+    let bestLength = -1;
+    for (const project of this.setting.projects) {
+      const raw = expand(project.folder, home);
+      if (raw.length === 0) continue;
+      const path = realPath(raw);
+      const prefix = path.endsWith("/") ? path : path + "/";
+      if (target !== path && !target.startsWith(prefix)) continue;
+      if (path.length > bestLength) {
+        best = project;
+        bestLength = path.length;
       }
     }
-    if (best.length > 0) return best;
+    return best;
+  }
+
+  /** The project's entry for `agentId`, or null. */
+  private projectAgentOf(project: ContainerProject | null, agentId: string): ContainerAgent | null {
+    if (project === null) return null;
+    for (const agent of project.agents) if (agent.id === agentId) return agent;
+    return null;
+  }
+
+  /**
+   * The agent `agentId` as it runs for `folder`: the global entry with its project's entry over it
+   * field by field (image, build and version as one choice), and null when it does not run in a
+   * container there.
+   */
+  private resolved(agentId: string, folder: string): ContainerAgent | null {
+    const global = this.agentOf(agentId);
+    const over = this.projectAgentOf(this.projectOf(folder), agentId);
+    if (global === null && over === null) return null;
+    const overImage = over !== null && (over.image.length > 0 || over.build.length > 0 || over.version.length > 0);
+    const image = overImage ? over.image : global !== null ? global.image : "";
+    const build = overImage ? over.build : global !== null ? global.build : "";
+    const version = overImage ? over.version : global !== null ? global.version : "";
+    const command = over !== null && over.command.length > 0 ? over.command : global !== null ? global.command : [];
+    const home = over !== null && over.home.length > 0 ? over.home : global !== null ? global.home : "";
+    const merged = new ContainerAgent(agentId, image, build, version, command, home);
+    return this.imageFor(merged) !== null ? merged : null;
+  }
+
+  /** The image agent `agent` runs in, or null when it has none (an unknown agent with no image, build or version). */
+  private imageFor(agent: ContainerAgent): ContainerImage | null {
+    if (agent.image.length > 0) return new ContainerImage(agent.image, "pull", "", "", "");
+    if (agent.build.length > 0) {
+      const raw = expand(agent.build, homedir());
+      const file = existsSync(raw) ? realPath(raw) : raw;
+      let text = "";
+      try {
+        if (existsSync(file)) text = readFileSync(file, "utf8");
+      } catch {
+        text = "";
+      }
+      return new ContainerImage("localhost/lightcode/" + agent.id + "-build:" + textHash(text), "build", file, dirname(file), "");
+    }
+    if (agent.id === "claude") {
+      const version = agent.version.length > 0 ? agent.version : CLAUDE_DEFAULT_VERSION;
+      return new ContainerImage("localhost/lightcode/claude:" + version, "claude", "", "", version);
+    }
+    if (agent.id === "opencode") {
+      const version = agent.version.length > 0 ? agent.version : OPENCODE_DEFAULT_VERSION;
+      return new ContainerImage("ghcr.io/anomalyco/opencode:" + version, "pull", "", "", "");
+    }
+    return null;
+  }
+
+  /** Whether agent `agentId` runs in a container for `folder`. */
+  listed(agentId: string, folder = ""): boolean {
+    return this.resolved(agentId, folder) !== null;
+  }
+
+  /** The image agent `agentId` uses for `folder`, or null when it is not containerized there. */
+  imageOf(agentId: string, folder = ""): ContainerImage | null {
+    const agent = this.resolved(agentId, folder);
+    return agent !== null ? this.imageFor(agent) : null;
+  }
+
+  /**
+   * The home name `agentId` uses for `folder`: the agent's own (project entry over global), else the
+   * longest matching project's home, else the global home, else "default".
+   */
+  private homeNameOf(agentId: string, folder: string): string {
+    const global = this.agentOf(agentId);
+    const project = this.projectOf(folder);
+    const over = this.projectAgentOf(project, agentId);
+    const agentHome = over !== null && over.home.length > 0 ? over.home : global !== null ? global.home : "";
+    if (agentHome.length > 0) return agentHome;
+    if (project !== null && project.home.length > 0) return project.home;
     return this.setting.home.length > 0 ? this.setting.home : "default";
   }
 
@@ -142,10 +259,39 @@ export class Container {
 
   /** What `agentId` runs in for `folder`: engine, image and home folder (made when the agent starts); null when it is not listed. */
   info(agentId: string, folder: string): ContainerInfo | null {
-    const agent = this.agentOf(agentId);
+    const agent = this.resolved(agentId, folder);
     if (agent === null) return null;
+    const image = this.imageFor(agent);
+    if (image === null) return null;
     const path = this.homePath(agentId, folder);
-    return { engine: this.setting.engine, image: agent.image, home: existsSync(path) ? realPath(path) : path };
+    return { engine: this.setting.engine, image: image.tag, home: existsSync(path) ? realPath(path) : path };
+  }
+
+  /** The argv that prepares `image`: pull it, or build it (the built-in Dockerfile written to the store for Claude). */
+  prepareArgv(image: ContainerImage): string[] {
+    if (image.kind === "pull") return ["pull", image.tag];
+    if (image.kind === "claude") {
+      const dir = join(this.root, "containers", "images", "claude");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "Dockerfile");
+      writeFileSync(file, CLAUDE_DOCKERFILE);
+      return ["build", "-t", image.tag, "-f", file, "--build-arg", "CLAUDE_VERSION=" + image.version, dir];
+    }
+    if (image.kind === "build") return ["build", "-t", image.tag, "-f", image.file, image.context];
+    return [];
+  }
+
+  /** The prepare argv with the engine first, ready to spawn. */
+  prepareCommand(image: ContainerImage): string[] {
+    const args = this.prepareArgv(image);
+    return args.length > 0 ? [this.setting.engine].concat(args) : [];
+  }
+
+  /** The prepare line for `sh -c`, quoted word by word. */
+  prepareLine(image: ContainerImage): string {
+    const args = this.prepareArgv(image);
+    if (args.length === 0) return "";
+    return [this.setting.engine].concat(args).map(quote).join(" ");
   }
 
   /** The container's flags up to `-w`, with the name it was given. */
@@ -170,7 +316,9 @@ export class Container {
     for (const path of extraPaths) mount(path, false);
     if (mcpDir.length > 0) mount(mcpDir, true);
     const userHome = homedir();
-    for (const spec of this.setting.mounts) mount(expand(spec.path, userHome), !spec.writable);
+    const project = this.projectOf(homeFolder);
+    const mounts = project !== null ? this.setting.mounts.concat(project.mounts) : this.setting.mounts;
+    for (const spec of mounts) mount(expand(spec.path, userHome), !spec.writable);
     const workdir = cwd.length > 0 ? realPath(cwd) : "";
     args.push("-w", workdir);
     return { name, argv: args };
@@ -178,8 +326,11 @@ export class Container {
 
   /** The argv that runs `command` inside `agentId`'s container, with the session's folders and `--add-dir` paths mounted. */
   wrap(agentId: string, command: string[], folders: string[], cwd: string, mcpPort: number, mcpDir: string): ContainerRun {
-    const agent = this.agentOf(agentId);
+    const folder = cwd.length > 0 ? cwd : folders.length > 0 ? folders[0] : "";
+    const agent = this.resolved(agentId, folder);
     if (agent === null) return new ContainerRun(command.slice(), "");
+    const image = this.imageFor(agent);
+    if (image === null) return new ContainerRun(command.slice(), "");
     const extraPaths: string[] = [];
     for (let i = 0; i < command.length; i++) {
       const arg = command[i];
@@ -205,18 +356,21 @@ export class Container {
     }
     for (let i = 1; i < command.length; i++) words.push(command[i]);
     const argv = built.argv.slice();
-    argv.push("--entrypoint", program, agent.image);
+    argv.push("--entrypoint", program, image.tag);
     for (const word of words) argv.push(word);
     return new ContainerRun(argv, built.name);
   }
 
   /** The argv that runs shell `line` inside `agentId`'s container. */
   wrapShell(agentId: string, line: string, folders: string[], cwd: string, mcpPort: number, mcpDir: string): ContainerRun {
-    const agent = this.agentOf(agentId);
+    const folder = cwd.length > 0 ? cwd : folders.length > 0 ? folders[0] : "";
+    const agent = this.resolved(agentId, folder);
     if (agent === null) return new ContainerRun(["sh", "-c", line], "");
+    const image = this.imageFor(agent);
+    if (image === null) return new ContainerRun(["sh", "-c", line], "");
     const built = this.flags(agentId, folders, cwd, mcpPort, mcpDir, []);
     const argv = built.argv.slice();
-    argv.push("--entrypoint", "sh", agent.image, "-c", line);
+    argv.push("--entrypoint", "sh", image.tag, "-c", line);
     return new ContainerRun(argv, built.name);
   }
 

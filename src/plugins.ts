@@ -80,7 +80,7 @@ export class Plugins {
     } else {
       const store = this.host.session.store;
       const containers = new Container(containersSettingOf(store), store !== null ? store.root : Store.defaultRoot());
-      if (containers.listed(this.host.session.agentId.peek())) this.host.approval.approval.value = containers.setting.approval as Approval;
+      if (containers.listed(this.host.session.agentId.peek(), this.host.workspace.folder)) this.host.approval.approval.value = containers.setting.approval as Approval;
     }
     this.prepare();
     for (const p of extra) k.use(p);
