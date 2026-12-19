@@ -341,6 +341,16 @@ lists them. They live in `~/.lightcode/records/projects/<id>/tasks.jsonl`, writt
 it). A carlOS phone paired with this computer shows them in its Tasks screen, through carlOS's AI
 host here (ASSISTANT.md, Tasks).
 
+## Links
+
+Every harness shares one list of saved links for the user, not one per project: each link has a
+url, a title, a description, notes, tags, an optional list name, a state (unread, read, archived)
+and a cover the hub fetches in the background. An agent keeps them with the Links, AddLink and
+UpdateLink tools; saving a url that is already there merges its tags into the existing link and
+adds the note. They live in `~/.lightcode/records/links.jsonl` with covers under
+`~/.lightcode/records/links/`, written by the hub (`lightcode --hub`). A carlOS phone paired with
+this computer can reach them through carlOS's AI host (ASSISTANT.md, Links).
+
 ## Home
 
 `lightcode --home` shows one session the hub runs, filling the window, and opens on the assistant.

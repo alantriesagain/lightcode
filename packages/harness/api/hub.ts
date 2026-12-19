@@ -7,12 +7,12 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
-import type { TaskRecord } from "../conversation/journal-types.ts";
+import type { LinkNote, LinkRecord, TaskRecord } from "../conversation/journal-types.ts";
 import { current } from "../current.ts";
 import { HubClient } from "../hub/client.ts";
 import type { HubStatus } from "../hub/client.ts";
 import { parseJson } from "@lightstart/lib/json.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, LiveLightcode, SendAnswer, SendRequest, TaskChange, WorkerAgent, WorkerInfo } from "../hub/protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, LinkChange, LiveLightcode, SendAnswer, SendRequest, TaskChange, WorkerAgent, WorkerInfo } from "../hub/protocol.ts";
 import { str, json, listText, objectText } from "./values.ts";
 
 const clients = new Map<string, HubClient>();
@@ -58,6 +58,35 @@ const taskText = (t: TaskRecord): string =>
       String(t.updatedMs),
     ],
   );
+
+const noteText = (n: LinkNote): string => objectText(["id", "text", "createdMs", "updatedMs"], [json(n.id), json(n.text), String(n.createdMs), String(n.updatedMs)]);
+
+const linkText = (l: LinkRecord): string => {
+  const notes: string[] = [];
+  for (const n of l.notes) notes.push(noteText(n));
+  return objectText(
+    ["id", "rev", "url", "title", "description", "image", "siteName", "cover", "fetchedMs", "notes", "tags", "list", "state", "by", "source", "createdMs", "updatedMs"],
+    [
+      json(l.id),
+      String(l.rev),
+      json(l.url),
+      json(l.title),
+      json(l.description),
+      json(l.image),
+      json(l.siteName),
+      json(l.cover),
+      String(l.fetchedMs),
+      listText(notes),
+      json(l.tags),
+      json(l.list),
+      json(l.state),
+      json(l.by),
+      json(l.source),
+      String(l.createdMs),
+      String(l.updatedMs),
+    ],
+  );
+};
 
 const workerAgentText = (a: WorkerAgent): string => objectText(["id", "version", "login"], [json(a.id), json(a.version), String(a.login)]);
 
@@ -224,6 +253,46 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
         client.taskOnDemand(change, false, executable).then((t: TaskRecord | null) => (t !== null ? taskText(t) : "null")),
       );
     }
+    case "hub.links": {
+      const owner = str(a[0]);
+      const fn = Number(a[1]);
+      if (client === null) return rt.settled(owner, fn, Promise.resolve("[]"));
+      return rt.settled(
+        owner,
+        fn,
+        client.links().then((ls: LinkRecord[]) => {
+          const out: string[] = [];
+          for (const l of ls) out.push(linkText(l));
+          return listText(out);
+        }),
+      );
+    }
+    case "hub.addLink": {
+      const owner = str(a[0]);
+      const fn = Number(a[2]);
+      if (client === null) return rt.settled(owner, fn, Promise.resolve("null"));
+      const change = LinkChange.of(a[1]);
+      change.by = senderOf(rt);
+      const executable = current.run.real ? process.execPath : "";
+      return rt.settled(
+        owner,
+        fn,
+        client.linkOnDemand(change, true, executable).then((l: LinkRecord | null) => (l !== null ? linkText(l) : "null")),
+      );
+    }
+    case "hub.updateLink": {
+      const owner = str(a[0]);
+      const fn = Number(a[2]);
+      if (client === null) return rt.settled(owner, fn, Promise.resolve("null"));
+      const change = LinkChange.of(a[1]);
+      change.by = senderOf(rt);
+      const executable = current.run.real ? process.execPath : "";
+      return rt.settled(
+        owner,
+        fn,
+        client.linkOnDemand(change, false, executable).then((l: LinkRecord | null) => (l !== null ? linkText(l) : "null")),
+      );
+    }
     default:
       return null;
   }
@@ -238,4 +307,7 @@ export const NAMESPACE_HUB = new PreludePart("hub", `        ensure: (start) => 
         dispatch: (folder, prompt, agent, resume, task, worker, harness) => later("hub.dispatch", id, String(folder), String(prompt), String(agent ?? ""), String(resume ?? ""), String(task ?? ""), String(worker ?? ""), String(harness ?? "")),
         addTask: (task) => later("hub.addTask", id, task),
         updateTask: (task) => later("hub.updateTask", id, task),
+        links: () => later("hub.links", id),
+        addLink: (link) => later("hub.addLink", id, link),
+        updateLink: (link) => later("hub.updateLink", id, link),
 `);

@@ -8,11 +8,12 @@ import { StringDecoder } from "node:string_decoder";
 import { spawnCapped, SpawnOptions } from "@lightstart/lib/process.ts";
 import { listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
-import { TaskRecord } from "../conversation/journal-types.ts";
+import { LinkRecord, TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
 import { processAlive } from "../http/http.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubProject, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage, WorkerInfo } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubProject, HubState, LinkChange, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage, WorkerInfo } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
+import { linkOf } from "./links.ts";
 
 export class HubAnswer {
   readonly status: number;
@@ -415,6 +416,48 @@ export class HubClient {
     if (!a.ok) return null;
     return taskOf(parseJson(a.text));
   }
+  /** Every saved link, latest revision of each, newest first; empty when none answers. */
+  async links(): Promise<LinkRecord[]> {
+    const a = await this.call("GET", "/api/links", null);
+    const out: LinkRecord[] = [];
+    if (!a.ok) return out;
+    const r = recordOf(parseJson(a.text));
+    if (r === null) return out;
+    for (const v of listOf(r["links"])) {
+      const l = linkOf(v);
+      if (l !== null) out.push(l);
+    }
+    return out;
+  }
+
+  /** A new link, or the active link with the same url and its tags merged; null when the hub refused it. */
+  async addLink(change: LinkChange): Promise<LinkRecord | null> {
+    return this.linkCall("/api/links/add", change);
+  }
+
+  /** A link's next revision; null when the hub refused it. */
+  async updateLink(change: LinkChange): Promise<LinkRecord | null> {
+    return this.linkCall("/api/links/update", change);
+  }
+
+  /**
+   * Add (`add` true) or update a link, starting a hub first when none answers and `executable` names
+   * the program to start ("" starts none: a test, a selftest, --ephemeral).
+   */
+  async linkOnDemand(change: LinkChange, add: boolean, executable: string): Promise<LinkRecord | null> {
+    if (!(await this.probe())) {
+      if (executable.length === 0) return null;
+      if (!(await this.ensure(executable))) return null;
+    }
+    return add ? this.addLink(change) : this.updateLink(change);
+  }
+
+  private async linkCall(path: string, change: LinkChange): Promise<LinkRecord | null> {
+    const a = await this.call("POST", path, change.toJson());
+    if (!a.ok) return null;
+    return linkOf(parseJson(a.text));
+  }
+
 
   /** Start a lightcode for `request`; its answer says the pid or why there is none. */
   async dispatch(request: DispatchRequest): Promise<DispatchAnswer> {

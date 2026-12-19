@@ -12,10 +12,11 @@ import { trail } from "@lightstart/lib/log.ts";
 import { agentId } from "../conversation/agent-id.ts";
 import { bearerOf, json, listenOn, newToken, plain, processAlive, RequestUrl, writeStateFile } from "../http/http.ts";
 import { runningBuild } from "../runtime/build.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, HubPaths, HubState, LinkChange, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
 import { WorkerInfo, workerLabel, workerRuns } from "./protocol.ts";
 import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "../conversation/journal-types.ts";
 import { TaskBook } from "./tasks.ts";
+import { LinkBook, LinkFetcher, coverTypeOf } from "./links.ts";
 import { HubChildren } from "./children.ts";
 import { Workers, WORKERS_INTERVAL_MS } from "./workers.ts";
 import { identity } from "../identity.ts";
@@ -67,6 +68,8 @@ const readBody = (req: IncomingMessage): Promise<string> =>
 export class Hub {
   readonly paths: HubPaths;
   readonly tasks: TaskBook;
+  readonly links: LinkBook;
+  readonly linkFetcher: LinkFetcher;
   readonly children: HubChildren;
   readonly workers: Workers;
   readonly token = newToken();
@@ -85,6 +88,8 @@ export class Hub {
     this.paths = paths;
     this.build = build;
     this.tasks = new TaskBook(recordsRoot);
+    this.links = new LinkBook(recordsRoot);
+    this.linkFetcher = new LinkFetcher(this.links);
     this.children = new HubChildren(childCommand, (key: string) => this.pidOfKey(key), build);
     this.children.onLog = (line: string) => this.note(line);
     this.workers = workers;
@@ -110,6 +115,18 @@ export class Hub {
     this.workers.start();
     this.note("listening on 127.0.0.1:" + String(port));
     return "";
+  }
+
+  /** Queue a link's background page read and cover download, entered in the log's trail. */
+  private queueLinkRead(id: string, url: string): void {
+    setTimeout(() => {
+      const depth = trail.enter("hub", "link page " + id);
+      try {
+        this.linkFetcher.fetch(id, url);
+      } finally {
+        trail.leave(depth);
+      }
+    }, 0);
   }
 
   /** Whether the state file is still ours (a stop removes it; another hub may have replaced it). */
@@ -540,6 +557,28 @@ export class Hub {
       const v: unknown = { tasks };
       return json(res, 200, v);
     }
+    if (req.method === "GET" && url.path === "/api/links") {
+      const links: unknown[] = [];
+      for (const l of this.links.list()) links.push(l.toJson());
+      const v: unknown = { links };
+      return json(res, 200, v);
+    }
+    if (req.method === "GET" && url.path === "/api/links/cover") {
+      const id = url.param("id");
+      const l = this.links.get(id);
+      if (l === null || l.cover.length === 0 || l.cover.includes("/") || l.cover.includes("..")) return plain(res, 404, "no cover");
+      const path = join(this.links.recordsRoot, "links", l.cover);
+      if (!existsSync(path)) return plain(res, 404, "no cover");
+      let bytes: Buffer;
+      try {
+        bytes = readFileSync(path);
+      } catch {
+        return plain(res, 404, "no cover");
+      }
+      res.writeHead(200, { "content-type": coverTypeOf(l.cover), "cache-control": "no-cache" });
+      res.end(bytes);
+      return;
+    }
     if (req.method === "GET" && url.path === "/api/children") {
       const children: unknown[] = [];
       for (const c of this.children.list()) children.push(c.toJson());
@@ -592,6 +631,20 @@ export class Hub {
         const r = this.tasks.update(TaskChange.of(body), now);
         if (typeof r === "string") return json(res, 400, { error: r });
         return json(res, 200, r.toJson());
+      }
+      case "/api/links/add": {
+        const r = this.links.add(LinkChange.of(body), now);
+        if (typeof r === "string") return json(res, 400, { error: r });
+        json(res, 200, r.toJson());
+        if (r.fetchedMs === 0) this.queueLinkRead(r.id, r.url);
+        return;
+      }
+      case "/api/links/update": {
+        const r = this.links.update(LinkChange.of(body), now);
+        if (typeof r === "string") return json(res, 400, { error: r });
+        json(res, 200, r.toJson());
+        if (r.fetchedMs === 0) this.queueLinkRead(r.id, r.url);
+        return;
       }
       case "/api/dispatch": {
         const request = DispatchRequest.of(body);

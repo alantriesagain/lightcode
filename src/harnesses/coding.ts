@@ -4,7 +4,7 @@ import { Harness } from "@lightstart/harness/harnesses/harness.ts";
 /** Every built-in plugin a harness with no coding of its own loads too. */
 export const SHARED_PLUGINS = [
   "access", "acp", "agents", "alerts", "ask", "assistant", "box", "chat", "claude", "clipboard", "devices", "emacs", "folders",
-  "harness", "home-sessions", "inline-bash", "menus", "models", "note", "permission-gate", "pi", "ports", "protected-paths",
+  "harness", "home-sessions", "inline-bash", "links", "menus", "models", "note", "permission-gate", "pi", "ports", "protected-paths",
   "queue", "sessions", "skills", "status", "tasks", "todo", "tools", "toolset", "tools-switch", "vi",
 ];
 

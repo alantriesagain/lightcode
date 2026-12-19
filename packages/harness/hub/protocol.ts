@@ -17,6 +17,11 @@
 //                              a project (or with an empty one), every project's tasks
 //   POST /api/tasks/add        TaskChange (no id) -> TaskRecord
 //   POST /api/tasks/update     TaskChange (with id) -> TaskRecord
+//   GET  /api/links            -> { links: [LinkRecord] }: every link's latest revision, newest first
+//   POST /api/links/add        LinkChange (no id) -> LinkRecord: a url already saved and not archived
+//                              answers that link with the new tags merged in and the note added
+//   POST /api/links/update     LinkChange (with id) -> LinkRecord
+//   GET  /api/links/cover?id=  -> the saved cover's bytes, with its image content type
 //   POST /api/stop             -> { ok }, then the hub ends
 //   POST /api/dispatch         DispatchRequest -> DispatchAnswer: a new lightcode in a pseudo-terminal
 //                              the hub owns (`lightcode --dir <folder> [--harness] [--agent] [--resume] [--prompt]`);
@@ -768,5 +773,95 @@ export class EventBatch {
     b.events = str(r["events"]).length > 0 ? str(r["events"]) : "[]";
     b.reset = r["reset"] === true;
     return b.seq > 0 ? b : null;
+  }
+}
+
+/**
+ * A change to a link: no id adds one (with `note` as a first note); with an id, the fields given
+ * replace the link's (`url`, `title`, `tags`, `list`, `state`) and its notes are edited with
+ * `addNote`, `editNote { id, text }` and `removeNote`. `hasTitle`, `hasNote`, `hasTags`, `hasList`,
+ * `hasAddNote`, `hasEditNote` and `hasRemoveNote` say which of them are given, so an empty string or
+ * an empty list can clear one; `state` replaces it when not empty.
+ */
+export class LinkChange {
+  id = "";
+  url = "";
+  title = "";
+  note = "";
+  tags: string[] = [];
+  list = "";
+  state = "";
+  addNote = "";
+  editNoteId = "";
+  editNoteText = "";
+  removeNote = "";
+  /** Who changes it: "user", "assistant", or a session key. */
+  by = "";
+  source = "";
+  hasTitle = false;
+  hasNote = false;
+  hasTags = false;
+  hasList = false;
+  hasAddNote = false;
+  hasEditNote = false;
+  hasRemoveNote = false;
+
+  toJson(): unknown {
+    const tags: unknown[] = [];
+    for (const tag of this.tags) tags.push(tag);
+    const editNote: unknown = { id: this.editNoteId, text: this.editNoteText };
+    const v: unknown = {
+      id: this.id,
+      url: this.url,
+      title: this.title,
+      note: this.note,
+      tags,
+      list: this.list,
+      state: this.state,
+      addNote: this.addNote,
+      editNote,
+      removeNote: this.removeNote,
+      by: this.by,
+      source: this.source,
+      hasTitle: this.hasTitle,
+      hasNote: this.hasNote,
+      hasTags: this.hasTags,
+      hasList: this.hasList,
+      hasAddNote: this.hasAddNote,
+      hasEditNote: this.hasEditNote,
+      hasRemoveNote: this.hasRemoveNote,
+    };
+    return v;
+  }
+
+  static of(value: unknown): LinkChange {
+    const r = recordOf(value);
+    const c = new LinkChange();
+    if (r === null) return c;
+    const has = (key: string): boolean => Object.prototype.hasOwnProperty.call(r, key);
+    c.id = str(r["id"]);
+    c.url = str(r["url"]);
+    c.title = str(r["title"]);
+    c.note = str(r["note"]);
+    c.tags = strs(r["tags"]);
+    c.list = str(r["list"]);
+    c.state = str(r["state"]);
+    c.addNote = str(r["addNote"]);
+    const en = recordOf(r["editNote"]);
+    if (en !== null) {
+      c.editNoteId = str(en["id"]);
+      c.editNoteText = str(en["text"]);
+    }
+    c.removeNote = str(r["removeNote"]);
+    c.by = str(r["by"]);
+    c.source = str(r["source"]);
+    c.hasTitle = has("hasTitle") ? r["hasTitle"] === true : has("title");
+    c.hasNote = has("hasNote") ? r["hasNote"] === true : has("note");
+    c.hasTags = has("hasTags") ? r["hasTags"] === true : Array.isArray(r["tags"]);
+    c.hasList = has("hasList") ? r["hasList"] === true : has("list");
+    c.hasAddNote = has("hasAddNote") ? r["hasAddNote"] === true : has("addNote");
+    c.hasEditNote = has("hasEditNote") ? r["hasEditNote"] === true : en !== null;
+    c.hasRemoveNote = has("hasRemoveNote") ? r["hasRemoveNote"] === true : has("removeNote");
+    return c;
   }
 }

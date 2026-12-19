@@ -334,3 +334,80 @@ export class TaskRecord {
     };
   }
 }
+
+/** A link's states: not read yet, read, or put away. */
+export const LINK_UNREAD = "unread";
+export const LINK_READ = "read";
+export const LINK_ARCHIVED = "archived";
+export const LINK_STATES: string[] = [LINK_UNREAD, LINK_READ, LINK_ARCHIVED];
+
+/** A note on a saved link: its id (`n-<ms>-<n>`), its text, and when it was first written and last edited. */
+export class LinkNote {
+  id = "";
+  text = "";
+  createdMs = 0;
+  updatedMs = 0;
+
+  toJson(): unknown {
+    return {
+      id: this.id,
+      text: this.text,
+      createdMs: this.createdMs,
+      updatedMs: this.updatedMs,
+    };
+  }
+}
+
+/**
+ * A saved link as <records root>/links.jsonl keeps it: one line per revision, appended by the hub
+ * (the file's one writer), the last line of each id its current state. `list` is a list name ("" for
+ * none), `tags` are strings, `notes` are oldest first, `cover` is the saved cover's file name ("" for
+ * none), `fetchedMs` is 0 until the page was read, and `by` who made this revision ("user",
+ * "assistant", or a session key).
+ */
+export class LinkRecord {
+  id = "";
+  rev = 0;
+  url = "";
+  title = "";
+  description = "";
+  image = "";
+  siteName = "";
+  cover = "";
+  fetchedMs = 0;
+  notes: LinkNote[] = [];
+  tags: string[] = [];
+  list = "";
+  state = "";
+  by = "";
+  source = "";
+  createdMs = 0;
+  updatedMs = 0;
+
+  toJson(): unknown {
+    const notes: unknown[] = [];
+    for (const n of this.notes) notes.push(n.toJson());
+    const tags: unknown[] = [];
+    for (const tag of this.tags) tags.push(tag);
+    return {
+      v: JOURNAL_VERSION,
+      id: this.id,
+      rev: this.rev,
+      url: this.url,
+      title: this.title,
+      description: this.description,
+      image: this.image,
+      siteName: this.siteName,
+      cover: this.cover,
+      fetchedMs: this.fetchedMs,
+      notes,
+      tags,
+      list: this.list,
+      state: this.state,
+      by: this.by,
+      source: this.source,
+      createdMs: this.createdMs,
+      updatedMs: this.updatedMs,
+    };
+  }
+}
