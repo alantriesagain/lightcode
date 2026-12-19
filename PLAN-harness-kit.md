@@ -360,20 +360,34 @@ Alan keeps links the way he keeps tasks: saved once, reachable from lightcode an
 
 - **The store.** One list per user, not per project: `<records>/links.jsonl`, one LinkRecord line per
   revision, the last line of an id its current state, the hub its one writer (as tasks). A
-  LinkRecord: `id`, `rev`, `url`, `title`, `note`, `tags` (strings), `list` (a name, "" for none),
-  `state` (`unread`, `read`, `archived`), `by`, `source`, `createdMs`, `updatedMs`.
-- **The hub.** `GET /api/links` (every link's latest revision, newest first), `POST /api/links/add`
-  (a LinkChange without id; a url already saved and not archived answers that link, its tags merged
-  with the new ones), `POST /api/links/update` (a LinkChange with id; the fields given replace, as
-  TaskChange's `has*` flags say). Behind the hub's token on the loopback.
+  LinkRecord: `id`, `rev`, `url`, `title`, `description`, `image` (the cover's original URL),
+  `siteName`, `cover` (the saved cover's file name, "" for none), `fetchedMs` (0 until the page was
+  read), `notes` (each `{ id, text, createdMs, updatedMs }`, oldest first), `tags` (strings), `list`
+  (a name, "" for none), `state` (`unread`, `read`, `archived`), `by`, `source`, `createdMs`,
+  `updatedMs`.
+- **A change.** A LinkChange without id adds (`url`, and `title`, `tags`, `list`, `note` for a first
+  note); with id it sets what it carries (`url`, `title`, `tags`, `list`, `state`) and edits notes
+  with `addNote` (text), `editNote` (`{ id, text }`) and `removeNote` (an id). A url already saved and
+  not archived answers that link, the new tags merged and a new note added.
+- **Pages and covers.** After an add, or a change of url, the hub reads the page in the background
+  (og:title, og:description, og:image, og:site_name, then twitter's, then `<title>` and the meta
+  description; at most 1 MB, 10 s, 5 redirects, 3 at a time), fills an empty title, and downloads
+  the cover (image types only, at most 2 MB) to `<records>/links/<id>.<ext>`, writing one more
+  revision. A failure leaves the link with `fetchedMs` set. Devices never contact the site for a
+  cover: they ask the hub.
+- **The hub.** `GET /api/links` (every link's latest revision, newest first), `POST /api/links/add`,
+  `POST /api/links/update`, `GET /api/links/cover?id=` (the cover's bytes). Behind the hub's token on
+  the loopback.
 - **lightcode.** A shared `links` plugin every harness loads: `Links` (filter by list, tag, state or
-  text), `AddLink`, `UpdateLink`, over `api.hub.links`, `api.hub.addLink`, `api.hub.updateLink`.
+  text), `AddLink`, `UpdateLink` (notes included), over `api.hub.links`, `api.hub.addLink`,
+  `api.hub.updateLink`.
 - **The phone.** carlOS's AI host gains `/v1/links` and sealed `/v2/links` (`{ op: "list" | "add" |
-  "update", ... }`), forwarding to the hub as `/v2/tasks` does; `@carlos/ai` gains `hostLinks`; the
-  shell gains a Links app (lists and tags, open a link in the browser, mark read or archive, share a
-  page into it), cached for offline like the computer's tasks.
+  "update" | "cover", ... }`, the cover as base64 with its type), forwarding to the hub as
+  `/v2/tasks` does; `@carlos/ai` gains `hostLinks`; the shell gains a Links app (lists and tags,
+  covers, notes, open a link in the browser, mark read or archive, add one), cached for offline with
+  its covers, like the computer's tasks.
 - **First import.** Floorp's 40 open tabs of 2026-12-19, as the list "Floorp 2026-12-19" with the tag
-  `floorp`, unread.
+  `floorp`, unread; the hub fetches their pages and covers.
 
 ## Decisions
 
