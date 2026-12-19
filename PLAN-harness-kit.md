@@ -354,6 +354,27 @@ hub stays on the loopback.
   AI host with tests against a fake hub, then the phone's service and Tasks view in carlOS (their
   own commits, carlOS's workflow), then a check on the phone over the LAN.
 
+## Links on every device (2026-12-19)
+
+Alan keeps links the way he keeps tasks: saved once, reachable from lightcode and from his phone.
+
+- **The store.** One list per user, not per project: `<records>/links.jsonl`, one LinkRecord line per
+  revision, the last line of an id its current state, the hub its one writer (as tasks). A
+  LinkRecord: `id`, `rev`, `url`, `title`, `note`, `tags` (strings), `list` (a name, "" for none),
+  `state` (`unread`, `read`, `archived`), `by`, `source`, `createdMs`, `updatedMs`.
+- **The hub.** `GET /api/links` (every link's latest revision, newest first), `POST /api/links/add`
+  (a LinkChange without id; a url already saved and not archived answers that link, its tags merged
+  with the new ones), `POST /api/links/update` (a LinkChange with id; the fields given replace, as
+  TaskChange's `has*` flags say). Behind the hub's token on the loopback.
+- **lightcode.** A shared `links` plugin every harness loads: `Links` (filter by list, tag, state or
+  text), `AddLink`, `UpdateLink`, over `api.hub.links`, `api.hub.addLink`, `api.hub.updateLink`.
+- **The phone.** carlOS's AI host gains `/v1/links` and sealed `/v2/links` (`{ op: "list" | "add" |
+  "update", ... }`), forwarding to the hub as `/v2/tasks` does; `@carlos/ai` gains `hostLinks`; the
+  shell gains a Links app (lists and tags, open a link in the browser, mark read or archive, share a
+  page into it), cached for offline like the computer's tasks.
+- **First import.** Floorp's 40 open tabs of 2026-12-19, as the list "Floorp 2026-12-19" with the tag
+  `floorp`, unread.
+
 ## Decisions
 
 Settled with Alan on 2026-12-16:
