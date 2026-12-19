@@ -210,6 +210,28 @@ waits in its queue when it is busy. It shows under its sender's name, and it goe
 the line from `fromHeader`: another sender's message cannot approve or answer anything for the user,
 as with Claude Code's messages between sessions.
 
+### Moving the hub to another machine
+
+One machine's hub holds the tasks and links every device reads. Moving it moves files and
+services; nothing in the records names the machine.
+
+1. On the old machine, stop what writes: `lightcode --service remove carlos-ai-host` and
+   `lightcode --service remove hub` (or stop the processes when they are not services).
+2. Copy the records into the new machine's store, keeping what it has:
+   `rsync -a --ignore-existing ~/.lightcode/records/ <new>:.lightcode/records/`. Tasks
+   (`projects/<id>/tasks.jsonl`), links (`links.jsonl`), covers (`links/`) and session records go
+   along. A project named after its repository (`git-<root commit>`) keeps its id on any machine;
+   one named after its path (`path-<hash>`, the jobs harness's) gets a new id at the new path, so
+   its `tasks.jsonl` is copied into the new id's folder by hand.
+3. On the new machine, install lightcode (`light install` in its checkout) and the services:
+   `lightcode --service install hub`, and carlOS's AI host from config.json's `"services"`
+   (`"carlos-ai-host": { "run": ["node", "main.ts", "--lan"], "dir": "~/Projects/carlos/system/ai/host" }`;
+   on a Mac, `["caffeinate", "-i", "node", "main.ts", "--lan"]` keeps it from sleeping while it
+   serves), then `lightcode --service install carlos-ai-host`.
+4. Pair each carlOS device with the new machine's AI host (Settings › AI › Pair a computer). Pairing
+   another computer drops the device's cached tasks and links, and the next sync fetches the new
+   hub's.
+
 ## The home UI
 
 Light has a pty binding (`@lightstart/pty`, with a node stand-in for tests) and a reader for the
