@@ -566,7 +566,7 @@ export class Hub {
     if (req.method === "GET" && url.path === "/api/links/cover") {
       const id = url.param("id");
       const l = this.links.get(id);
-      if (l === null || l.cover.length === 0 || l.cover.includes("/") || l.cover.includes("..")) return plain(res, 404, "no cover");
+      if (l === null || l.removed || l.cover.length === 0 || l.cover.includes("/") || l.cover.includes("..")) return plain(res, 404, "no cover");
       const path = join(this.links.recordsRoot, "links", l.cover);
       if (!existsSync(path)) return plain(res, 404, "no cover");
       let bytes: Buffer;
@@ -645,6 +645,11 @@ export class Hub {
         json(res, 200, r.toJson());
         if (r.fetchedMs === 0) this.queueLinkRead(r.id, r.url);
         return;
+      }
+      case "/api/links/remove": {
+        const r = this.links.remove(str(body["id"]), str(body["by"]), now);
+        if (typeof r === "string") return json(res, 404, { error: r });
+        return json(res, 200, { ok: true, id: r.id });
       }
       case "/api/dispatch": {
         const request = DispatchRequest.of(body);

@@ -362,8 +362,8 @@ export class LinkNote {
  * A saved link as <records root>/links.jsonl keeps it: one line per revision, appended by the hub
  * (the file's one writer), the last line of each id its current state. `list` is a list name ("" for
  * none), `tags` are strings, `notes` are oldest first, `cover` is the saved cover's file name ("" for
- * none), `fetchedMs` is 0 until the page was read, and `by` who made this revision ("user",
- * "assistant", or a session key).
+ * none), `fetchedMs` is 0 until the page was read, `by` who made this revision ("user",
+ * "assistant", or a session key), and `removed` true when it was removed for good.
  */
 export class LinkRecord {
   id = "";
@@ -383,6 +383,7 @@ export class LinkRecord {
   source = "";
   createdMs = 0;
   updatedMs = 0;
+  removed = false;
 
   toJson(): unknown {
     const notes: unknown[] = [];
@@ -408,6 +409,7 @@ export class LinkRecord {
       source: this.source,
       createdMs: this.createdMs,
       updatedMs: this.updatedMs,
+      removed: this.removed,
     };
   }
 }

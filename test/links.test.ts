@@ -2,10 +2,12 @@
 // The saved links: the metadata parser over fixture HTML; the hub over a temp store with a local
 // page server (add, the page read's later revision, cover download and route, non-image cover,
 // unreachable page, duplicate url merging tags and adding a note, archived url adding new, notes
-// added, edited and removed, refused url and state, one line per revision, 401 without the token,
-// HubClient); and the links plugin through the app as tasks.test.ts drives it.
+// added, edited and removed, refused url and state, removal for good with its cover deleted, a
+// removed link hidden and refused, its url added again as new, a late fetch not resurrecting it,
+// one line per revision, 401 without the token, HubClient); and the links plugin through the app
+// as tasks.test.ts drives it.
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
@@ -65,6 +67,13 @@ class PageServer {
       if (path === "/simple") {
         res.writeHead(200, { "content-type": "text/html" });
         res.end('<html><head><meta property="og:title" content="Simple Page"></head></html>');
+        return;
+      }
+      if (path === "/slow") {
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "text/html" });
+          res.end('<html><head><meta property="og:title" content="Slow Page"></head></html>');
+        }, 300);
         return;
       }
       if (path === "/cover.png") {
@@ -323,6 +332,79 @@ const main = async (): Promise<void> => {
   ok("the links route answers every link's latest revision in a links list", rawList.length === all.length && rawFirst !== null && Array.isArray(rawFirst["notes"]) && typeof rawFirst["fetchedMs"] === "number");
   ok("links are newest first", all.length >= 2 && all[0].createdMs >= all[all.length - 1].createdMs);
 
+  // Removal for good: one last revision with removed true, the cover deleted, hidden and refused.
+  const coverName = first !== null ? first.cover : "";
+  const beforeRemove = await latest(firstId);
+  const linesBeforeRemove = readFileSync(join(records, "links.jsonl"), "utf8").split("\n").filter((line: string) => line.length > 0).length;
+  eq(
+    "removing a link needs the hub's token",
+    String((await fetch(hubBase + "/api/links/remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: firstId, by: "user" }) })).status),
+    "401",
+  );
+  const removeRes = await fetch(hubBase + "/api/links/remove", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ id: firstId, by: "user" }),
+  });
+  const removeJson = recordOf(JSON.parse(await removeRes.text()));
+  ok("remove answers { ok: true, id }", removeRes.status === 200 && removeJson !== null && removeJson["ok"] === true && removeJson["id"] === firstId);
+  ok("a removed link is left out of the list", !(await client.links()).some((l: LinkRecord) => l.id === firstId));
+  const afterRemoveLines = readFileSync(join(records, "links.jsonl"), "utf8").split("\n").filter((line: string) => line.length > 0);
+  const lastOfFirst = recordOf(JSON.parse(afterRemoveLines[afterRemoveLines.length - 1]));
+  ok(
+    "removal writes one revision with removed true",
+    afterRemoveLines.length === linesBeforeRemove + 1 && beforeRemove !== null && lastOfFirst !== null && lastOfFirst["id"] === firstId && lastOfFirst["removed"] === true && lastOfFirst["rev"] === beforeRemove.rev + 1,
+  );
+  ok("removal deletes the cover file", coverName.length > 0 && !existsSync(join(records, "links", coverName)));
+  const updateRemoved = new LinkChange();
+  updateRemoved.id = firstId;
+  updateRemoved.title = "Nope";
+  updateRemoved.by = "user";
+  ok("updating a removed link is refused", (await client.updateLink(updateRemoved)) === null);
+  const updateRemovedRaw = await fetch(hubBase + "/api/links/update", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify(updateRemoved.toJson()),
+  });
+  const updateRemovedJson = recordOf(JSON.parse(await updateRemovedRaw.text()));
+  ok("the refusal says the link was removed", updateRemovedRaw.status === 400 && updateRemovedJson !== null && String(updateRemovedJson["error"] ?? "").includes("removed"));
+  const removeAgainRes = await fetch(hubBase + "/api/links/remove", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ id: firstId, by: "user" }),
+  });
+  const removeAgainJson = recordOf(JSON.parse(await removeAgainRes.text()));
+  ok("removing a removed link answers 404 { error }", removeAgainRes.status === 404 && removeAgainJson !== null && String(removeAgainJson["error"] ?? "").includes("removed"));
+  const coverAfterRemove = await fetch(hubBase + "/api/links/cover?id=" + encodeURIComponent(firstId), { headers: { authorization: "Bearer " + hub.token } });
+  eq("the cover route answers 404 for a removed link", String(coverAfterRemove.status), "404");
+  const readdRemoved = new LinkChange();
+  readdRemoved.url = pages.base + "/page";
+  readdRemoved.by = "user";
+  const fresh = await client.addLink(readdRemoved);
+  ok("adding a removed link's url makes a new link", fresh !== null && fresh.id !== firstId && fresh.rev === 1 && !fresh.removed);
+  const freshId = fresh !== null ? fresh.id : "";
+  await waitFor(async () => {
+    const l = await latest(freshId);
+    return l !== null && l.fetchedMs > 0;
+  });
+  const slow = new LinkChange();
+  slow.url = pages.base + "/slow";
+  slow.title = "Slow kept";
+  slow.by = "user";
+  const slowAdded = await client.addLink(slow);
+  const slowId = slowAdded !== null ? slowAdded.id : "";
+  ok("a slow page's link can be removed before its fetch finishes", slowId.length > 0 && (await client.removeLink(slowId, "user")));
+  await new Promise<void>((resolve) => setTimeout(resolve, 700));
+  const slowAfter = readFileSync(join(records, "links.jsonl"), "utf8")
+    .split("\n")
+    .filter((line: string) => line.length > 0)
+    .map((line: string) => recordOf(JSON.parse(line)))
+    .filter((r: Record<string, unknown> | null) => r !== null && r["id"] === slowId);
+  ok(
+    "a late fetch does not resurrect a removed link",
+    !(await client.links()).some((l: LinkRecord) => l.id === slowId) && slowAfter.length === 2 && slowAfter[slowAfter.length - 1]?.["removed"] === true && slowAfter[slowAfter.length - 1]?.["fetchedMs"] === 0,
+  );
+
   // The plugin through the app, as tasks.test.ts drives it: seeded links over an in-process hub.
   hub.stop();
   const plugBase = mkdtempSync(join(tmpdir(), "lightcode-links-plugin-"));
@@ -405,7 +487,7 @@ const main = async (): Promise<void> => {
     return { text: (v.result?.content ?? []).map((part) => part.text).join(""), error: v.result?.isError === true };
   };
   const tools = await post('{"jsonrpc":"2.0","id":99,"method":"tools/list"}');
-  for (const name of ["Links", "AddLink", "UpdateLink"]) ok("the " + name + " tool is offered by every harness", tools.includes('"name":"' + name + '"'));
+  for (const name of ["Links", "AddLink", "UpdateLink", "RemoveLink"]) ok("the " + name + " tool is offered by every harness", tools.includes('"name":"' + name + '"'));
 
   const listed = await call("Links", {});
   ok("Links lists every link that is not archived with its fields and note count", listed.text.includes("l-1 unread list=Inbox tags=work,reading Alpha https://example.test/alpha notes=1") && listed.text.includes("l-3 read list=Later tags=work Gamma https://example.test/gamma notes=0") && !listed.text.includes("l-2"));
@@ -448,6 +530,10 @@ const main = async (): Promise<void> => {
   ok("AddLink refuses a bad url", badUrlTool.text.includes("not added") && badUrlTool.text.includes("http://, https:// or file://"));
   const afterAll = await currentNew();
   ok("the plugin's changes reached the hub", afterAdd !== null && afterAll !== null && afterAll.title === "Gamma 2" && afterAll.state === "read" && afterAll.list === "Later" && afterAll.tags.join(",") === "done");
+  const removeLinkTool = await call("RemoveLink", { id: plugNewId });
+  ok("RemoveLink removes the link for good", removeLinkTool.text.includes("Removed link " + plugNewId) && (await currentNew()) === null && !(await call("Links", { state: "read" })).text.includes(plugNewId));
+  const removeLinkAgain = await call("RemoveLink", { id: plugNewId });
+  ok("RemoveLink refuses a removed link", removeLinkAgain.text.includes("not removed"));
 
   closeLightcode(w);
   ph.stop();

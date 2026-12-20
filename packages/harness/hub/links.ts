@@ -3,7 +3,7 @@
 // is the file's one writer; it reads the file once, keeps the latest revision of each link in
 // memory, and appends every add and update. After an add or a url change the page is read in the
 // background and its cover downloaded; at most three reads run at a time.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -61,6 +61,7 @@ export const linkOf = (value: unknown): LinkRecord | null => {
   l.source = str(r["source"]);
   l.createdMs = num(r["createdMs"], 0);
   l.updatedMs = num(r["updatedMs"], 0);
+  l.removed = r["removed"] === true;
   if (l.id.length === 0) return null;
   return l;
 };
@@ -90,6 +91,7 @@ const lineOf = (l: LinkRecord): string => {
     source: l.source,
     createdMs: l.createdMs,
     updatedMs: l.updatedMs,
+    removed: l.removed,
   };
   return JSON.stringify(v) + "\n";
 };
@@ -137,6 +139,7 @@ const cloneLink = (l: LinkRecord): LinkRecord => {
   c.source = l.source;
   c.createdMs = l.createdMs;
   c.updatedMs = l.updatedMs;
+  c.removed = l.removed;
   return c;
 };
 
@@ -214,7 +217,7 @@ export class LinkBook {
     if (!LINK_STATES.includes(state)) return "unknown state: " + state;
     const links = this.load();
     for (const existing of links.values()) {
-      if (existing.url !== url || existing.state === LINK_ARCHIVED) continue;
+      if (existing.url !== url || existing.state === LINK_ARCHIVED || existing.removed) continue;
       const tags = mergeTags(existing.tags, change.tags);
       const hasNewNote = change.note.length > 0;
       if (sameStrings(tags, existing.tags) && !hasNewNote) return existing;
@@ -258,6 +261,7 @@ export class LinkBook {
     const links = this.load();
     const current = links.get(change.id);
     if (current === undefined) return "no link " + change.id;
+    if (current.removed) return "link " + change.id + " was removed";
     if (change.state.length > 0 && !LINK_STATES.includes(change.state)) return "unknown state: " + change.state;
     let url = current.url;
     if (change.url.trim().length > 0) {
@@ -304,11 +308,31 @@ export class LinkBook {
     return l;
   }
 
-  /** The page read's revision: `meta` null for a failure (only fetchedMs changes), else the fields the page gave and the cover's file name. Null when the link is gone or its url changed since. */
+  /** A link's last revision, with `removed` true and its cover file deleted; its record, or why not. */
+  remove(id: string, by: string, nowMs: number): LinkRecord | string {
+    if (id.length === 0) return "a link id is needed";
+    const links = this.load();
+    const current = links.get(id);
+    if (current === undefined) return "no link " + id;
+    if (current.removed) return "link " + id + " was removed";
+    const l = cloneLink(current);
+    l.rev = current.rev + 1;
+    l.removed = true;
+    l.by = by;
+    l.updatedMs = nowMs;
+    this.append(l);
+    links.set(l.id, l);
+    if (l.cover.length > 0 && !l.cover.includes("/") && !l.cover.includes("..")) {
+      rmSync(join(this.recordsRoot, "links", l.cover), { force: true });
+    }
+    return l;
+  }
+
+  /** The page read's revision: `meta` null for a failure (only fetchedMs changes), else the fields the page gave and the cover's file name. Null when the link is gone, removed or its url changed since. */
   applyFetch(id: string, url: string, meta: LinkMeta | null, cover: string, nowMs: number): LinkRecord | null {
     const links = this.load();
     const current = links.get(id);
-    if (current === undefined || current.url !== url) return null;
+    if (current === undefined || current.removed || current.url !== url) return null;
     const l = cloneLink(current);
     l.rev = current.rev + 1;
     l.fetchedMs = nowMs;
@@ -328,7 +352,9 @@ export class LinkBook {
   /** The latest revision of each link, newest createdMs first. */
   list(): LinkRecord[] {
     const out: LinkRecord[] = [];
-    this.load().forEach((l: LinkRecord) => out.push(l));
+    this.load().forEach((l: LinkRecord) => {
+      if (!l.removed) out.push(l);
+    });
     out.sort((a: LinkRecord, b: LinkRecord) => {
       if (a.createdMs !== b.createdMs) return b.createdMs - a.createdMs;
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -581,7 +607,8 @@ export class LinkFetcher {
             const img = await httpGet(parsed.image, COVER_MAX, FETCH_TIMEOUT_MS);
             if (img.error.length === 0 && img.status >= 200 && img.status < 300 && !img.overflow) {
               const ext = coverExtOf(img.contentType);
-              if (ext.length > 0) {
+              const current = this.book.get(job.id);
+              if (ext.length > 0 && current !== null && !current.removed && current.url === job.url) {
                 const dir = join(this.book.recordsRoot, "links");
                 mkdirSync(dir, { recursive: true, mode: 0o700 });
                 const name = job.id + "." + ext;

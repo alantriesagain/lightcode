@@ -440,6 +440,17 @@ export class HubClient {
     return this.linkCall("/api/links/update", change);
   }
 
+  /** Remove a link for good, starting a hub first when none answers and `executable` names the program to start; false when none answers or it was refused. */
+  async removeLink(id: string, by = "", executable = ""): Promise<boolean> {
+    if (!(await this.probe())) {
+      if (executable.length === 0) return false;
+      if (!(await this.ensure(executable))) return false;
+    }
+    const v: unknown = { id, by };
+    const a = await this.call("POST", "/api/links/remove", v);
+    return a.ok;
+  }
+
   /**
    * Add (`add` true) or update a link, starting a hub first when none answers and `executable` names
    * the program to start ("" starts none: a test, a selftest, --ephemeral).

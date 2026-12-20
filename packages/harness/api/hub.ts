@@ -65,7 +65,7 @@ const linkText = (l: LinkRecord): string => {
   const notes: string[] = [];
   for (const n of l.notes) notes.push(noteText(n));
   return objectText(
-    ["id", "rev", "url", "title", "description", "image", "siteName", "cover", "fetchedMs", "notes", "tags", "list", "state", "by", "source", "createdMs", "updatedMs"],
+    ["id", "rev", "url", "title", "description", "image", "siteName", "cover", "fetchedMs", "notes", "tags", "list", "state", "by", "source", "createdMs", "updatedMs", "removed"],
     [
       json(l.id),
       String(l.rev),
@@ -84,6 +84,7 @@ const linkText = (l: LinkRecord): string => {
       json(l.source),
       String(l.createdMs),
       String(l.updatedMs),
+      String(l.removed),
     ],
   );
 };
@@ -293,6 +294,18 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
         client.linkOnDemand(change, false, executable).then((l: LinkRecord | null) => (l !== null ? linkText(l) : "null")),
       );
     }
+    case "hub.removeLink": {
+      const owner = str(a[0]);
+      const fn = Number(a[2]);
+      if (client === null) return rt.settled(owner, fn, Promise.resolve("false"));
+      const id = str(a[1]);
+      const executable = current.run.real ? process.execPath : "";
+      return rt.settled(
+        owner,
+        fn,
+        client.removeLink(id, senderOf(rt), executable).then((ok: boolean) => json(ok)),
+      );
+    }
     default:
       return null;
   }
@@ -310,4 +323,5 @@ export const NAMESPACE_HUB = new PreludePart("hub", `        ensure: (start) => 
         links: () => later("hub.links", id),
         addLink: (link) => later("hub.addLink", id, link),
         updateLink: (link) => later("hub.updateLink", id, link),
+        removeLink: (linkId) => later("hub.removeLink", id, String(linkId)),
 `);

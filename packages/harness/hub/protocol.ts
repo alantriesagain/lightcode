@@ -21,7 +21,11 @@
 //   POST /api/links/add        LinkChange (no id) -> LinkRecord: a url already saved and not archived
 //                              answers that link with the new tags merged in and the note added
 //   POST /api/links/update     LinkChange (with id) -> LinkRecord
-//   GET  /api/links/cover?id=  -> the saved cover's bytes, with its image content type
+//   POST /api/links/remove     { id, by } -> { ok: true, id }: removes the link for good (one last
+//                              revision with removed: true, its cover file deleted); 404 { error } for
+//                              an unknown or removed id
+//   GET  /api/links/cover?id=  -> the saved cover's bytes, with its image content type; 404 for a
+//                              removed link
 //   POST /api/stop             -> { ok }, then the hub ends
 //   POST /api/dispatch         DispatchRequest -> DispatchAnswer: a new lightcode in a pseudo-terminal
 //                              the hub owns (`lightcode --dir <folder> [--harness] [--agent] [--resume] [--prompt]`);

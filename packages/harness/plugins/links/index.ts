@@ -1,5 +1,5 @@
-// The shared saved links' tools (ASSISTANT.md, Links): Links, AddLink and UpdateLink, offered by
-// every harness. Links live in the user's records and are written by the hub.
+// The shared saved links' tools (ASSISTANT.md, Links): Links, AddLink, UpdateLink and RemoveLink,
+// offered by every harness. Links live in the user's records and are written by the hub.
 
 const { str, list } = harness.util;
 
@@ -47,6 +47,14 @@ const ADD_LINK = {
     list: { type: "string", description: "The list it belongs to; left out for none." },
   },
   required: ["url"],
+};
+
+const REMOVE_LINK = {
+  type: "object",
+  properties: {
+    id: { type: "string", description: "The link id." },
+  },
+  required: ["id"],
 };
 
 const UPDATE_LINK = {
@@ -194,6 +202,21 @@ harness.plugin({
         const link = await api.hub.updateLink(change);
         if (link === null) return "The link was not updated: no hub answers (start one with lightcode --hub), or the change was refused.";
         return linkAnswer(link);
+      },
+    });
+
+    api.tools.add({
+      name: "RemoveLink",
+      category: "links",
+      description:
+        "Remove a saved link for good: its last revision is marked removed and its cover file is deleted, and its url can then be saved again as a new link. Archive (UpdateLink with state archived) keeps the link instead. It answers whether the link was removed, or why not.",
+      input: REMOVE_LINK,
+      call: async (args) => {
+        const id = str(args.id).trim();
+        if (id.length === 0) return "The link was not removed: it needs a link id.";
+        const ok = await api.hub.removeLink(id);
+        if (!ok) return "The link was not removed: no hub answers (start one with lightcode --hub), or the id is unknown or already removed.";
+        return "Removed link " + id + ".";
       },
     });
   },

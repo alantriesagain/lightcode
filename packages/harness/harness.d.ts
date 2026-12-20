@@ -386,6 +386,7 @@ declare namespace harness {
     source: string;
     createdMs: number;
     updatedMs: number;
+    removed: boolean;
   }
 
   /** A lightcode running now, as it registered with the hub. */
@@ -1199,6 +1200,8 @@ declare namespace harness {
       addLink(link: { url: string; title?: string; note?: string; tags?: string[]; list?: string; source?: string }): Promise<RecordLink | null>;
       /** Change a link: the fields given replace its own (`url`, `title`, `tags`, `list`, `state`), and its notes are edited with `addNote`, `editNote { id, text }` and `removeNote`; fields left out keep their value; starts a hub when none runs (never in a test, a selftest or --ephemeral); null when none answers, the id or note is unknown, the url is not http, https or file, or the state is not one of the three. */
       updateLink(link: { id: string; url?: string; title?: string; tags?: string[]; list?: string; state?: string; addNote?: string; editNote?: { id: string; text: string }; removeNote?: string }): Promise<RecordLink | null>;
+      /** Remove a saved link for good (a last revision with `removed: true`, its cover file deleted); its url can then be saved again as a new link. Starts a hub when none runs (never in a test, a selftest or --ephemeral); false when none answers, the id is unknown or already removed. */
+      removeLink(id: string): Promise<boolean>;
     };
     /** Call `run` every `ms` while the plugin runs. */
     every(ms: number, run: () => void): void;

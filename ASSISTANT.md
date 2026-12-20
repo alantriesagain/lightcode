@@ -116,14 +116,18 @@ revision per line, written by the hub, the latest revision of an id its current 
 an id, a url (http, https or file), a title, a description, the cover's original image URL, a site
 name, the saved cover's file name ("" for none), `fetchedMs` (0 until the page was read), notes
 (each `{id, text, createdMs, updatedMs}`, ids `n-<ms>-<n>`, oldest first), tags, a list name, a state
-(unread, read or archived), who and what made it, and when it was created and updated.
+(unread, read or archived), who and what made it, when it was created and updated, and whether it
+was removed for good.
 
-The hub's `GET /api/links` lists every link's latest revision, newest first. `POST /api/links/add`
+The hub's `GET /api/links` lists every active link's latest revision, newest first. `POST /api/links/add`
 takes a LinkChange without an id and saves it; a url already saved and not archived answers that
 link with the new tags merged in and the note added. `POST /api/links/update` takes a LinkChange
 with an id: the fields it carries replace the link's, and notes are edited with `addNote`,
-`editNote {id, text}` and `removeNote`. `GET /api/links/cover?id=` answers the saved cover's bytes.
-All sit behind the hub's token on the loopback.
+`editNote {id, text}` and `removeNote`. `POST /api/links/remove` takes `{id, by}` and removes a link
+for good, writing one last revision with `removed: true` and deleting its cover file, so its url can
+be saved again as a new link and a late page read does not bring it back. `GET /api/links/cover?id=`
+answers the saved cover's bytes, and 404 for a removed link. All sit behind the hub's token on the
+loopback.
 
 After an add, or a change of url, the hub reads the page in the background (og: first, then
 twitter's, then `<title>` and the meta description; at most 1 MB, 10 s, 5 redirects, 3 at a time),
@@ -133,8 +137,8 @@ failure sets `fetchedMs` and nothing else.
 
 The shared `links` plugin every harness loads gives the agent `Links` (filter by list, tag, state
 or text in the url, title, description or notes; every link that is not archived by default, with
-its note count), `AddLink` and `UpdateLink` (notes included), over `api.hub.links`,
-`api.hub.addLink` and `api.hub.updateLink`.
+its note count), `AddLink`, `UpdateLink` (notes included) and `RemoveLink` (for good, where archiving
+keeps it), over `api.hub.links`, `api.hub.addLink`, `api.hub.updateLink` and `api.hub.removeLink`.
 
 ## Folders and access
 

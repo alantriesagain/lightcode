@@ -345,9 +345,11 @@ host here (ASSISTANT.md, Tasks).
 
 Every harness shares one list of saved links for the user, not one per project: each link has a
 url, a title, a description, notes, tags, an optional list name, a state (unread, read, archived)
-and a cover the hub fetches in the background. An agent keeps them with the Links, AddLink and
-UpdateLink tools; saving a url that is already there merges its tags into the existing link and
-adds the note. They live in `~/.lightcode/records/links.jsonl` with covers under
+and a cover the hub fetches in the background. An agent keeps them with the Links, AddLink,
+UpdateLink and RemoveLink tools; saving a url that is already there merges its tags into the
+existing link and adds the note. A link can be removed for good with RemoveLink (or
+`POST /api/links/remove`), which marks it removed and deletes its cover, while archiving keeps it.
+They live in `~/.lightcode/records/links.jsonl` with covers under
 `~/.lightcode/records/links/`, written by the hub (`lightcode --hub`). A carlOS phone paired with
 this computer can reach them through carlOS's AI host (ASSISTANT.md, Links).
 
