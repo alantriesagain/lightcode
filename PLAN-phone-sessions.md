@@ -803,36 +803,22 @@ follow-up is noted in later work.
   documentation updates (`docs/ARCHITECTURE.md`, `docs/permissions.md`, `apps/README.md`,
   lightcode `ASSISTANT.md` and `RECORDS.md` if the new row/query contract belongs there).
 
-## Open questions for Alan
+## Decisions (2026-12-20)
 
-1. **Permission kind:** should `computer:sessions` be `asked` (proposed) or `install`? It can
-   approve commands on a paired computer, so `asked` is safer, but it means a prompt the first
-   time the app opens.
-2. **Per-computer scope:** should one permission grant access to every paired computer, or
-   should the person choose which computers the app may see and answer on?
-3. **Notifications away from home and background cost:** the AI host is on the home network.
-   Should the shell poll while the phone is on mobile data or a VPN, or only when the phone can
-   reach a host? Is a 15 s background poll acceptable for battery, and should there be a
-   separate setting for notifications from computer sessions?
-4. **Notification triggers:** only a session needing an answer, or also a finished turn, a
-   failed turn, or a session going idle after working? The boards show "needs you"; the goal
-   mentions a turn ending too.
-5. **Ended sessions:** how many should the list keep, for how long, and should the phone be
-   able to resume or start sessions later? Phase 1 and 2 are read, send and answer only.
-6. **Workers:** sessions can run on an SSH or VM worker while registered on the computer's hub
-   (`ASSISTANT.md:197-204`). Should the app list a worker device separately, or group it under
-   the computer that runs the hub?
-7. **Tasks and links:** should the existing Tasks and Links controllers move from one pairing
-   to the multi-computer picker in the same change, or stay single-computer for now? The plan
-   keeps them working by treating the first/most recent pairing as their computer.
-8. **Access requests:** they appear as a question with Grant and Deny. Should they be shown in
-   the same waiting panel as permission, question and plan requests?
-9. **App icon and colour:** the design direction says lightcode takes Terminal's night square
-   and terminal glyph, with the theme accent. Which catalogue icon name and hex colour should
-   `apps/lightcode/app.json` use?
-10. **Cache of transcript rows:** may the phone keep the last bounded rows of a viewed session
-    so `LiveOutOfReachPhone` can show the transcript while the computer is away, or should only
-    summaries and open requests be cached and the transcript hide when out of reach?
+Taken as the defaults so the work can start; each can change later.
+
+1. `computer:sessions` is an asked permission: it lets the app send to and answer agents on the
+   computers.
+2. One permission covers every paired computer.
+3. Notifications work where a computer is reachable; the background poll runs every 30 s.
+4. A session waiting for you and a failed turn notify; a finished turn notifies only when the user
+   turns that on in the app.
+5. Ended sessions: the last 20, or the last week, whichever is fewer.
+6. Sessions on a computer's workers are listed under that computer.
+7. Tasks and Links move to several paired computers in the same change as sessions.
+8. Access requests show in the same waiting panel as permissions, questions and plans.
+9. The app's icon and colour are Terminal's night square, as the design canvas draws them.
+10. The phone keeps the last 200 transcript rows of a session it opened, for the out-of-reach view.
 
 ## Later work
 
