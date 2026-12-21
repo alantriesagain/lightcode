@@ -810,7 +810,10 @@ Taken as the defaults so the work can start; each can change later.
 1. `computer:sessions` is an asked permission: it lets the app send to and answer agents on the
    computers.
 2. One permission covers every paired computer.
-3. Notifications work where a computer is reachable; the background poll runs every 30 s.
+3. Notifications work wherever a computer is reachable; the background poll runs every 30 s. The
+   first phases reach a computer on the home network, as Tasks and Links do; a later phase
+   reaches it over the internet too (see Later work), so the app and its notifications work away
+   from home.
 4. A session waiting for you and a failed turn notify; a finished turn notifies only when the user
    turns that on in the app.
 5. Ended sessions: the last 20, or the last week, whichever is fewer.
@@ -822,6 +825,10 @@ Taken as the defaults so the work can start; each can change later.
 
 ## Later work
 
+- Reaching a computer over the internet, not only on the home network: the phone and the AI host
+  keep the sealed, paired channel and only the transport changes (a relay both sides connect out
+  to, or an overlay network such as WireGuard), so the hub still never listens beyond the
+  loopback. Its own plan, after phase 3; Tasks and Links gain it with sessions.
 - lightcode's own terminal UI on the phone, in a terminal view or native app, using the hub's
   attach stream and input routes, is a separate project.
 - A computer picker for Tasks and Links, matching the multi-computer pairing list.
