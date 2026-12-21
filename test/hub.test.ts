@@ -707,8 +707,16 @@ const main = async (): Promise<void> => {
   let endedCount = 0;
   for (const s of oneEnded) if (s.ended) endedCount++;
   eq("the ended limit caps how many ended records are listed", String(endedCount), "1");
-  const directSessions = JSON.parse(await (await fetch(base + "/api/sessions?ended=1&limit=500", { headers: { authorization: "Bearer " + hub.token } })).text()) as { sessions?: unknown };
+  const noLimits = JSON.parse(await (await fetch(base + "/api/sessions?ended=1&limit=500", { headers: { authorization: "Bearer " + hub.token } })).text()) as { limits?: unknown };
+  eq("with no limits.json the sessions route answers no limits", JSON.stringify(noLimits.limits), "[]");
+  writeFileSync(join(store, "limits.json"), JSON.stringify({ limits: [{ agent: "claude", fiveHour: { usedPercent: 44, resetsAt: 1797868800 }, sevenDay: { usedPercent: 24, resetsAt: 1798228800 }, updatedMs: 5 }] }) + "\n");
+  const directSessions = JSON.parse(await (await fetch(base + "/api/sessions?ended=1&limit=500", { headers: { authorization: "Bearer " + hub.token } })).text()) as { sessions?: unknown; limits?: unknown };
   ok("the sessions route answers the list", Array.isArray(directSessions.sessions) && directSessions.sessions.length > 0);
+  eq(
+    "and each agent's rate-limit windows from limits.json",
+    JSON.stringify(directSessions.limits),
+    '[{"agent":"claude","fiveHour":{"usedPercent":44,"resetsAt":1797868800},"sevenDay":{"usedPercent":24,"resetsAt":1798228800},"updatedMs":5}]',
+  );
 
   const liveRows = await client.sessionRows(mergedLive.key(), "", 2);
   eq("live rows are forwarded to the session's control endpoint", rowsFake.paths[rowsFake.paths.length - 1], "/control/rows?before=&limit=2");

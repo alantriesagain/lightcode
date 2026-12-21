@@ -6,7 +6,8 @@
 // refuses, as the peers daemon does; stop removes the state file only when it is still this hub's.
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { LimitsStore } from "../services/limits.ts";
 import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { agentId } from "../conversation/agent-id.ts";
@@ -790,7 +791,9 @@ export class Hub {
       const limit = boundParam(url.param("limit"), SESSIONS_LIMIT_DEFAULT, SESSIONS_LIMIT_MAX);
       const sessions: unknown[] = [];
       for (const s of this.sessionSummaries(ended, limit)) sessions.push(s.toJson());
-      const v: unknown = { sessions };
+      // The rate-limit windows each agent last reported on this computer (an account's, not a session's).
+      const limits = new LimitsStore(dirname(this.paths.dir)).all();
+      const v: unknown = { sessions, limits };
       return json(res, 200, v);
     }
     if (req.method === "GET" && url.path === "/api/session/rows") return this.sessionRows(url, res);

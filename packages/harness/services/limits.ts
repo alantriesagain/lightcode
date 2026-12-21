@@ -79,6 +79,31 @@ export class LimitsStore {
     return agent === "claude" ? apply(l, f) : l;
   }
 
+  /** Every agent's windows as written entries (`{ agent, fiveHour, sevenDay, updatedMs }`), a file from before agents as Claude Code's. */
+  all(): unknown[] {
+    const out: unknown[] = [];
+    const raw = readTextOr(join(this.root, "limits.json"), "");
+    if (raw.length === 0) return out;
+    let value: unknown = null;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return out;
+    }
+    const f = fields(value);
+    if (f === null) return out;
+    if (!Array.isArray(f.limits)) {
+      out.push(literal("claude", apply(new Limits(), f)));
+      return out;
+    }
+    for (const v of f.limits) {
+      const e = fields(v);
+      const agent = e !== null ? text(e.agent, "") : "";
+      if (e !== null && agent.length > 0) out.push(literal(agent, apply(new Limits(), e)));
+    }
+    return out;
+  }
+
   saveLimits(l: Limits, agent = "claude"): void {
     let entries: unknown[] = [];
     const raw = readTextOr(join(this.root, "limits.json"), "");
