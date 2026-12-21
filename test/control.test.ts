@@ -4,6 +4,7 @@
 // checks. With a fake hub writing a HubState into a temp store, the app registers the lightcode,
 // registers again when the title changes, and takes it back out on close; without a hub it calls
 // none. Runs under node and natively.
+import { current } from "@lightstart/harness/current.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -416,6 +417,11 @@ const main = async (): Promise<void> => {
     eq("the project name is the folder's basename", state.projectName, realPath(folder).slice(realPath(folder).lastIndexOf("/") + 1));
     ok("the start and update times are set", state.startedMs > 0 && state.updatedMs > 0);
     ok("the cost is a number", typeof state.costUsd === "number");
+    eq("an ordinary run is not the assistant", String(state.assistant), "false");
+    current.run.assistant = true;
+    const asAssistant = LiveLightcode.of((await (await fetch(base + "/control/state", { headers: auth })).json()) as unknown);
+    current.run.assistant = false;
+    eq("the assistant's run says so to the hub", String(asAssistant !== null && asAssistant.assistant), "true");
 
     const rowsOf = async (query: string): Promise<RowWindow> => RowWindow.of((await (await fetch(base + "/control/rows" + (query.length > 0 ? "?" + query : ""), { headers: auth })).json()) as unknown);
     eq("rows need the session's token", String((await fetch(base + "/control/rows")).status), "401");

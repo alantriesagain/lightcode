@@ -206,6 +206,7 @@ export class ControlServer {
     l.task = base.task;
     l.turns = base.turns;
     l.outcome = base.outcome;
+    l.assistant = base.assistant;
     l.registeredMs = Date.now();
     const info = this.conversation.info;
     const model = this.conversation.model;
