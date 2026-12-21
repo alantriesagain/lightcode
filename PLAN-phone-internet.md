@@ -14,11 +14,17 @@ Links. At home it keeps talking to the computer directly.
 - **Direct to the computers, no VPS, no relay.** The owner's home connection has a public IPv4
   (177.132.83.15 on 2026-12-21, so no CGNAT seen) and a public IPv6; the router (Vivo, 192.168.15.1)
   does not answer UPnP, so its port forwards are set once in its admin page.
-- **Names under trycarlos.dev**, whose DNS is on Cloudflare: `pc.trycarlos.dev` for this PC and
-  `mac.trycarlos.dev` for the Mac, DNS-only records (not proxied), kept pointing at the home's public
-  address by each computer's AI host through Cloudflare's API.
+- **Names under trycarlos.dev**, whose DNS is on Cloudflare: each computer's AI host picks a random
+  name once (eight lowercase letters and digits, such as `k7q2xh9m.trycarlos.dev`) and keeps it in its
+  config, a DNS-only record (not proxied, so no certificate and no certificate-transparency entry
+  names it), kept pointing at the home's public address through Cloudflare's API. A guessed name
+  would give no more than a scan of the address already does.
+- **New devices pair only at home.** Pairing already needs the owner at the computer (a window
+  opened with `--pair`, the phone's code typed on the computer or the QR's one-time secret); with the
+  port open to the internet, the pairing paths also refuse any request that does not come from a
+  private address. A paired phone uses the computer from anywhere.
 - **IPv4 first.** The router forwards TCP 8765 to this PC (192.168.15.57:8765) and TCP 8766 to the
-  Mac (192.168.15.51:8765). Each computer's internet address is `http://<name>.trycarlos.dev:<port>`.
+  Mac (192.168.15.51:8765). Each computer's internet address is `http://<its name>.trycarlos.dev:<port>`.
   IPv6 (no forward, one address per computer) comes later, with its port and firewall question.
 - **Home first.** The phone keeps each computer's home address and learns its internet address; it
   tries home with a short probe, falls back to the internet address, and remembers per computer.
@@ -31,7 +37,7 @@ Links. At home it keeps talking to the computer directly.
 What answers on the AI host's port to the internet is the same `/v2/*` surface the home network has
 today: every body is a Noise message, every session is Noise KK against a paired phone's static key
 (`system/ai/host/secure.ts`), and pairing paths answer only inside the five-minute window opened
-with `--pair`. `/v1/*` refuses anything but loopback even with its token (`server.ts:199-209`). The
+with `--pair`, and only to the home network. `/v1/*` refuses anything but loopback even with its token (`server.ts:199-209`). The
 lightcode hub stays on 127.0.0.1, reached only by the AI host. Nothing in the sealed protocol is tied
 to an address, so a session moves between the home and the internet path freely. What an observer
 on the path sees: that the phone talks to the computer, when, and the sizes; not the content.
@@ -39,8 +45,8 @@ on the path sees: that the phone talks to the computer, when, and the sizes; not
 ## The design
 
 ### The AI host (system/ai/host)
-- A config file `~/.config/carlos-ai-host/internet.json` (0600): `{ "name": "pc.trycarlos.dev",
-  "port": 8765, "zone": "trycarlos.dev" }`, the external port the router forwards; and the Cloudflare
+- A config file `~/.config/carlos-ai-host/internet.json` (0600): `{ "zone": "trycarlos.dev", "port":
+  8765 }`, the external port the router forwards; the host adds its random `name` the first time; and the Cloudflare
   API token in its own file (`cloudflare-token`, 0600), never logged, never sent to a phone.
 - A DNS updater: at start and every 5 minutes, read the home's public IPv4 (a plain HTTPS echo, two
   providers for redundancy), and when it differs from the record, update the `A` record of `name`
@@ -48,7 +54,8 @@ on the path sees: that the phone talks to the computer, when, and the sizes; not
 - The internet address `http://<name>:<port>` is given to paired phones inside the sealed channel: in
   the pairing completion for new pairings, and through a sealed `endpoints` op for phones paired
   before (they learn it on their next request at home).
-- It already listens on 0.0.0.0 with `--lan`; no listener change.
+- It already listens on 0.0.0.0 with `--lan`. The pairing paths (`/v2/pair*`) refuse a request whose
+  source is not a private or loopback address (as `/v1/*` already refuses anything but loopback).
 
 ### The phone's backend (system/backend/src/ai-relay.ts)
 - Today it refuses any target that is not `http:` to a private address. It gains one more allowed
