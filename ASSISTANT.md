@@ -203,11 +203,40 @@ ask. A device that stops answering keeps its last answer with `stale` set; one t
 not listed. The answer is its own route rather than part of `/api/state`, because the node
 description is large and changes at its own pace, while `/api/state` stays the live lightcodes.
 
-Every lightcode serves a small control endpoint of its own (`src/hub/control.ts`): `GET
-/control/state`, and `POST /control/send` and `/control/access`, behind its own token. It registers
-with the hub when the hub is new, when its folder, project, agent, session, state or title moves, and
-every minute; it unregisters on quit. Only the real app reads the user's hub, never a test, a
-selftest or `--ephemeral`.
+The hub's session routes serve a phone or another small client. `GET /api/sessions?ended=<n>&limit=<n>`
+answers `{sessions: [SessionSummary]}`: every live lightcode with its summary fields, then recent
+ended records from the records store ordered by `updatedMs` newest first (within the last week, up to
+`ended`, default 20 and max 100; `limit` caps the total, default 200 and max 500). A live session that
+also has a record appears once, with the live fields winning and the record's model and cost as
+fallback, and recent projects' names come from their `project.json`. Each summary carries `key`,
+`live`, `ended`, `pid`, `folder`, `project`, `projectName`, `agent`, `harness`, `session`, `device`,
+`state`, `title`, `task`, `turns`, `outcome`, `assistant`, `model`, `costUsd`, `contextUsed`,
+`contextSize`, `activity`, `activitySince`, `lastActivity`, `startedMs`, `updatedMs` and `endedMs`.
+`GET /api/session/rows?target=<key>&before=<rowId>&limit=<n>` returns a `RowWindow`
+`{revision, seq, rows, hasMore, lastRowId}`: a live target's `/control/rows` passed through, or an
+ended target's `transcript.jsonl` replayed through `replayTranscript` and built into the same rows. It
+answers 404 for an unknown target and 502 for a live one that does not answer. `GET /api/events` stays
+the event stream for the orchestrator and terminal use. `/api/state` keeps its shape and each
+`LiveLightcode` gains `model`, `costUsd`, `contextUsed`, `contextSize`, `activity`, `activitySince`,
+`lastActivity`, `projectName`, `startedMs` and `updatedMs`, parsed as zero or empty when absent.
+
+The rows are built in the core (`conversation/rows.ts`) from the conversation model, newest last, so
+a live session and an ended record share one shape. A row has `id`, `kind` (`message`, `tool`,
+`notice`, `plan`, `subagent`, `request`) and `at`. Message rows have `role`, `text` and `done`; tool
+rows have `call`, `name`, `category`, `summary`, `status`, optional `input`, `result` (`text`,
+`isError`, optional `truncated`), `patch` hunks (`oldStart`, `newStart`, `lines`) and `todos`; plan
+rows have `steps` and `status`; subagent rows add `agent`, `model`, `callCount`, `durationMs` and
+`children`; notice rows have `text`, `tone`, `detail` and `done`; request rows are compact
+(`requestId`, `category`, `name`, `summary`, `state`, `text`). Long text is capped per row with a
+marker. Without `before` a page is the newest `limit` rows (default 80, max 200); with it, up to
+`limit` rows older than that row. An unknown cursor answers no rows.
+
+Every lightcode serves a control endpoint of its own (`src/hub/control.ts`) behind its own token:
+`GET /control/state`, `GET /control/rows?before=<rowId>&limit=<n>`, `GET /control/requests`,
+`GET /control/events?since=<seq>`, and `POST /control/send`, `/control/answer`, `/control/user` and
+`/control/access`. A lightcode registers with the hub when the hub is new, when any field it reports
+moves, and every minute; it unregisters on quit. Only the real app reads the user's hub, never a test,
+a selftest or `--ephemeral`.
 
 A message from the assistant or another session reaches a session as a new turn when it is idle and
 waits in its queue when it is busy. It shows under its sender's name, and it goes to the agent with

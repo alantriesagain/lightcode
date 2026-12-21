@@ -5,7 +5,7 @@
 // folder's message history, the project folder and the user's config parts the folder's is
 // merged over. The agent chosen and the trust are signals; the hooks announce the conversation's
 // changes to plugins. One of light's controllers, as the app's state is.
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { computed, signal } from "@lightstart/light/native/tui";
 import type { Signal } from "@lightstart/light/native/tui";
 import { Controller } from "@lightstart/light/controller/class.ts";
@@ -355,9 +355,25 @@ export class SessionController extends Controller {
       l.task = j.meta.task;
       l.turns = j.meta.turns;
       l.outcome = j.meta.outcome;
+      l.startedMs = j.meta.startedMs;
+      l.updatedMs = j.meta.updatedMs;
+      l.costUsd = j.meta.costUsd;
+      l.model = j.meta.model;
       if (l.title.length === 0) l.title = j.meta.title;
     }
+    l.projectName = this.projectNameOf(l.project, l.folder);
     return l;
+  }
+
+  /** The records project's display name for `project`, else the folder's basename. */
+  private projectNameOf(project: string, folder: string): string {
+    const records = this.records;
+    if (records !== null) {
+      if (project.length > 0) for (const p of records.records.projects()) if (p.id === project && p.name.length > 0) return p.name;
+      const p = records.records.project(folder);
+      if (p.name.length > 0) return p.name;
+    }
+    return basename(folder);
   }
 
   /** Why the agent cannot work here ("" when it can): the folder is not trusted. */

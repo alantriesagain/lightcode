@@ -48,6 +48,14 @@
 //   POST /api/user             UserMessage -> SendAnswer, forwarded to the target's /control/user
 //   POST /api/access           AccessAnswer -> { ok, why }: the assistant's answer to a session's
 //                              request for write access to a folder, forwarded to that session
+//   GET  /api/sessions?ended=&limit=
+//                              -> { sessions: [SessionSummary] }: the live sessions, then recent ended
+//                              records (the last week, up to `ended`, default 20, max 100; `limit`
+//                              caps the total, default 200, max 500)
+//   GET  /api/session/rows?target=&before=&limit=
+//                              -> RowWindow (revision, seq, rows, hasMore, lastRowId): a live target's
+//                              /control/rows passed through, or a recorded session's transcript
+//                              replayed; 404 for an unknown target, 502 for a live one that does not answer
 // A lightcode's control API also takes:
 //   GET  /control/requests     -> { requests: [OpenRequest] }: the requests open in the panel now
 //   POST /control/answer       RequestAnswer -> { ok, why }: the user's answer to one of them, as if given
@@ -74,6 +82,9 @@
 // `target` names a child by its pid as text or by the key of the session it registered.
 // A lightcode's control API (every call carries `Authorization: Bearer <its own token>`):
 //   GET  /control/state        -> LiveLightcode
+//   GET  /control/rows?before=<rowId>&limit=<n>
+//                              -> RowWindow: the normalized transcript rows (newest last), a page
+//                              before a row id when `before` is given; limit defaults to 80, max 200
 //   POST /control/send         SendRequest (target ignored) -> SendAnswer
 //
 // A message another session or the assistant sends reaches the conversation as a turn of its own
@@ -84,6 +95,7 @@ import { join } from "node:path";
 import { listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { agentId } from "../conversation/agent-id.ts";
 import { identity } from "../identity.ts";
+export { RowPatchHunk, RowResult, RowTodo, RowWindow, TranscriptRow } from "../conversation/rows.ts";
 
 /** Where the hub keeps its files under the store. */
 export class HubPaths {
@@ -324,6 +336,22 @@ export class LiveLightcode {
   registeredMs = 0;
   /** It is the user's assistant (`lightcode --assistant`). */
   assistant = false;
+  /** The model's display label (StatusInfo's, else the agent model); "" when unknown. */
+  model = "";
+  /** The session's running cost and its context fill and window from StatusInfo (0 when unknown). */
+  costUsd = 0;
+  contextUsed = 0;
+  contextSize = 0;
+  /** The running tool action and when its step began (0 when none). */
+  activity = "";
+  activitySince = 0;
+  /** A short line of the latest completed tool call ("" before one). */
+  lastActivity = "";
+  /** The project's display name, else the folder's basename. */
+  projectName = "";
+  /** When the session started and when its record last changed (epoch ms; 0 when unknown). */
+  startedMs = 0;
+  updatedMs = 0;
 
   /** The session's key in the records (`<agent>-<id>`, as records.ts names its folder before sanitizing). */
   key(): string {
@@ -348,6 +376,16 @@ export class LiveLightcode {
       outcome: this.outcome,
       registeredMs: this.registeredMs,
       assistant: this.assistant,
+      model: this.model,
+      costUsd: this.costUsd,
+      contextUsed: this.contextUsed,
+      contextSize: this.contextSize,
+      activity: this.activity,
+      activitySince: this.activitySince,
+      lastActivity: this.lastActivity,
+      projectName: this.projectName,
+      startedMs: this.startedMs,
+      updatedMs: this.updatedMs,
     };
     return v;
   }
@@ -372,8 +410,120 @@ export class LiveLightcode {
     l.outcome = str(r["outcome"]);
     l.registeredMs = num(r["registeredMs"], 0);
     l.assistant = r["assistant"] === true;
+    l.model = str(r["model"]);
+    l.costUsd = num(r["costUsd"], 0);
+    l.contextUsed = num(r["contextUsed"], 0);
+    l.contextSize = num(r["contextSize"], 0);
+    l.activity = str(r["activity"]);
+    l.activitySince = num(r["activitySince"], 0);
+    l.lastActivity = str(r["lastActivity"]);
+    l.projectName = str(r["projectName"]);
+    l.startedMs = num(r["startedMs"], 0);
+    l.updatedMs = num(r["updatedMs"], 0);
     if (l.pid <= 0 || l.port <= 0 || l.token.length === 0) return null;
     return l;
+  }
+}
+
+/**
+ * One session in the hub's `/api/sessions` list: a live lightcode (its fields, with a record's model
+ * and cost as fallback when it has one), or a recorded session with no live entry (`ended` true, with
+ * `endedMs` its last update). `key` is the session key the rows route takes.
+ */
+export class SessionSummary {
+  key = "";
+  live = false;
+  ended = false;
+  pid = 0;
+  folder = "";
+  project = "";
+  projectName = "";
+  agent = "";
+  harness = "";
+  session = "";
+  device = "";
+  state = "";
+  title = "";
+  task = "";
+  turns = 0;
+  outcome = "";
+  assistant = false;
+  model = "";
+  costUsd = 0;
+  contextUsed = 0;
+  contextSize = 0;
+  activity = "";
+  activitySince = 0;
+  lastActivity = "";
+  startedMs = 0;
+  updatedMs = 0;
+  endedMs = 0;
+
+  toJson(): unknown {
+    const v: unknown = {
+      key: this.key,
+      live: this.live,
+      ended: this.ended,
+      pid: this.pid,
+      folder: this.folder,
+      project: this.project,
+      projectName: this.projectName,
+      agent: this.agent,
+      harness: this.harness,
+      session: this.session,
+      device: this.device,
+      state: this.state,
+      title: this.title,
+      task: this.task,
+      turns: this.turns,
+      outcome: this.outcome,
+      assistant: this.assistant,
+      model: this.model,
+      costUsd: this.costUsd,
+      contextUsed: this.contextUsed,
+      contextSize: this.contextSize,
+      activity: this.activity,
+      activitySince: this.activitySince,
+      lastActivity: this.lastActivity,
+      startedMs: this.startedMs,
+      updatedMs: this.updatedMs,
+      endedMs: this.endedMs,
+    };
+    return v;
+  }
+
+  static of(value: unknown): SessionSummary | null {
+    const r = recordOf(value);
+    if (r === null) return null;
+    const s = new SessionSummary();
+    s.key = str(r["key"]);
+    s.live = r["live"] === true;
+    s.ended = r["ended"] === true;
+    s.pid = num(r["pid"], 0);
+    s.folder = str(r["folder"]);
+    s.project = str(r["project"]);
+    s.projectName = str(r["projectName"]);
+    s.agent = agentId(str(r["agent"]));
+    s.harness = str(r["harness"]);
+    s.session = str(r["session"]);
+    s.device = str(r["device"]);
+    s.state = str(r["state"]);
+    s.title = str(r["title"]);
+    s.task = str(r["task"]);
+    s.turns = num(r["turns"], 0);
+    s.outcome = str(r["outcome"]);
+    s.assistant = r["assistant"] === true;
+    s.model = str(r["model"]);
+    s.costUsd = num(r["costUsd"], 0);
+    s.contextUsed = num(r["contextUsed"], 0);
+    s.contextSize = num(r["contextSize"], 0);
+    s.activity = str(r["activity"]);
+    s.activitySince = num(r["activitySince"], 0);
+    s.lastActivity = str(r["lastActivity"]);
+    s.startedMs = num(r["startedMs"], 0);
+    s.updatedMs = num(r["updatedMs"], 0);
+    s.endedMs = num(r["endedMs"], 0);
+    return s.key.length > 0 ? s : null;
   }
 }
 

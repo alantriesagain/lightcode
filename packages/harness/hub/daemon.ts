@@ -6,15 +6,18 @@
 // refuses, as the peers daemon does; stop removes the state file only when it is still this hub's.
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { errorMessage, listOf, num, parseJson, recordOf, str } from "@lightstart/lib/json.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { agentId } from "../conversation/agent-id.ts";
 import { bearerOf, json, listenOn, newToken, plain, processAlive, RequestUrl, writeStateFile } from "../http/http.ts";
 import { runningBuild } from "../runtime/build.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, HubPaths, HubState, LinkChange, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, HubPaths, HubState, LinkChange, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, SessionSummary, TaskChange, UserMessage } from "./protocol.ts";
 import { WorkerInfo, workerLabel, workerRuns } from "./protocol.ts";
-import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord } from "../conversation/journal-types.ts";
+import { TASK_BLOCKED, TASK_DOING, TASK_DONE, TASK_DROPPED, TASK_REVIEW, TaskRecord, SessionRecordMeta, sessionKeyOf } from "../conversation/journal-types.ts";
+import { replayTranscript } from "../conversation/transcript.ts";
+import { buildRowWindow, rowLimitOf } from "../conversation/rows.ts";
+import { Records } from "../services/records.ts";
 import { TaskBook } from "./tasks.ts";
 import { LinkBook, LinkFetcher, coverTypeOf } from "./links.ts";
 import { HubChildren } from "./children.ts";
@@ -24,6 +27,23 @@ import { identity } from "../identity.ts";
 const MAX_BODY = 1048576;
 /** How long one session gets to answer with its open requests; past it, that session is skipped. */
 const REQUESTS_TIMEOUT_MS = 750;
+/** How long a live session gets to answer with its rows; past it, the hub answers 502. */
+const ROWS_TIMEOUT_MS = 5000;
+/** `/api/sessions`: how many ended sessions and total sessions are returned when not asked, and the most. */
+const ENDED_DEFAULT = 20;
+const ENDED_MAX = 100;
+const SESSIONS_LIMIT_DEFAULT = 200;
+const SESSIONS_LIMIT_MAX = 500;
+/** Ended sessions are those updated within the last week (Decisions 5). */
+const ENDED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** An integer query parameter within bounds: `fallback` when absent or not a positive number. */
+const boundParam = (raw: string, fallback: number, max: number): number => {
+  const n = Number(raw);
+  if (raw.trim().length === 0 || !Number.isFinite(n) || n < 1) return fallback;
+  const whole = Math.floor(n);
+  return whole > max ? max : whole;
+};
 
 export class HubOptions {
   /** Where the task files go ("" for `join(storeRoot, "records")`, the records store's default). */
@@ -68,6 +88,7 @@ const readBody = (req: IncomingMessage): Promise<string> =>
 export class Hub {
   readonly paths: HubPaths;
   readonly tasks: TaskBook;
+  readonly records: Records;
   readonly links: LinkBook;
   readonly linkFetcher: LinkFetcher;
   readonly children: HubChildren;
@@ -88,6 +109,7 @@ export class Hub {
     this.paths = paths;
     this.build = build;
     this.tasks = new TaskBook(recordsRoot);
+    this.records = new Records(recordsRoot);
     this.links = new LinkBook(recordsRoot);
     this.linkFetcher = new LinkFetcher(this.links);
     this.children = new HubChildren(childCommand, (key: string) => this.pidOfKey(key), build);
@@ -502,6 +524,154 @@ export class Hub {
     upstream.end();
   }
 
+  /** The display names of the recorded projects, by id. */
+  private projectNames(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const p of this.records.projects()) if (p.name.length > 0) out.set(p.id, p.name);
+    return out;
+  }
+
+  private projectNameOf(project: string, folder: string, names: Map<string, string>): string {
+    const named = names.get(project);
+    if (named !== undefined && named.length > 0) return named;
+    return basename(folder);
+  }
+
+  /** One live lightcode as a summary, with its record's model/cost (and empty fields) as fallback. */
+  private summaryOfLive(l: LiveLightcode, record: SessionRecordMeta | null, names: Map<string, string>): SessionSummary {
+    const s = new SessionSummary();
+    s.key = l.key();
+    s.live = true;
+    s.ended = false;
+    s.pid = l.pid;
+    s.folder = l.folder.length > 0 ? l.folder : record !== null ? record.folder : "";
+    s.project = l.project.length > 0 ? l.project : record !== null ? record.project : "";
+    s.projectName = l.projectName.length > 0 ? l.projectName : this.projectNameOf(s.project, s.folder, names);
+    s.agent = l.agent;
+    s.harness = l.harness.length > 0 ? l.harness : record !== null ? record.harness : "";
+    s.session = l.session.length > 0 ? l.session : record !== null ? (record.agentSession.length > 0 ? record.agentSession : record.id) : "";
+    s.device = l.device;
+    s.state = l.state.length > 0 ? l.state : record !== null ? record.state : "";
+    s.title = l.title.length > 0 ? l.title : record !== null ? record.title : "";
+    s.task = l.task.length > 0 ? l.task : record !== null ? record.task : "";
+    s.turns = l.turns > 0 ? l.turns : record !== null ? record.turns : 0;
+    s.outcome = l.outcome.length > 0 ? l.outcome : record !== null ? record.outcome : "";
+    s.assistant = l.assistant;
+    s.model = l.model.length > 0 ? l.model : record !== null ? record.model : "";
+    s.costUsd = l.costUsd > 0 ? l.costUsd : record !== null ? record.costUsd : 0;
+    s.contextUsed = l.contextUsed;
+    s.contextSize = l.contextSize > 0 ? l.contextSize : record !== null ? record.contextWindow : 0;
+    s.activity = l.activity;
+    s.activitySince = l.activitySince;
+    s.lastActivity = l.lastActivity;
+    s.startedMs = l.startedMs > 0 ? l.startedMs : record !== null ? record.startedMs : 0;
+    s.updatedMs = l.updatedMs > 0 ? l.updatedMs : record !== null ? record.updatedMs : l.registeredMs;
+    s.endedMs = 0;
+    return s;
+  }
+
+  /** One recorded session with no live entry as an ended summary. */
+  private summaryOfEnded(m: SessionRecordMeta, names: Map<string, string>): SessionSummary {
+    const s = new SessionSummary();
+    s.key = sessionKeyOf(m);
+    s.live = false;
+    s.ended = true;
+    s.pid = m.pid;
+    s.folder = m.folder;
+    s.project = m.project;
+    s.projectName = this.projectNameOf(m.project, m.folder, names);
+    s.agent = m.agent;
+    s.harness = m.harness;
+    s.session = m.agentSession.length > 0 ? m.agentSession : m.id;
+    s.device = "";
+    s.state = m.state;
+    s.title = m.title;
+    s.task = m.task;
+    s.turns = m.turns;
+    s.outcome = m.outcome;
+    s.assistant = false;
+    s.model = m.model;
+    s.costUsd = m.costUsd;
+    s.contextUsed = 0;
+    s.contextSize = m.contextWindow;
+    s.activity = "";
+    s.activitySince = 0;
+    s.lastActivity = "";
+    s.startedMs = m.startedMs;
+    s.updatedMs = m.updatedMs;
+    s.endedMs = m.updatedMs;
+    return s;
+  }
+
+  /** The live sessions and recent ended records, merged into summaries: a record with a live session appears once. */
+  private sessionSummaries(endedCount: number, limit: number): SessionSummary[] {
+    const names = this.projectNames();
+    const recorded = this.records.sessions();
+    const byKey = new Map<string, SessionRecordMeta>();
+    for (const m of recorded) {
+      const key = sessionKeyOf(m);
+      if (!byKey.has(key)) byKey.set(key, m);
+    }
+    const lives = this.live();
+    const liveKeys = new Set<string>();
+    const out: SessionSummary[] = [];
+    for (const l of lives) {
+      const key = l.key();
+      liveKeys.add(key);
+      const rec = byKey.get(key);
+      out.push(this.summaryOfLive(l, rec !== undefined ? rec : null, names));
+    }
+    const cutoff = Date.now() - ENDED_WINDOW_MS;
+    let ended = 0;
+    for (const m of recorded) {
+      if (ended >= endedCount) break;
+      if (liveKeys.has(sessionKeyOf(m))) continue;
+      if (m.updatedMs < cutoff) continue;
+      out.push(this.summaryOfEnded(m, names));
+      ended++;
+    }
+    return out.length > limit ? out.slice(0, limit) : out;
+  }
+
+  private findRecord(key: string): SessionRecordMeta | null {
+    if (key.length === 0) return null;
+    for (const m of this.records.sessions()) if (sessionKeyOf(m) === key) return m;
+    return null;
+  }
+
+  /** A live target's `/control/rows` passed through, or an ended record's transcript replayed into rows. */
+  private async sessionRows(url: RequestUrl, res: ServerResponse): Promise<void> {
+    const target = url.param("target");
+    const before = url.param("before");
+    const limitRaw = url.param("limit");
+    const live = this.find(target);
+    if (live !== null) {
+      const query = "before=" + encodeURIComponent(before) + (limitRaw.length > 0 ? "&limit=" + encodeURIComponent(limitRaw) : "");
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ROWS_TIMEOUT_MS);
+      try {
+        const r = await fetch("http://127.0.0.1:" + String(live.port) + "/control/rows?" + query, {
+          headers: { authorization: "Bearer " + live.token },
+          signal: controller.signal,
+        });
+        const text = await r.text();
+        if (r.status !== 200) return plain(res, 502, text.trim().length > 0 ? text.trim() : "the session answered " + String(r.status));
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-cache" });
+        res.end(text);
+      } catch (err) {
+        plain(res, 502, errorMessage(err, "no answer"));
+      } finally {
+        clearTimeout(timer);
+      }
+      return;
+    }
+    const record = this.findRecord(target);
+    if (record === null) return plain(res, 404, "no lightcode " + target);
+    const replay = replayTranscript(this.records.transcript(record.agent, record.id));
+    const window = buildRowWindow(replay.model, before, rowLimitOf(limitRaw), 0);
+    json(res, 200, window.toJson());
+  }
+
   /**
    * A chunked stream of a child's terminal output, until it exits or the client goes away. The
    * open sizes the child to the client's terminal (a resize to one row less and back when it is
@@ -597,6 +767,15 @@ export class Hub {
       const v: unknown = { requests };
       return json(res, 200, v);
     }
+    if (req.method === "GET" && url.path === "/api/sessions") {
+      const ended = boundParam(url.param("ended"), ENDED_DEFAULT, ENDED_MAX);
+      const limit = boundParam(url.param("limit"), SESSIONS_LIMIT_DEFAULT, SESSIONS_LIMIT_MAX);
+      const sessions: unknown[] = [];
+      for (const s of this.sessionSummaries(ended, limit)) sessions.push(s.toJson());
+      const v: unknown = { sessions };
+      return json(res, 200, v);
+    }
+    if (req.method === "GET" && url.path === "/api/session/rows") return this.sessionRows(url, res);
     if (req.method === "GET" && url.path === "/api/attach") return this.attach(url, req, res);
     if (req.method === "GET" && url.path === "/api/events") return this.events(url, req, res);
     if (req.method !== "POST") return plain(res, 405, "only POST");

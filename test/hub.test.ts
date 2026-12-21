@@ -11,8 +11,10 @@ import { done, eq, ok } from "@lightstart/test/assert.ts";
 import { until } from "@lightstart/test/headless.ts";
 import { HubClient } from "@lightstart/harness/hub/client.ts";
 import { HubOptions, startHub } from "@lightstart/harness/hub/daemon.ts";
-import { TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
-import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, SendRequest, TaskChange } from "@lightstart/harness/hub/protocol.ts";
+import { IDLE, SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
+import { Records } from "@lightstart/harness/services/records.ts";
+import { TranscriptRow } from "@lightstart/harness/conversation/rows.ts";
+import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, RowWindow, SendRequest, SessionSummary, TaskChange } from "@lightstart/harness/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 
 const wait = (ms: number): Promise<void> =>
@@ -564,6 +566,166 @@ const main = async (): Promise<void> => {
   const rawAll = JSON.parse(await (await fetch(base + "/api/tasks", { headers: { authorization: "Bearer " + hub.token } })).text()) as { tasks?: unknown };
   const rawEmpty = JSON.parse(await (await fetch(base + "/api/tasks?project=", { headers: { authorization: "Bearer " + hub.token } })).text()) as { tasks?: unknown };
   ok("the tasks route without a project or with an empty one answers every project's tasks", Array.isArray(rawAll.tasks) && rawAll.tasks.length === 10 && Array.isArray(rawEmpty.tasks) && rawEmpty.tasks.length === 10);
+
+  // The phone's session list and rows: live summaries with their fields, a record merged under its
+  // live session, ended records from the records tree (recent only, limited), rows forwarded to a
+  // live control endpoint and replayed from a record's transcript, auth, 404 and 502.
+  const rowAnswer = new RowWindow();
+  rowAnswer.revision = 7;
+  rowAnswer.seq = 3;
+  rowAnswer.hasMore = true;
+  rowAnswer.lastRowId = "r2";
+  const rowOne = new TranscriptRow();
+  rowOne.id = "r1";
+  rowOne.kind = "message";
+  rowOne.at = 1;
+  rowOne.role = "user";
+  rowOne.text = "hi";
+  rowOne.done = true;
+  const rowTwo = new TranscriptRow();
+  rowTwo.id = "r2";
+  rowTwo.kind = "tool";
+  rowTwo.at = 2;
+  rowTwo.call = "c1";
+  rowTwo.name = "Read";
+  rowTwo.category = "read";
+  rowTwo.summary = "a.txt";
+  rowTwo.status = "done";
+  rowAnswer.rows = [rowOne, rowTwo];
+  const rowsFake = await FakeControl.start("token-rows", rowAnswer.toJson());
+  const mergedLive = lightcode(process.pid, rowsFake.port, "token-rows", "merge");
+  mergedLive.project = "p1";
+  mergedLive.folder = "/tmp/project";
+  mergedLive.title = "Live title";
+  mergedLive.model = "";
+  mergedLive.costUsd = 0;
+  mergedLive.contextUsed = 1200;
+  mergedLive.contextSize = 200000;
+  mergedLive.activity = "Read a.txt";
+  mergedLive.activitySince = 500;
+  mergedLive.lastActivity = "Write b.txt";
+  mergedLive.projectName = "";
+  mergedLive.startedMs = 1000;
+  mergedLive.updatedMs = 2000;
+  ok("register the merged live session", await client.register(mergedLive));
+
+  const recordsStore = new Records(records);
+  const mergedMeta = new SessionRecordMeta();
+  mergedMeta.id = "m-merge";
+  mergedMeta.agent = "claude";
+  mergedMeta.agentSession = "merge";
+  mergedMeta.project = "p1";
+  mergedMeta.folder = "/tmp/project";
+  mergedMeta.folders.push("/tmp/project");
+  mergedMeta.title = "Record title";
+  mergedMeta.state = IDLE;
+  mergedMeta.model = "Record model";
+  mergedMeta.costUsd = 2.5;
+  mergedMeta.turns = 4;
+  mergedMeta.startedMs = 900;
+  mergedMeta.updatedMs = 2500;
+  recordsStore.meta(mergedMeta);
+
+  const endedRecent = new SessionRecordMeta();
+  endedRecent.id = "e-1";
+  endedRecent.agent = "claude";
+  endedRecent.agentSession = "ended-one";
+  endedRecent.project = "p1";
+  endedRecent.folder = "/tmp/project";
+  endedRecent.folders.push("/tmp/project");
+  endedRecent.title = "Ended first";
+  endedRecent.state = IDLE;
+  endedRecent.model = "Ended model";
+  endedRecent.costUsd = 0.5;
+  endedRecent.contextWindow = 100000;
+  endedRecent.startedMs = Date.now() - 3000;
+  endedRecent.updatedMs = Date.now() - 1000;
+  recordsStore.meta(endedRecent);
+  recordsStore.transcriptEvents("claude", "e-1", Date.now() - 2000, [
+    { type: "turn", text: "old hello", images: 0, prompt: true },
+    { type: "block", parent: "", key: "t1", kind: "text", id: "", name: "", text: "old reply" },
+    { type: "finish", parent: "", key: "t1" },
+    { type: "end", error: false, reason: "", status: "success", durationMs: 10, costUsd: 0.1 },
+  ]);
+
+  const endedOlder = new SessionRecordMeta();
+  endedOlder.id = "e-2";
+  endedOlder.agent = "claude";
+  endedOlder.agentSession = "ended-two";
+  endedOlder.project = "p1";
+  endedOlder.folder = "/tmp/project";
+  endedOlder.folders.push("/tmp/project");
+  endedOlder.title = "Ended second";
+  endedOlder.state = IDLE;
+  endedOlder.startedMs = Date.now() - 9000;
+  endedOlder.updatedMs = Date.now() - 5000;
+  recordsStore.meta(endedOlder);
+
+  const endedAncient = new SessionRecordMeta();
+  endedAncient.id = "e-old";
+  endedAncient.agent = "claude";
+  endedAncient.agentSession = "ended-old";
+  endedAncient.project = "p1";
+  endedAncient.folder = "/tmp/project";
+  endedAncient.folders.push("/tmp/project");
+  endedAncient.title = "Ended long ago";
+  endedAncient.state = IDLE;
+  endedAncient.startedMs = Date.now() - 10 * 24 * 60 * 60 * 1000;
+  endedAncient.updatedMs = Date.now() - 8 * 24 * 60 * 60 * 1000;
+  recordsStore.meta(endedAncient);
+
+  eq("sessions need the hub's token", String((await fetch(base + "/api/sessions")).status), "401");
+  eq("rows need the hub's token", String((await fetch(base + "/api/session/rows?target=x")).status), "401");
+
+  const sessionList = await client.sessions();
+  let merged: SessionSummary | null = null;
+  let endedFirst: SessionSummary | null = null;
+  let endedSecond: SessionSummary | null = null;
+  let ancient: SessionSummary | null = null;
+  for (const s of sessionList) {
+    if (s.key === mergedLive.key()) merged = s;
+    if (s.key === "claude-ended-one") endedFirst = s;
+    if (s.key === "claude-ended-two") endedSecond = s;
+    if (s.key === "claude-ended-old") ancient = s;
+  }
+  ok("a live session with a record appears once", merged !== null && merged.live && !merged.ended);
+  eq("its title comes from the live session", merged !== null ? merged.title : "none", "Live title");
+  eq("its model falls back to the record", merged !== null ? merged.model : "none", "Record model");
+  eq("its cost falls back to the record", merged !== null ? String(merged.costUsd) : "none", "2.5");
+  eq("its project name comes from the records project", merged !== null ? merged.projectName : "none", "zeta");
+  eq("its activity and last activity come through", merged !== null ? merged.activity + "|" + merged.lastActivity + "|" + String(merged.contextUsed) + "|" + String(merged.contextSize) : "none", "Read a.txt|Write b.txt|1200|200000");
+  eq("its changed times come from the live session", merged !== null ? String(merged.startedMs) + "|" + String(merged.updatedMs) : "none", "1000|2000");
+  ok("a recent record with no live entry is an ended session", endedFirst !== null && endedFirst.ended && !endedFirst.live);
+  eq(
+    "an ended session carries its record fields",
+    endedFirst !== null ? endedFirst.title + "|" + endedFirst.model + "|" + String(endedFirst.costUsd) + "|" + String(endedFirst.contextSize) + "|" + endedFirst.projectName + "|" + String(endedFirst.endedMs === endedFirst.updatedMs && endedFirst.endedMs > 0) : "none",
+    "Ended first|Ended model|0.5|100000|zeta|true",
+  );
+  ok("the recent ones are listed newest first", endedFirst !== null && endedSecond !== null && endedFirst.updatedMs > endedSecond.updatedMs);
+  ok("a record older than a week is left out", ancient === null);
+  const oneEnded = await client.sessions(1);
+  let endedCount = 0;
+  for (const s of oneEnded) if (s.ended) endedCount++;
+  eq("the ended limit caps how many ended records are listed", String(endedCount), "1");
+  const directSessions = JSON.parse(await (await fetch(base + "/api/sessions?ended=1&limit=500", { headers: { authorization: "Bearer " + hub.token } })).text()) as { sessions?: unknown };
+  ok("the sessions route answers the list", Array.isArray(directSessions.sessions) && directSessions.sessions.length > 0);
+
+  const liveRows = await client.sessionRows(mergedLive.key(), "", 2);
+  eq("live rows are forwarded to the session's control endpoint", rowsFake.paths[rowsFake.paths.length - 1], "/control/rows?before=&limit=2");
+  eq("the live rows answer is returned", String(liveRows.revision) + "|" + String(liveRows.seq) + "|" + String(liveRows.rows.length) + "|" + String(liveRows.hasMore) + "|" + liveRows.lastRowId, "7|3|2|true|r2");
+  eq("and carries the row fields", liveRows.rows.length > 1 ? liveRows.rows[1].kind + "|" + liveRows.rows[1].call + "|" + liveRows.rows[1].name : "none", "tool|c1|Read");
+
+  const endedRows = await client.sessionRows("claude-ended-one");
+  ok("ended rows replay the record's transcript", endedRows.rows.length === 2 && endedRows.rows[0].kind === "message" && endedRows.rows[0].role === "user" && endedRows.rows[0].text === "old hello" && endedRows.rows[1].role === "agent" && endedRows.rows[1].text === "old reply");
+  eq("ended rows keep their last row id", endedRows.lastRowId, endedRows.rows.length > 0 ? endedRows.rows[endedRows.rows.length - 1].id : "none");
+
+  const missingRows = await fetch(base + "/api/session/rows?target=claude-missing", { headers: { authorization: "Bearer " + hub.token } });
+  eq("rows of an unknown target answer 404", String(missingRows.status), "404");
+  const unreachableLive = lightcode(process.pid, 1, "token-unreachable", "unreachable");
+  ok("register an unreachable live session", await client.register(unreachableLive));
+  const reachable = await fetch(base + "/api/session/rows?target=" + encodeURIComponent(unreachableLive.key()), { headers: { authorization: "Bearer " + hub.token } });
+  eq("rows of a live target that does not answer answer 502", String(reachable.status), "502");
+  rowsFake.close();
 
   ok("stop is answered", await client.stop());
   for (let i = 0; i < 100 && existsSync(statePath); i++) await wait(20);

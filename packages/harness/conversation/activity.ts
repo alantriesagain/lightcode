@@ -3,6 +3,7 @@
 // running call or the thinking), whose start its clock counts from.
 import { ChatModel, Item, TEXT, THINKING, TOOL } from "./model.ts";
 import { RenderContext, toolSummary } from "./render.ts";
+import { RUNNING, callState } from "./calls.ts";
 
 const NO_FOLDER = new RenderContext();
 
@@ -40,4 +41,37 @@ export const stepOf = (m: ChatModel): Item | null => {
     if (item.kind === TEXT && !item.done) return null;
   }
   return null;
+};
+
+/**
+ * A short line for the latest completed tool call in `m` (`Read docs/apps/making.md`): the call with
+ * the latest end time that is not still running, a subagent's own calls included. "" before one.
+ */
+export const lastToolLineOf = (m: ChatModel): string => {
+  const completed: Item[] = [];
+  const collect = (items: Item[]): void => {
+    for (const item of items) {
+      if (item.kind !== TOOL) continue;
+      if (callState(item) !== RUNNING) completed.push(item);
+      collect(item.children);
+    }
+  };
+  for (const turn of m.turns) {
+    collect(turn.body.children);
+    collect(turn.after.children);
+  }
+  let found: Item | null = null;
+  let foundAt = -1;
+  for (const item of completed) {
+    const at = item.endedAt > 0 ? item.endedAt : item.startedAt;
+    if (found === null || at >= foundAt) {
+      found = item;
+      foundAt = at;
+    }
+  }
+  if (found === null) return "";
+  const summary = toolSummary(found, NO_FOLDER).replace(/\s+/g, " ").trim();
+  let line = found.name + (summary.length > 0 ? " " + summary : "");
+  if (line.length > 80) line = line.slice(0, 79) + "…";
+  return line;
 };

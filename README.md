@@ -353,6 +353,18 @@ They live in `~/.lightcode/records/links.jsonl` with covers under
 `~/.lightcode/records/links/`, written by the hub (`lightcode --hub`). A carlOS phone paired with
 this computer can reach them through carlOS's AI host (ASSISTANT.md, Links).
 
+## Hub
+
+`lightcode --hub` is a loopback daemon behind the bearer token in `hub/hub.json`; `ASSISTANT.md`, "The
+hub", describes it and its client. Its JSON routes are `GET /api/state`, `GET /api/requests`,
+`POST /api/user`, `POST /api/answer`, `GET /api/events`, the task and link routes above, and the
+session routes: `GET /api/sessions?ended=<n>&limit=<n>` lists live sessions and recent ended records
+from the records store (within the last week, up to `ended`, default 20 and max 100; `limit` caps the
+total, default 200 and max 500), and `GET /api/session/rows?target=<key>&before=<rowId>&limit=<n>`
+returns a page of normalized transcript rows, newest last, from a live session or an ended record's
+replayed transcript. Each live session serves `GET /control/state`, `GET /control/rows`, and the
+request, event, message and answer routes of its own, behind its own token.
+
 ## Home
 
 `lightcode --home` shows one session the hub runs, filling the window, and opens on the assistant.

@@ -13,3 +13,4 @@ export * from "./model-source.ts";
 export * from "./attach.ts";
 export * from "./history.ts";
 export * from "./session-store.ts";
+export * from "./rows.ts";

@@ -7,11 +7,15 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { listOf, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
+import { basename } from "node:path";
 import { log, trail } from "@lightstart/lib/log.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Conversation } from "../conversation/conversation.ts";
 import type { EventBatchRecord } from "../conversation/event-ring.ts";
 import type { Item } from "../conversation/model.ts";
+import { lastToolLineOf } from "../conversation/activity.ts";
+import { buildRowWindow, rowLimitOf } from "../conversation/rows.ts";
+import { RequestUrl } from "../http/http.ts";
 import { Answer, Question, Reply } from "../conversation/requests.ts";
 import { AccessAnswer, EventBatch, fromHeader, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, UserMessage } from "./protocol.ts";
 
@@ -203,6 +207,18 @@ export class ControlServer {
     l.turns = base.turns;
     l.outcome = base.outcome;
     l.registeredMs = Date.now();
+    const info = this.conversation.info;
+    const model = this.conversation.model;
+    l.model = info.modelLabel.length > 0 ? info.modelLabel : model.model.length > 0 ? model.model : base.model;
+    l.costUsd = base.costUsd > 0 ? base.costUsd : info.costUsd;
+    l.contextUsed = info.contextUsed;
+    l.contextSize = info.windowSize;
+    l.activity = info.activity;
+    l.activitySince = info.activitySince;
+    l.lastActivity = lastToolLineOf(model);
+    l.projectName = base.projectName.length > 0 ? base.projectName : basename(base.folder);
+    l.startedMs = base.startedMs;
+    l.updatedMs = base.updatedMs;
     return l;
   }
 
@@ -247,6 +263,12 @@ export class ControlServer {
       for (const request of this.openRequests()) requests.push(request.toJson());
       const out: unknown = { requests };
       return json(res, JSON.stringify(out));
+    }
+    if (path === "/control/rows") {
+      if (req.method !== "GET") return plain(res, 405, "only GET");
+      const target = new RequestUrl(url);
+      const window = buildRowWindow(this.conversation.model, target.param("before"), rowLimitOf(target.param("limit")), this.conversation.events.latestSeq());
+      return json(res, JSON.stringify(window.toJson()));
     }
     if (path === "/control/events") {
       if (req.method !== "GET") return plain(res, 405, "only GET");
@@ -507,7 +529,7 @@ export class ControlServer {
 }
 
 /** What identifies a lightcode to the hub, to tell whether what it reports moved. */
-const liveKey = (live: LiveLightcode): string => [live.folder, live.project, live.agent, live.harness, live.session, live.device, live.state, live.title, live.task, String(live.turns), live.outcome].join("\u0000");
+const liveKey = (live: LiveLightcode): string => [live.folder, live.project, live.agent, live.harness, live.session, live.device, live.state, live.title, live.task, String(live.turns), live.outcome, live.model, String(live.costUsd), String(live.contextUsed), String(live.contextSize), live.activity, String(live.activitySince), live.lastActivity, live.projectName, String(live.startedMs), String(live.updatedMs)].join("\u0000");
 
 /**
  * Registers this lightcode with the hub found under `root`, again when what it reports changes (at

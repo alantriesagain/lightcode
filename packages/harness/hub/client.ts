@@ -11,7 +11,7 @@ import { trail } from "@lightstart/lib/log.ts";
 import { LinkRecord, TaskRecord } from "../conversation/journal-types.ts";
 import { hubAnswers, readHubState } from "./daemon.ts";
 import { processAlive } from "../http/http.ts";
-import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubProject, HubState, LinkChange, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, TaskChange, UserMessage, WorkerInfo } from "./protocol.ts";
+import { AccessAnswer, DispatchAnswer, DispatchRequest, EventBatch, HubChild, HubPaths, HubProject, HubState, LinkChange, LiveLightcode, OpenRequest, RequestAnswer, RowWindow, SendAnswer, SendRequest, SessionSummary, TaskChange, UserMessage, WorkerInfo } from "./protocol.ts";
 import { taskOf } from "./tasks.ts";
 import { linkOf } from "./links.ts";
 
@@ -296,6 +296,39 @@ export class HubClient {
   async state(): Promise<HubStatus> {
     const a = await this.call("GET", "/api/state", null);
     return a.ok ? HubStatus.of(parseJson(a.text)) : new HubStatus();
+  }
+
+  /**
+   * The live sessions and recent ended records the hub lists; `ended` and `limit` name the query
+   * parameters when positive (the hub's defaults otherwise). Empty when none answers.
+   */
+  async sessions(ended = 0, limit = 0): Promise<SessionSummary[]> {
+    let query = "";
+    if (ended > 0) query += (query.length > 0 ? "&" : "?") + "ended=" + String(ended);
+    if (limit > 0) query += (query.length > 0 ? "&" : "?") + "limit=" + String(limit);
+    const a = await this.call("GET", "/api/sessions" + query, null);
+    const out: SessionSummary[] = [];
+    if (!a.ok) return out;
+    const r = recordOf(parseJson(a.text));
+    if (r === null) return out;
+    for (const v of listOf(r["sessions"])) {
+      const summary = SessionSummary.of(v);
+      if (summary !== null) out.push(summary);
+    }
+    return out;
+  }
+
+  /**
+   * One page of a target session's normalized rows: a live target's `/control/rows` through the hub,
+   * or an ended record's transcript replayed. Empty when the hub does not answer.
+   */
+  async sessionRows(target: string, before = "", limit = 0): Promise<RowWindow> {
+    let query = "target=" + encodeURIComponent(target);
+    if (before.length > 0) query += "&before=" + encodeURIComponent(before);
+    if (limit > 0) query += "&limit=" + String(limit);
+    const a = await this.call("GET", "/api/session/rows?" + query, null);
+    if (!a.ok) return new RowWindow();
+    return RowWindow.of(parseJson(a.text));
   }
 
   /** Add or replace this lightcode's entry; false when it was not registered. */

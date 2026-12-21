@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { realPath } from "@lightstart/lib/fs.ts";
-import { EventBatch, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, UserMessage, fromHeader } from "@lightstart/harness/hub/protocol.ts";
+import { EventBatch, HubState, LiveLightcode, OpenRequest, RequestAnswer, RowWindow, SendAnswer, UserMessage, fromHeader } from "@lightstart/harness/hub/protocol.ts";
+import { Store } from "@lightstart/harness/services/store.ts";
 import { EventRing } from "@lightstart/harness/conversation/event-ring.ts";
 import { Choice, Question, Reply, replyText } from "@lightstart/harness/conversation/requests.ts";
 import { Agent } from "@lightstart/harness/conversation/agent.ts";
@@ -315,6 +316,9 @@ const main = async (): Promise<void> => {
     ok("a question lists its question and options", ask !== null && ask.questions.includes('"multi":true') && ask.questions.includes('"label":"Apple"'));
     const planReq = requests.find((r) => r.id === "req-plan") ?? null;
     eq("a plan's detail is its text", planReq !== null ? planReq.detail : "", "Do the thing");
+    const inboxRows = RowWindow.of((await (await fetch(base + "/control/rows", { headers: auth })).json()) as unknown);
+    const requestRows = inboxRows.rows.filter((r) => r.kind === "request");
+    eq("the rows keep compact request rows for open and withdrawn requests", requestRows.map((r) => r.requestId + ":" + r.category + ":" + r.state).join(","), "req-perm:permission:open,req-ask:question:open,req-plan:plan:open");
 
     const answer = async (body: RequestAnswer, token: string): Promise<{ status: number; ok: boolean; why: string }> => {
       const res = await fetch(base + "/control/answer", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body.toJson()) });
@@ -377,6 +381,72 @@ const main = async (): Promise<void> => {
     closeLightcode(w);
     rmSync(folder, { recursive: true, force: true });
     rmSync(storeRoot, { recursive: true, force: true });
+  }
+
+  // Rows and richer live state: the fields on /control/state, the rows page with its before cursor
+  // and limits, auth, the patch hunks of a recorded fixture conversation, and a reset moving seq.
+  {
+    const folder = mkdtempSync(join(tmpdir(), "lightcode-control-rows-"));
+    const recordsRoot = mkdtempSync(join(tmpdir(), "lightcode-control-rows-records-"));
+    const home = mkdtempSync(join(tmpdir(), "lightcode-control-rows-home-"));
+    const w = await openLightcode({
+      folder,
+      recordsRoot,
+      before: (w: Lightcode) => {
+        const c = w.host.conversation;
+        c.executable = fake;
+        c.extraArgs.push("--fixture", join(fixtures, "edit.ndjson"));
+      },
+    });
+    await w.host.session.useStore(new Store(home));
+    const c = w.host.conversation;
+    const control = w.host.session.control;
+    if (control === null) throw new Error("no control endpoint");
+    const base = "http://127.0.0.1:" + String(control.port);
+    const auth = { authorization: "Bearer " + control.token };
+    eq("the fixture turn starts", c.send("hello rows", [], ""), "");
+    ok("the fixture turn ends", await until(() => !c.running && c.model.turns.some((t) => t.result !== null), 15000));
+
+    const state = LiveLightcode.of((await (await fetch(base + "/control/state", { headers: auth })).json()) as unknown);
+    ok("the live state carries the model, context and activity fields", state !== null);
+    if (state === null) throw new Error("no state");
+    eq("the model label comes from StatusInfo", state.model, c.info.modelLabel);
+    ok("the context fill and window are reported", state.contextUsed > 0 && state.contextSize > 0);
+    ok("the last completed tool call is a short line", state.lastActivity.includes("Edit") || state.lastActivity.includes("Write"));
+    eq("the project name is the folder's basename", state.projectName, realPath(folder).slice(realPath(folder).lastIndexOf("/") + 1));
+    ok("the start and update times are set", state.startedMs > 0 && state.updatedMs > 0);
+    ok("the cost is a number", typeof state.costUsd === "number");
+
+    const rowsOf = async (query: string): Promise<RowWindow> => RowWindow.of((await (await fetch(base + "/control/rows" + (query.length > 0 ? "?" + query : ""), { headers: auth })).json()) as unknown);
+    eq("rows need the session's token", String((await fetch(base + "/control/rows")).status), "401");
+    eq("a wrong token is refused for rows", String((await fetch(base + "/control/rows", { headers: { authorization: "Bearer wrong" } })).status), "401");
+
+    const rows = await rowsOf("");
+    ok("the rows snapshot carries a revision, a seq and rows", rows.revision > 0 && rows.seq > 0 && rows.rows.length > 0 && !rows.hasMore);
+    eq("the last row id names the newest row", rows.lastRowId, rows.rows.length > 0 ? rows.rows[rows.rows.length - 1].id : "none");
+    eq("the first row is the user's message", rows.rows[0].kind + "|" + rows.rows[0].role + "|" + rows.rows[0].text, "message|user|hello rows");
+    const edits = rows.rows.filter((r) => r.kind === "tool" && r.name === "Edit");
+    ok("the recorded Edit row carries its patch hunks", edits.length === 1 && edits[0].patch.length > 0 && edits[0].patch[0].lines.length > 0);
+    ok("tool rows carry their call id, category, summary and status", rows.rows.some((r) => r.kind === "tool" && r.name === "Write" && r.call.length > 0 && r.category === "edit" && r.summary.length > 0 && r.status === "done"));
+
+    const pageOne = await rowsOf("limit=1");
+    ok("limit returns the newest rows and says more exist", pageOne.rows.length === 1 && pageOne.hasMore && pageOne.lastRowId === rows.lastRowId);
+    const older = await rowsOf("before=" + encodeURIComponent(pageOne.rows[0].id) + "&limit=1");
+    ok("before returns the older page without repeating the newer row", older.rows.length === 1 && older.rows[0].id !== pageOne.rows[0].id && older.lastRowId === older.rows[0].id);
+    const gap = await rowsOf("before=no-such-row");
+    ok("an unknown before cursor answers no rows", gap.rows.length === 0 && !gap.hasMore && gap.lastRowId === "");
+    const defaulted = await rowsOf("limit=999");
+    eq("a limit past the cap is capped", String(defaulted.rows.length <= 200), "true");
+
+    const beforeReset = rows.seq;
+    c.reset();
+    const afterReset = await rowsOf("");
+    ok("a reset is a new seq and an empty transcript", afterReset.seq > beforeReset && afterReset.rows.length === 0);
+
+    closeLightcode(w);
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(recordsRoot, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
   }
 
   // Watching: the batches the fake agent applies stream out by number, since skips, a reset is a
