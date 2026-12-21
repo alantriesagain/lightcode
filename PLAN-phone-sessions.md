@@ -1,5 +1,12 @@
 # Phone sessions: lightcode's agent sessions from carlOS
 
+Status (2026-12-21): phases 1 to 3 implemented. lightcode's hub routes are 25daefb; carlOS's AI
+host, @carlos/ai, the shell and the Lightcode app are written and checked in the lightos tree,
+committed by area once the owner approves. Tested end to end with a real hub, live and ended
+sessions and the AI host: snapshot, rows, send (delivered and queued), answers to a permission
+and a question, and the refusals. Not yet tried on a phone or on the Mac. Reaching a computer
+over the internet is later work.
+
 ## The goal
 
 From a carlOS phone and from carlOS's desktop, see the open lightcode sessions on each of
