@@ -639,37 +639,55 @@ export class Hub {
     return null;
   }
 
-  /** A live target's `/control/rows` passed through, or an ended record's transcript replayed into rows. */
+  /**
+   * A live target's `/control/rows` passed through, or its record's transcript replayed into rows
+   * when it cannot answer (a session started by a build without `/control/rows`, or one not
+   * answering); an ended record's transcript replayed the same way.
+   */
   private async sessionRows(url: RequestUrl, res: ServerResponse): Promise<void> {
     const target = url.param("target");
     const before = url.param("before");
     const limitRaw = url.param("limit");
     const live = this.find(target);
     if (live !== null) {
-      const query = "before=" + encodeURIComponent(before) + (limitRaw.length > 0 ? "&limit=" + encodeURIComponent(limitRaw) : "");
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), ROWS_TIMEOUT_MS);
-      try {
-        const r = await fetch("http://127.0.0.1:" + String(live.port) + "/control/rows?" + query, {
-          headers: { authorization: "Bearer " + live.token },
-          signal: controller.signal,
-        });
-        const text = await r.text();
-        if (r.status !== 200) return plain(res, 502, text.trim().length > 0 ? text.trim() : "the session answered " + String(r.status));
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-cache" });
-        res.end(text);
-      } catch (err) {
-        plain(res, 502, errorMessage(err, "no answer"));
-      } finally {
-        clearTimeout(timer);
-      }
-      return;
+      const why = await this.liveRows(live, before, limitRaw, res);
+      if (why.length === 0) return;
+      const fallback = this.findRecord(live.key());
+      if (fallback === null) return plain(res, 502, why);
+      return this.replayRows(fallback, before, limitRaw, res);
     }
     const record = this.findRecord(target);
     if (record === null) return plain(res, 404, "no lightcode " + target);
+    this.replayRows(record, before, limitRaw, res);
+  }
+
+  /** A record's transcript replayed into a window of rows. */
+  private replayRows(record: SessionRecordMeta, before: string, limitRaw: string, res: ServerResponse): void {
     const replay = replayTranscript(this.records.transcript(record.agent, record.id));
     const window = buildRowWindow(replay.model, before, rowLimitOf(limitRaw), 0);
     json(res, 200, window.toJson());
+  }
+
+  /** Pass a live session's `/control/rows` through to `res`: "" once answered, else why it could not (nothing written then). */
+  private async liveRows(live: LiveLightcode, before: string, limitRaw: string, res: ServerResponse): Promise<string> {
+    const query = "before=" + encodeURIComponent(before) + (limitRaw.length > 0 ? "&limit=" + encodeURIComponent(limitRaw) : "");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ROWS_TIMEOUT_MS);
+    try {
+      const r = await fetch("http://127.0.0.1:" + String(live.port) + "/control/rows?" + query, {
+        headers: { authorization: "Bearer " + live.token },
+        signal: controller.signal,
+      });
+      const text = await r.text();
+      if (r.status !== 200) return text.trim().length > 0 ? text.trim() : "the session answered " + String(r.status);
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-cache" });
+      res.end(text);
+      return "";
+    } catch (err) {
+      return errorMessage(err, "no answer");
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

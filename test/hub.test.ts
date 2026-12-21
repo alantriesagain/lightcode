@@ -724,7 +724,28 @@ const main = async (): Promise<void> => {
   const unreachableLive = lightcode(process.pid, 1, "token-unreachable", "unreachable");
   ok("register an unreachable live session", await client.register(unreachableLive));
   const reachable = await fetch(base + "/api/session/rows?target=" + encodeURIComponent(unreachableLive.key()), { headers: { authorization: "Bearer " + hub.token } });
-  eq("rows of a live target that does not answer answer 502", String(reachable.status), "502");
+  eq("rows of a live target that does not answer, with no record, answer 502", String(reachable.status), "502");
+  // A session started by an older build has no /control/rows: its record's transcript stands in.
+  const oldBuild = new SessionRecordMeta();
+  oldBuild.id = "o-1";
+  oldBuild.agent = "claude";
+  oldBuild.agentSession = "old-build";
+  oldBuild.project = "p1";
+  oldBuild.folder = "/tmp/project";
+  oldBuild.folders.push("/tmp/project");
+  oldBuild.state = IDLE;
+  oldBuild.startedMs = Date.now() - 2000;
+  oldBuild.updatedMs = Date.now() - 500;
+  recordsStore.meta(oldBuild);
+  recordsStore.transcriptEvents("claude", "o-1", Date.now() - 1500, [
+    { type: "turn", text: "still running", images: 0, prompt: true },
+    { type: "block", parent: "", key: "t1", kind: "text", id: "", name: "", text: "from the records" },
+    { type: "finish", parent: "", key: "t1" },
+  ]);
+  const olderBuild = lightcode(process.pid, 1, "token-old", "old-build");
+  ok("register a live session of an older build", await client.register(olderBuild));
+  const oldRows = await client.sessionRows(olderBuild.key());
+  ok("a live session that cannot answer rows replays its record", oldRows.rows.length === 2 && oldRows.rows[0].text === "still running" && oldRows.rows[1].text === "from the records");
   rowsFake.close();
 
   ok("stop is answered", await client.stop());
