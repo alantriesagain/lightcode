@@ -18,6 +18,7 @@ import { buildRowWindow, rowLimitOf } from "../conversation/rows.ts";
 import { RequestUrl } from "../http/http.ts";
 import { Answer, Question, Reply } from "../conversation/requests.ts";
 import { AccessAnswer, EventBatch, fromHeader, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, UserMessage } from "./protocol.ts";
+import type { ApprovalController } from "../host/approval.ts";
 
 const MAX_BODY = 1048576;
 /** How much an events stream may hold unwritten before a slow viewer is dropped. */
@@ -181,11 +182,14 @@ export class ControlServer {
   private readonly stateOf: () => LiveLightcode;
   /** The store whose hub state file names the hub this session registers with ("" for none). */
   private readonly hubRoot: string;
+  /** The session's approval mode, when the session has one. */
+  private readonly approval: ApprovalController | null;
 
-  constructor(conversation: Conversation, stateOf: () => LiveLightcode, hubRoot = "") {
+  constructor(conversation: Conversation, stateOf: () => LiveLightcode, hubRoot = "", approval: ApprovalController | null = null) {
     this.conversation = conversation;
     this.stateOf = stateOf;
     this.hubRoot = hubRoot;
+    this.approval = approval;
   }
 
   /** This lightcode now: what the session reports with the endpoint's own pid, port and token. */
@@ -220,6 +224,7 @@ export class ControlServer {
     l.projectName = base.projectName.length > 0 ? base.projectName : basename(base.folder);
     l.startedMs = base.startedMs;
     l.updatedMs = base.updatedMs;
+    l.approval = this.approval !== null ? this.approval.approval.value : base.approval;
     return l;
   }
 
@@ -275,7 +280,7 @@ export class ControlServer {
       if (req.method !== "GET") return plain(res, 405, "only GET");
       return this.streamEvents(req, res, url);
     }
-    if (path !== "/control/send" && path !== "/control/access" && path !== "/control/answer" && path !== "/control/user") return plain(res, 404, "not found");
+    if (path !== "/control/send" && path !== "/control/access" && path !== "/control/answer" && path !== "/control/user" && path !== "/control/approval") return plain(res, 404, "not found");
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const chunks: Buffer[] = [];
     let size = 0;
@@ -289,6 +294,7 @@ export class ControlServer {
       if (path === "/control/access") this.access(text, res);
       else if (path === "/control/answer") this.answer(text, res);
       else if (path === "/control/user") this.user(text, res);
+      else if (path === "/control/approval") this.approvalMode(text, res);
       else this.message(text, res);
     });
   }
@@ -412,6 +418,27 @@ export class ControlServer {
     return "";
   }
 
+  /** Change the session's approval mode as the window would; `{ ok, why }`. */
+  private approvalMode(text: string, res: ServerResponse): void {
+    let value: unknown = null;
+    try {
+      value = JSON.parse(text) as unknown;
+    } catch {
+      value = null;
+    }
+    const r = recordOf(value);
+    const mode = r !== null ? str(r["mode"]) : "";
+    const at = trail.within("hub", "control approval");
+    let why: string;
+    try {
+      why = this.approval !== null ? this.approval.set(mode) : "no approval mode to change";
+    } finally {
+      trail.leave(at);
+    }
+    const out: unknown = { ok: why.length === 0, why: why };
+    json(res, JSON.stringify(out));
+  }
+
   /** Answer the open access request `text` names: the assistant alone, and only an access request. */
   private access(text: string, res: ServerResponse): void {
     let value: unknown = null;
@@ -530,7 +557,7 @@ export class ControlServer {
 }
 
 /** What identifies a lightcode to the hub, to tell whether what it reports moved. */
-const liveKey = (live: LiveLightcode): string => [live.folder, live.project, live.agent, live.harness, live.session, live.device, live.state, live.title, live.task, String(live.turns), live.outcome, live.model, String(live.costUsd), String(live.contextUsed), String(live.contextSize), live.activity, String(live.activitySince), live.lastActivity, live.projectName, String(live.startedMs), String(live.updatedMs)].join("\u0000");
+const liveKey = (live: LiveLightcode): string => [live.folder, live.project, live.agent, live.harness, live.session, live.device, live.state, live.title, live.task, String(live.turns), live.outcome, live.model, String(live.costUsd), String(live.contextUsed), String(live.contextSize), live.activity, String(live.activitySince), live.lastActivity, live.projectName, String(live.startedMs), String(live.updatedMs), live.approval].join("\u0000");
 
 /**
  * Registers this lightcode with the hub found under `root`, again when what it reports changes (at

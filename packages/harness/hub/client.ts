@@ -393,6 +393,26 @@ export class HubClient {
     return { ok: r !== null && r["ok"] === true, why: r !== null ? str(r["why"]) : "" };
   }
 
+  /**
+   * Change a session's approval mode through the hub, as if made in its window; `{ ok, why }` from
+   * the hub and session. An unknown target or an older session's missing route comes back with the
+   * hub's reason.
+   */
+  async approval(target: string, mode: string): Promise<{ ok: boolean; why: string }> {
+    const v: unknown = { target, mode };
+    const a = await this.call("POST", "/api/approval", v);
+    if (a.status === 0) return { ok: false, why: a.text };
+    const r = recordOf(parseJson(a.text));
+    if (r !== null) {
+      const ok = a.ok && r["ok"] === true;
+      const why = str(r["why"]);
+      if (why.length > 0) return { ok, why };
+      return { ok, why: a.ok ? "" : "status " + String(a.status) };
+    }
+    const text = a.text.trim();
+    return { ok: false, why: text.length > 0 ? text : "status " + String(a.status) };
+  }
+
   /** The project's tasks, latest revision of each, oldest first; project "" for every project's; empty when none answers. */
   async tasks(project: string): Promise<TaskRecord[]> {
     const a = await this.call("GET", project.length === 0 ? "/api/tasks" : "/api/tasks?project=" + encodeURIComponent(project), null);

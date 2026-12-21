@@ -211,14 +211,16 @@ also has a record appears once, with the live fields winning and the record's mo
 fallback, and recent projects' names come from their `project.json`. Each summary carries `key`,
 `live`, `ended`, `pid`, `folder`, `project`, `projectName`, `agent`, `harness`, `session`, `device`,
 `state`, `title`, `task`, `turns`, `outcome`, `assistant`, `model`, `costUsd`, `contextUsed`,
-`contextSize`, `activity`, `activitySince`, `lastActivity`, `startedMs`, `updatedMs` and `endedMs`.
+`contextSize`, `activity`, `activitySince`, `lastActivity`, `startedMs`, `updatedMs`, `endedMs`
+and `approval` (the live session's approval mode; "" for an ended session).
 `GET /api/session/rows?target=<key>&before=<rowId>&limit=<n>` returns a `RowWindow`
 `{revision, seq, rows, hasMore, lastRowId}`: a live target's `/control/rows` passed through, or an
 ended target's `transcript.jsonl` replayed through `replayTranscript` and built into the same rows. It
 answers 404 for an unknown target and 502 for a live one that does not answer. `GET /api/events` stays
 the event stream for the orchestrator and terminal use. `/api/state` keeps its shape and each
 `LiveLightcode` gains `model`, `costUsd`, `contextUsed`, `contextSize`, `activity`, `activitySince`,
-`lastActivity`, `projectName`, `startedMs` and `updatedMs`, parsed as zero or empty when absent.
+`lastActivity`, `projectName`, `startedMs`, `updatedMs` and `approval` (the session's approval mode,
+"" when unknown), parsed as zero or empty when absent.
 
 The rows are built in the core (`conversation/rows.ts`) from the conversation model, newest last, so
 a live session and an ended record share one shape. A row has `id`, `kind` (`message`, `tool`,
@@ -233,10 +235,16 @@ marker. Without `before` a page is the newest `limit` rows (default 80, max 200)
 
 Every lightcode serves a control endpoint of its own (`src/hub/control.ts`) behind its own token:
 `GET /control/state`, `GET /control/rows?before=<rowId>&limit=<n>`, `GET /control/requests`,
-`GET /control/events?since=<seq>`, and `POST /control/send`, `/control/answer`, `/control/user` and
-`/control/access`. A lightcode registers with the hub when the hub is new, when any field it reports
-moves, and every minute; it unregisters on quit. Only the real app reads the user's hub, never a test,
-a selftest or `--ephemeral`.
+`GET /control/events?since=<seq>`, and `POST /control/send`, `/control/answer`, `/control/user`,
+`/control/access` and `/control/approval`. `/control/approval` takes `{ "mode": "<ask|auto|plan|full>" }`
+and answers `{ ok, why }`; it changes the session's approval mode as the window does, saving it and
+showing it at once, and refuses an unknown mode with the reason. The hub forwards it at
+`POST /api/approval` with `{ "target": "<session key or pid>", "mode": "..." }`, answers the
+session's `{ ok, why }`, 404 `{ ok: false, why: "no lightcode <target>" }` for an unknown target,
+and 502 with the reason when the session does not answer or is an older build without the route. A
+lightcode registers with the hub when the hub is new, when any field it reports moves, and every
+minute; it unregisters on quit. Only the real app reads the user's hub, never a test, a selftest or
+`--ephemeral`.
 
 A message from the assistant or another session reaches a session as a new turn when it is idle and
 waits in its queue when it is busy. It shows under its sender's name, and it goes to the agent with

@@ -43,6 +43,9 @@
 //   GET  /api/requests         -> { requests: [OpenRequest] } across every live session (each tagged
 //                              with its session's key), for the orchestrator's inbox
 //   POST /api/answer           RequestAnswer -> { ok, why }, forwarded to the target's /control/answer
+//   POST /api/approval         { target, mode } -> { ok, why }, forwarded to the target's /control/approval:
+//                              404 { ok: false, why } for an unknown target, 502 { ok: false, why } when
+//                              the session does not answer or its build has no approval route
 //   GET  /api/events?target=&since=
 //                              the target session's /control/events stream, passed through
 //   POST /api/user             UserMessage -> SendAnswer, forwarded to the target's /control/user
@@ -86,6 +89,8 @@
 //                              -> RowWindow: the normalized transcript rows (newest last), a page
 //                              before a row id when `before` is given; limit defaults to 80, max 200
 //   POST /control/send         SendRequest (target ignored) -> SendAnswer
+//   POST /control/approval     { mode } -> { ok, why }: change the session's approval mode as in
+//                              the window; an unknown mode is refused with why
 //
 // A message another session or the assistant sends reaches the conversation as a turn of its own
 // when it is idle and waits in its queue when a turn runs. It goes to the agent with fromHeader's
@@ -352,6 +357,8 @@ export class LiveLightcode {
   /** When the session started and when its record last changed (epoch ms; 0 when unknown). */
   startedMs = 0;
   updatedMs = 0;
+  /** The session's approval mode ("ask", "auto", "plan", "full"); "" when unknown or an older session. */
+  approval = "";
 
   /** The session's key in the records (`<agent>-<id>`, as records.ts names its folder before sanitizing). */
   key(): string {
@@ -386,6 +393,7 @@ export class LiveLightcode {
       projectName: this.projectName,
       startedMs: this.startedMs,
       updatedMs: this.updatedMs,
+      approval: this.approval,
     };
     return v;
   }
@@ -420,6 +428,7 @@ export class LiveLightcode {
     l.projectName = str(r["projectName"]);
     l.startedMs = num(r["startedMs"], 0);
     l.updatedMs = num(r["updatedMs"], 0);
+    l.approval = str(r["approval"]);
     if (l.pid <= 0 || l.port <= 0 || l.token.length === 0) return null;
     return l;
   }
@@ -458,6 +467,8 @@ export class SessionSummary {
   startedMs = 0;
   updatedMs = 0;
   endedMs = 0;
+  /** The live session's approval mode; "" for an ended session or one from an older build. */
+  approval = "";
 
   toJson(): unknown {
     const v: unknown = {
@@ -488,6 +499,7 @@ export class SessionSummary {
       startedMs: this.startedMs,
       updatedMs: this.updatedMs,
       endedMs: this.endedMs,
+      approval: this.approval,
     };
     return v;
   }
@@ -523,6 +535,7 @@ export class SessionSummary {
     s.startedMs = num(r["startedMs"], 0);
     s.updatedMs = num(r["updatedMs"], 0);
     s.endedMs = num(r["endedMs"], 0);
+    s.approval = str(r["approval"]);
     return s.key.length > 0 ? s : null;
   }
 }

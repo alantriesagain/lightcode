@@ -30,6 +30,8 @@ const MAX_BODY = 1048576;
 const REQUESTS_TIMEOUT_MS = 750;
 /** How long a live session gets to answer with its rows; past it, the hub answers 502. */
 const ROWS_TIMEOUT_MS = 5000;
+/** How long a live session gets to answer an approval-mode change; past it, the hub answers 502. */
+const APPROVAL_TIMEOUT_MS = 5000;
 /** `/api/sessions`: how many ended sessions and total sessions are returned when not asked, and the most. */
 const ENDED_DEFAULT = 20;
 const ENDED_MAX = 100;
@@ -442,6 +444,43 @@ export class Hub {
   }
 
   /**
+   * Forward an approval-mode change to its target's /control/approval: the status and body the hub
+   * answers (200 { ok, why } from the session; 404 unknown target; 502 when it does not answer or
+   * its build has no route).
+   */
+  private async approval(targetName: string, mode: string): Promise<{ status: number; body: unknown }> {
+    const target = this.find(targetName);
+    if (target === null) return { status: 404, body: { ok: false, why: "no lightcode " + targetName } };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), APPROVAL_TIMEOUT_MS);
+    try {
+      const res = await fetch("http://127.0.0.1:" + String(target.port) + "/control/approval", {
+        method: "POST",
+        headers: { authorization: "Bearer " + target.token, "content-type": "application/json" },
+        body: JSON.stringify({ mode }),
+        signal: controller.signal,
+      });
+      const text = await res.text();
+      if (res.status === 404) {
+        return { status: 502, body: { ok: false, why: "this session's lightcode is older than the approval route; restart it" } };
+      }
+      const r = recordOf(parseJson(text));
+      if (res.status === 200) {
+        const ok = r !== null && r["ok"] === true;
+        const why = r !== null ? str(r["why"]) : "";
+        return { status: 200, body: { ok, why } };
+      }
+      let why = r !== null ? str(r["why"]) : "";
+      if (why.length === 0) why = text.trim().length > 0 ? text.trim() : "status " + String(res.status);
+      return { status: 502, body: { ok: false, why } };
+    } catch (err) {
+      return { status: 502, body: { ok: false, why: errorMessage(err, "no answer") } };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * The RequestAnswer posted to its target's control endpoint, its hubToken filled with this hub's
    * own (the caller does not send it), or why it was not taken.
    */
@@ -568,6 +607,7 @@ export class Hub {
     s.startedMs = l.startedMs > 0 ? l.startedMs : record !== null ? record.startedMs : 0;
     s.updatedMs = l.updatedMs > 0 ? l.updatedMs : record !== null ? record.updatedMs : l.registeredMs;
     s.endedMs = 0;
+    s.approval = l.approval;
     return s;
   }
 
@@ -822,6 +862,10 @@ export class Hub {
         return json(res, 200, await this.answerAccess(AccessAnswer.of(body)));
       case "/api/answer":
         return json(res, 200, await this.answerRequest(RequestAnswer.of(body)));
+      case "/api/approval": {
+        const answer = await this.approval(str(body["target"]), str(body["mode"]));
+        return json(res, answer.status, answer.body);
+      }
       case "/api/tasks/add": {
         const r = this.tasks.add(TaskChange.of(body), now);
         if (typeof r === "string") return json(res, 400, { error: r });

@@ -37,7 +37,7 @@ class FakeControl {
     this.server.close();
   }
 
-  static async start(token: string, answer: unknown): Promise<FakeControl> {
+  static async start(token: string, answer: unknown, status = 200): Promise<FakeControl> {
     let made: FakeControl | null = null;
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       if (made !== null) made.paths.push(req.url ?? "");
@@ -52,7 +52,7 @@ class FakeControl {
           res.end("unauthorized");
           return;
         }
-        res.writeHead(200, { "content-type": "application/json" });
+        res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(answer));
       });
     });
@@ -188,6 +188,7 @@ const main = async (): Promise<void> => {
   const hub = await startHub(store, options);
   if (typeof hub === "string") throw new Error(hub);
   const statePath = join(store, "hub", "hub.json");
+  const hubBase = "http://127.0.0.1:" + String(hub.port);
   ok("the state file is there", existsSync(statePath));
   eq("written for this user alone", (statSync(statePath).mode & 0o777).toString(8), "600");
   const onDisk = HubState.parse(readFileSync(statePath, "utf8"));
@@ -220,6 +221,7 @@ const main = async (): Promise<void> => {
   eq("a session's harness round-trips through the hub", listedA !== null ? listedA.harness : "none", "assistant");
   const oldLive = LiveLightcode.of(JSON.parse(JSON.stringify({ pid: 2, port: 3, token: "t", folder: "/f" })) as unknown);
   eq("a live lightcode from before the harness field reads it as none", oldLive !== null ? oldLive.harness : "none", "");
+  eq("and from before the approval field as empty", oldLive !== null ? oldLive.approval : "none", "");
 
   const byKey = new SendRequest();
   byKey.target = la.key();
@@ -268,6 +270,49 @@ const main = async (): Promise<void> => {
   const noToken = await fetch("http://127.0.0.1:" + String(hub.port) + "/api/access", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(access.toJson()) });
   eq("an access answer without the token is refused", String(noToken.status), "401");
   accessFake.close();
+
+  // Approval mode: forwarded to the session's control endpoint, the session's answer returned,
+  // 404 for an unknown target, and 502 for one without the route.
+  const approvalFake = await FakeControl.start("token-approval", { ok: true, why: "" });
+  const approver = lightcode(process.pid, approvalFake.port, "token-approval", "approve");
+  ok("register the approval target", await client.register(approver));
+  const approvalChanged = await client.approval(approver.key(), "auto");
+  ok("an approval change is forwarded and its session's answer returned", approvalChanged.ok && approvalChanged.why === "");
+  eq("it went to the control endpoint", approvalFake.paths[approvalFake.paths.length - 1], "/control/approval");
+  const approvalBody = JSON.parse(approvalFake.bodies[approvalFake.bodies.length - 1]) as { mode?: unknown };
+  eq("with the mode", typeof approvalBody.mode === "string" ? approvalBody.mode : "", "auto");
+
+  const approvalClientMissing = await client.approval("claude-missing", "auto");
+  ok("the client returns the hub's reason for an unknown target", !approvalClientMissing.ok && approvalClientMissing.why === "no lightcode claude-missing");
+  const missingApproval = await fetch(hubBase + "/api/approval", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: "claude-missing", mode: "auto" }),
+  });
+  eq("an unknown approval target answers 404", String(missingApproval.status), "404");
+  const missingApprovalBody = JSON.parse(await missingApproval.text()) as { ok?: unknown; why?: unknown };
+  eq("with its { ok, why }", String(missingApprovalBody.ok) + "|" + String(missingApprovalBody.why), "false|no lightcode claude-missing");
+  const noTokenApproval = await fetch(hubBase + "/api/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: approver.key(), mode: "auto" }) });
+  eq("the approval route needs the hub's token", String(noTokenApproval.status), "401");
+
+  const olderRoute = await FakeControl.start("token-older-route", { error: "not found" }, 404);
+  const olderSession = lightcode(process.pid, olderRoute.port, "token-older-route", "older-approval");
+  ok("register a session without the approval route", await client.register(olderSession));
+  const olderApproval = await client.approval(olderSession.key(), "auto");
+  ok("a session without the route is refused with the restart reason", !olderApproval.ok && olderApproval.why === "this session's lightcode is older than the approval route; restart it");
+  const olderRaw = await fetch(hubBase + "/api/approval", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: olderSession.key(), mode: "auto" }),
+  });
+  eq("and the hub answers it 502", String(olderRaw.status), "502");
+  olderRoute.close();
+
+  const unreachableApproval = lightcode(process.pid, 1, "token-unreachable-approval", "unreachable-approval");
+  ok("register an unreachable approval target", await client.register(unreachableApproval));
+  const failedApproval = await client.approval(unreachableApproval.key(), "auto");
+  ok("a session that does not answer is refused with a reason", !failedApproval.ok && failedApproval.why.length > 0);
+  approvalFake.close();
 
   const again = lightcode(process.pid, a.port, "token-a", "three");
   ok("register the same pid again", await client.register(again));
@@ -607,6 +652,7 @@ const main = async (): Promise<void> => {
   mergedLive.projectName = "";
   mergedLive.startedMs = 1000;
   mergedLive.updatedMs = 2000;
+  mergedLive.approval = "auto";
   ok("register the merged live session", await client.register(mergedLive));
 
   const recordsStore = new Records(records);
@@ -695,7 +741,9 @@ const main = async (): Promise<void> => {
   eq("its project name comes from the records project", merged !== null ? merged.projectName : "none", "zeta");
   eq("its activity and last activity come through", merged !== null ? merged.activity + "|" + merged.lastActivity + "|" + String(merged.contextUsed) + "|" + String(merged.contextSize) : "none", "Read a.txt|Write b.txt|1200|200000");
   eq("its changed times come from the live session", merged !== null ? String(merged.startedMs) + "|" + String(merged.updatedMs) : "none", "1000|2000");
+  eq("its approval mode comes from the live session", merged !== null ? merged.approval : "none", "auto");
   ok("a recent record with no live entry is an ended session", endedFirst !== null && endedFirst.ended && !endedFirst.live);
+  eq("an ended session carries no approval mode", endedFirst !== null ? endedFirst.approval : "none", "");
   eq(
     "an ended session carries its record fields",
     endedFirst !== null ? endedFirst.title + "|" + endedFirst.model + "|" + String(endedFirst.costUsd) + "|" + String(endedFirst.contextSize) + "|" + endedFirst.projectName + "|" + String(endedFirst.endedMs === endedFirst.updatedMs && endedFirst.endedMs > 0) : "none",

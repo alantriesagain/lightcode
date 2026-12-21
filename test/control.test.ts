@@ -186,11 +186,38 @@ const main = async (): Promise<void> => {
     eq("its pid, port and token are the endpoint's", String(state.pid) + " " + String(state.port) + " " + state.token, String(process.pid) + " " + String(control.port) + " " + control.token);
     eq("its folder is the one open", state.folder, realPath(folder));
     ok("it names the agent it runs", state.agent.length > 0);
+    eq("its state carries the session's approval mode", state.approval, "ask");
 
     const bad = await fetch(base + "/control/state", { headers: { authorization: "Bearer wrong" } });
     eq("a wrong token is refused", String(bad.status), "401");
     const missing = await fetch(base + "/control/state");
     eq("a missing token is refused", String(missing.status), "401");
+
+    const approval = async (body: unknown, token: string): Promise<{ status: number; ok: boolean; why: string }> => {
+      const res = await fetch(base + "/control/approval", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status !== 200) return { status: res.status, ok: false, why: await res.text() };
+      const r = JSON.parse(await res.text()) as { ok?: unknown; why?: unknown };
+      return { status: res.status, ok: r.ok === true, why: typeof r.why === "string" ? r.why : "" };
+    };
+    eq("the approval route needs the session's token", String((await approval({ mode: "auto" }, "wrong")).status), "401");
+    const badMode = await approval({ mode: "superuser" }, control.token);
+    ok("an unknown approval mode is refused with the reason", badMode.status === 200 && !badMode.ok && badMode.why === "no approval mode named superuser (there are ask, auto, plan, full)");
+    eq("a refused mode leaves the mode as it was", w.host.approval.approval.peek(), "ask");
+
+    const setAuto = await approval({ mode: "auto" }, control.token);
+    ok("the approval route sets the mode and answers ok", setAuto.status === 200 && setAuto.ok && setAuto.why === "");
+    eq("the window's approval controller changes at once", w.host.approval.approval.peek(), "auto");
+    const savedMode = w.host.kernel.settings.state("approval");
+    eq("and the change is saved in the session's settings", typeof savedMode === "string" ? savedMode : "", "auto");
+    const stateAfter = LiveLightcode.of((await (await fetch(base + "/control/state", { headers: auth })).json()) as unknown);
+    eq("GET /control/state reports the new mode", stateAfter !== null ? stateAfter.approval : "none", "auto");
+
+    const setPlan = await approval({ mode: "plan" }, control.token);
+    ok("entering plan from auto is accepted", setPlan.status === 200 && setPlan.ok && w.host.approval.approval.peek() === "plan");
+    const savedBefore = w.host.kernel.settings.state("approvalBeforePlan");
+    eq("plan keeps the mode it was entered from", typeof savedBefore === "string" ? savedBefore : "", "auto");
+    const backAsk = await approval({ mode: "ask" }, control.token);
+    ok("the mode can be changed back to ask", backAsk.status === 200 && backAsk.ok && w.host.approval.approval.peek() === "ask");
 
     const send = async (text: string, from: string): Promise<SendAnswer> => {
       const res = await fetch(base + "/control/send", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ target: "", text, from }) });
