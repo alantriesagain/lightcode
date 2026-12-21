@@ -108,6 +108,9 @@ const defaultSpecs = (home: string): string[] => [
   "~/.m2",
   "~/.config/gh",
   "~/Library/Caches",
+  // macOS: Claude Code keeps its login in the login Keychain and writes a refreshed token there; a
+  // lock that kept the Keychain read-only left an agent "not logged in" once its token expired.
+  "~/Library/Keychains",
   "/tmp",
   "/var/tmp",
   process.env["TMPDIR"] ?? "",
