@@ -1,6 +1,6 @@
 # Plan: Lightcode on the phone over the internet
 
-Status: designed (2026-12-21), not built. It extends PLAN-phone-sessions.md (phases 1 to 3 built)
+Status: phases 1 and 2 done (2026-12-21): a message from the phone on mobile data reached a lightcode session. carlOS commits 49d34d0d, 6944746c, 013af769, 4ea264fe, dab26507. Phase 3 (IPv6, push, a Cloudflare Tunnel option) is later work.
 and carries Tasks and Links with it. The code is in carlOS (lightos); lightcode does not change.
 
 ## The goal
