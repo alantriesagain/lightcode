@@ -33,8 +33,8 @@ const senderOf = (rt: JsRuntime): string => (current.run.assistant ? "assistant"
 
 const liveText = (l: LiveLightcode): string =>
   objectText(
-    ["pid", "folder", "project", "agent", "harness", "session", "device", "key", "assistant", "state", "title"],
-    [String(l.pid), json(l.folder), json(l.project), json(l.agent), json(l.harness), json(l.session), json(l.device), json(l.key()), String(l.assistant), json(l.state), json(l.title)],
+    ["pid", "folder", "project", "agent", "harness", "session", "device", "key", "assistant", "state", "title", "child"],
+    [String(l.pid), json(l.folder), json(l.project), json(l.agent), json(l.harness), json(l.session), json(l.device), json(l.key()), String(l.assistant), json(l.state), json(l.title), String(l.child)],
   );
 
 const taskText = (t: TaskRecord): string =>
@@ -166,6 +166,17 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
           for (const w of ws) out.push(workerText(w));
           return listText(out);
         }),
+      );
+    }
+    case "hub.end": {
+      const owner = str(a[0]);
+      const fn = Number(a[2]);
+      const target = str(a[1]);
+      if (client === null) return rt.settled(owner, fn, Promise.resolve(accessText(false, "no hub")));
+      return rt.settled(
+        owner,
+        fn,
+        client.end(target).then((r: { ok: boolean; why: string }) => accessText(r.ok, r.why)),
       );
     }
     case "hub.send": {
@@ -315,6 +326,7 @@ export const answerHub = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
 export const NAMESPACE_HUB = new PreludePart("hub", `        ensure: (start) => later("hub.ensure", id, start === true),
         live: () => later("hub.live", id),
         workers: () => later("hub.workers", id),
+        end: (target) => later("hub.end", id, String(target)),
         send: (target, text) => later("hub.send", id, String(target), String(text)),
         answerAccess: (target, path, grant, reason) => later("hub.answerAccess", id, String(target), String(path), grant === true, String(reason)),
         dispatch: (folder, prompt, agent, resume, task, worker, harness) => later("hub.dispatch", id, String(folder), String(prompt), String(agent ?? ""), String(resume ?? ""), String(task ?? ""), String(worker ?? ""), String(harness ?? "")),

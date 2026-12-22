@@ -186,9 +186,19 @@ export class Hub {
 
   private stateJson(): unknown {
     const lightcodes: unknown[] = [];
-    for (const l of this.live()) lightcodes.push(l.toJson());
+    for (const l of this.live()) {
+      l.child = this.children.isChild(l.pid);
+      lightcodes.push(l.toJson());
+    }
     const v: unknown = { pid: process.pid, startedMs: this.startedMs, build: this.build, lightcodes };
     return v;
+  }
+
+  /** A live lightcode already on agent session `resume` (the one a dispatch resumes), or null. */
+  private liveForResume(resume: string): LiveLightcode | null {
+    if (resume.length === 0) return null;
+    for (const l of this.live()) if (l.session === resume) return l;
+    return null;
   }
 
   private register(l: LiveLightcode): void {
@@ -897,6 +907,24 @@ export class Hub {
       }
       case "/api/dispatch": {
         const request = DispatchRequest.of(body);
+        const live = this.liveForResume(request.resume);
+        if (live !== null) {
+          const reused = new DispatchAnswer();
+          reused.ok = true;
+          reused.pid = live.pid;
+          if (request.prompt.length > 0) {
+            const message = new UserMessage();
+            message.target = String(live.pid);
+            message.text = request.prompt;
+            const sent = await this.user(message);
+            if (!sent.delivered && !sent.queued) {
+              reused.ok = false;
+              reused.pid = 0;
+              reused.why = sent.why.length > 0 ? sent.why : "the running session did not take the message";
+            }
+          }
+          return json(res, 200, reused.toJson());
+        }
         const why = this.resolveWorker(request);
         if (why.length > 0) {
           const refused = new DispatchAnswer();
@@ -904,6 +932,14 @@ export class Hub {
           return json(res, 200, refused.toJson());
         }
         return json(res, 200, (await this.children.dispatch(request)).toJson());
+      }
+      case "/api/end": {
+        const target = str(body["target"]);
+        const pid = this.children.childPid(target);
+        if (pid <= 0) return json(res, 200, { ok: false, why: "not a child of this hub: " + target });
+        const live = this.find(String(pid));
+        if (live !== null && live.state === "working") return json(res, 200, { ok: false, why: "it is working a turn" });
+        return json(res, 200, this.children.end(target));
       }
       case "/api/input": {
         const target = str(body["target"]);

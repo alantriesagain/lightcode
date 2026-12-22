@@ -29,7 +29,8 @@
 //   POST /api/stop             -> { ok }, then the hub ends
 //   POST /api/dispatch         DispatchRequest -> DispatchAnswer: a new lightcode in a pseudo-terminal
 //                              the hub owns (`lightcode --dir <folder> [--harness] [--agent] [--resume] [--prompt]`);
-//                              it registers itself like any lightcode once it starts
+//                              it registers itself like any lightcode once it starts. With `resume` naming
+//                              a live session, answers that session's pid and sends it the prompt instead
 //   GET  /api/children         -> { children: [HubChild] }, the lightcodes the hub started
 //   GET  /api/workers          -> { workers: [WorkerInfo] }, what each registered ssh or vm device
 //                              answered to `lightcode --node-info` (src/hub/workers.ts)
@@ -43,6 +44,8 @@
 //   GET  /api/requests         -> { requests: [OpenRequest] } across every live session (each tagged
 //                              with its session's key), for the orchestrator's inbox
 //   POST /api/answer           RequestAnswer -> { ok, why }, forwarded to the target's /control/answer
+//   POST /api/end              { target } -> { ok, why }: ends a child the hub started (by pid or session key),
+//                              refused when it works a turn or the hub did not start it
 //   POST /api/approval         { target, mode } -> { ok, why }, forwarded to the target's /control/approval:
 //                              404 { ok: false, why } for an unknown target, 502 { ok: false, why } when
 //                              the session does not answer or its build has no approval route
@@ -359,10 +362,12 @@ export class LiveLightcode {
   updatedMs = 0;
   /** The session's approval mode ("ask", "auto", "plan", "full"); "" when unknown or an older session. */
   approval = "";
+  /** Whether a hub started this lightcode as one of its children (false for a window or from a hub before this field). */
+  child = false;
 
-  /** The session's key in the records (`<agent>-<id>`, as records.ts names its folder before sanitizing). */
+  /** The session's key in the records (`<agent>-<id>`, as records.ts names its folder before sanitizing); the pid as text before it has an id. */
   key(): string {
-    return this.agent + "-" + this.session;
+    return this.session.length > 0 ? this.agent + "-" + this.session : String(this.pid);
   }
 
   toJson(): unknown {
@@ -394,6 +399,7 @@ export class LiveLightcode {
       startedMs: this.startedMs,
       updatedMs: this.updatedMs,
       approval: this.approval,
+      child: this.child,
     };
     return v;
   }
@@ -429,6 +435,7 @@ export class LiveLightcode {
     l.startedMs = num(r["startedMs"], 0);
     l.updatedMs = num(r["updatedMs"], 0);
     l.approval = str(r["approval"]);
+    l.child = r["child"] === true;
     if (l.pid <= 0 || l.port <= 0 || l.token.length === 0) return null;
     return l;
   }

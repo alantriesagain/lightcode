@@ -7,6 +7,10 @@
 // again clean. Round 3 dissolves this into the controllers the plan names.
 import { readFileSync } from "node:fs";
 import { errorMessage, isRecord } from "@lightstart/lib/json.ts";
+import { agentId } from "@lightstart/harness/conversation/agent-id.ts";
+import { Ask } from "@lightstart/harness/conversation/requests.ts";
+import { HubClient, HubStatus } from "@lightstart/harness/hub/client.ts";
+import { LiveLightcode } from "@lightstart/harness/hub/protocol.ts";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { log, trail } from "@lightstart/lib/log.ts";
@@ -321,6 +325,105 @@ export class LightcodeController extends Controller {
     }
   }
 
+  /** Ask `title` with `labels` as a question in the request panel; answers the chosen label or "". */
+  private askResume(w: Lightcode, title: string, labels: string[]): Promise<string> {
+    const ask = new Ask();
+    return new Promise((resolve) => {
+      ask.onReplied = (text: string) => {
+        const parsed = JSON.parse(text) as { answers?: { labels?: string[] }[] };
+        const first = parsed.answers !== undefined && parsed.answers.length > 0 && parsed.answers[0].labels !== undefined && parsed.answers[0].labels!.length > 0 ? parsed.answers[0].labels![0] : "";
+        resolve(first);
+      };
+      const options: unknown[] = [];
+      for (const label of labels) options.push({ label, description: "" });
+      w.host.conversation.ask(ask, { category: "question", name: "resume", questions: [{ question: title, header: "", options }] });
+    });
+  }
+
+  /** Wait (bounded) for a hub child's pid to leave the hub's live list. */
+  private async waitGone(client: HubClient, pid: number): Promise<boolean> {
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      const state = await client.state();
+      let still = false;
+      for (const l of state.lightcodes) if (l.pid === pid) still = true;
+      if (!still) return true;
+      await new Promise<void>((resolve) => {
+        setTimeout(() => resolve(), 100);
+      });
+    }
+    return false;
+  }
+
+  /**
+   * Resume a session named by `--resume` at start, first checking the hub's live sessions for the
+   * same agent and session under another pid and asking before opening a second copy there.
+   * False when the user kept the session where it runs.
+   */
+  private async resumeAtStart(w: Lightcode, resumeId: string): Promise<boolean> {
+    const host = w.host;
+    const meta = host.session.records !== null ? host.session.records.session(resumeId, host.conversation.folder) : null;
+    const agent = meta !== null && meta.agent.length > 0 ? agentId(meta.agent) : host.session.agentId.peek();
+    const sessionId = meta !== null && meta.id.length > 0 ? meta.id : resumeId;
+    const rows: LiveLightcode[] = [];
+    let client: HubClient | null = null;
+    if (run.current.hubRoot.length > 0) {
+      client = new HubClient(run.current.hubRoot);
+      const state = await Promise.race([
+        client.state(),
+        new Promise<HubStatus>((resolve) => {
+          setTimeout(() => resolve(new HubStatus()), 1000);
+        }),
+      ]);
+      for (const l of state.lightcodes) rows.push(l);
+    }
+    let other: LiveLightcode | null = null;
+    for (const l of rows) {
+      if (l.pid === process.pid) continue;
+      if (l.agent === agent && l.session === sessionId) {
+        other = l;
+        break;
+      }
+    }
+    if (other !== null) {
+      const key = other.key();
+      if (other.child) {
+        if (other.state === "working") {
+          const picked = await this.askResume(w, "This session is working a turn without a window (started from your phone or the assistant). Watch it with lightcode --attach " + key + ".", ["Open a second copy", "Cancel"]);
+          if (picked !== "Open a second copy") return false;
+        } else {
+          const picked = await this.askResume(w, "This session is running without a window (started from your phone or the assistant).", ["Move it here", "Open a second copy", "Cancel"]);
+          if (picked === "Move it here" && client !== null) {
+            const ended = await client.end(String(other.pid));
+            if (!ended.ok) {
+              host.screen.tell("could not move the session here: " + (ended.why.length > 0 ? ended.why : "the hub refused it"));
+              return false;
+            }
+            if (!(await this.waitGone(client, other.pid))) {
+              host.screen.tell("the session did not stop; not resuming it here");
+              return false;
+            }
+          } else if (picked !== "Open a second copy") return false;
+        }
+      } else {
+        const picked = await this.askResume(w, "This session is open in another window (pid " + String(other.pid) + ").", ["Open a second copy", "Cancel"]);
+        if (picked !== "Open a second copy") return false;
+      }
+    }
+    // As the Sessions tab resumes one: through the agent its record names, with the title kept for it, and Claude asked for one when it has none.
+    const why = host.session.resumeSession(resumeId, "");
+    if (why.length > 0) {
+      log("resume " + resumeId + ": " + why);
+      host.screen.tell(why);
+    }
+    const kept = host.conversation.title;
+    if (why.length === 0 && kept.length === 0) {
+      const first = host.conversation.firstExchange();
+      if (first.prompt.length > 0 && host.conversation.agent.id() === "claude") host.session.titler.request(resumeId, first.prompt, first.reply, false);
+    }
+    return true;
+  }
+
   /** Send --prompt once, after a --resume loaded: now when the folder is trusted, else when it becomes trusted. */
   private sendPrompt(): void {
     const text = app.args.string("prompt") ?? "";
@@ -517,19 +620,8 @@ export class LightcodeController extends Controller {
       await host.session.load(host.folder, host.hooks);
       log("tree files=" + String(host.folder.paths().length) + " changed=" + String(host.folder.marks().size));
       const resumeId = app.args.string("resume") ?? null;
-      if (resumeId !== null) {
-        // As the Sessions tab resumes one: through the agent its record names, with the title kept for it, and Claude asked for one when it has none.
-        const why = host.session.resumeSession(resumeId, "");
-        if (why.length > 0) {
-          log("resume " + resumeId + ": " + why);
-          host.screen.tell(why);
-        }
-        const kept = host.conversation.title;
-        if (why.length === 0 && kept.length === 0) {
-          const first = host.conversation.firstExchange();
-          if (first.prompt.length > 0 && host.conversation.agent.id() === "claude") host.session.titler.request(resumeId, first.prompt, first.reply, false);
-        }
-      } else if (host.session.trusted.peek()) host.conversation.prepare();
+      const resumed = resumeId === null || (await this.resumeAtStart(w, resumeId));
+      if ((resumeId === null || !resumed) && host.session.trusted.peek()) host.conversation.prepare();
       host.screen.tell(BUILD);
       if (this.config !== null && this.config.notice.length > 0) host.screen.tell(this.config.notice);
       if (host.kernel.settings.notice.length > 0) host.screen.tell(host.kernel.settings.notice);
@@ -542,7 +634,8 @@ export class LightcodeController extends Controller {
       if (this.opened.length > 0) host.screen.tell(this.opened);
       // --trust is a run with nothing asked; the first-run questions wait for a normal launch.
       this.onboard(!app.args.flag("trust") && this.store !== null && this.store.firstRun);
-      this.sendPrompt();
+      // A resume the user cancelled leaves its --prompt unsent: it was meant for that session.
+      if (resumed) this.sendPrompt();
       for (const e of w.js.errors) log("plugins: " + e);
       if (settings.current.migrated.length > 0) {
         log(settings.current.migrated);

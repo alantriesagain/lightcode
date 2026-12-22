@@ -1,3 +1,4 @@
+// ffi: @lightstart/pty/native/ffi.json
 // The hub over a temp store and records root: one start per store; the state file behind its token
 // (401 without it); two fake lightcodes' control endpoints registered and listed; a message sent to
 // each by session key and by pid, and to a target that is not there; a registered pid that is gone
@@ -14,7 +15,7 @@ import { HubOptions, startHub } from "@lightstart/harness/hub/daemon.ts";
 import { IDLE, SessionRecordMeta, TaskRecord } from "@lightstart/harness/conversation/journal-types.ts";
 import { Records } from "@lightstart/harness/services/records.ts";
 import { TranscriptRow } from "@lightstart/harness/conversation/rows.ts";
-import { EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, RowWindow, SendRequest, SessionSummary, TaskChange } from "@lightstart/harness/hub/protocol.ts";
+import { DispatchRequest, EventBatch, HubState, LiveLightcode, AccessAnswer, OpenRequest, RequestAnswer, RowWindow, SendRequest, SessionSummary, TaskChange } from "@lightstart/harness/hub/protocol.ts";
 import { BUILD_ID } from "../src/build.ts";
 
 const wait = (ms: number): Promise<void> =>
@@ -182,8 +183,13 @@ const main = async (): Promise<void> => {
   const store = join(root, "store");
   const records = join(root, "records");
   mkdirSync(store);
+  const project = join(root, "project");
+  mkdirSync(project);
+  const childScript = join(root, "child.sh");
+  writeFileSync(childScript, "exec sleep 60\n");
   const options = new HubOptions();
   options.recordsRoot = records;
+  options.childCommand = ["sh", childScript];
 
   const hub = await startHub(store, options);
   if (typeof hub === "string") throw new Error(hub);
@@ -803,6 +809,111 @@ const main = async (): Promise<void> => {
   const oldRows = await client.sessionRows(olderBuild.key());
   ok("a live session that cannot answer rows replays its record", oldRows.rows.length === 2 && oldRows.rows[0].text === "still running" && oldRows.rows[1].text === "from the records");
   rowsFake.close();
+
+
+  // A session without an agent session id has its pid as key: two do not collide; the key moves to
+  // the real one when the id arrives, with no stale entry left behind.
+  const noId = lightcode(4242, a.port, "token-a", "");
+  eq("a session without an id has its pid as key", noId.key(), "4242");
+  const noIdOther = lightcode(4243, a.port, "token-a", "");
+  ok("two sessions without ids have different keys", noId.key() !== noIdOther.key());
+  const keyA = lightcode(process.pid, a.port, "token-a", "");
+  const keyB = lightcode(process.ppid, b.port, "token-b", "");
+  ok("register a session before it has an id", await client.register(keyA));
+  ok("register a second session before it has an id", await client.register(keyB));
+  let keyOfA = "";
+  let keyOfB = "";
+  for (const l of (await client.state()).lightcodes) {
+    if (l.pid === keyA.pid) keyOfA = l.key();
+    if (l.pid === keyB.pid) keyOfB = l.key();
+  }
+  eq("two sessions without ids are listed separately under their pids", keyOfA + "|" + keyOfB, String(keyA.pid) + "|" + String(keyB.pid));
+  const sendNoId = new SendRequest();
+  sendNoId.target = keyOfA;
+  sendNoId.text = "hello";
+  sendNoId.from = "assistant";
+  ok("a session without an id is reachable by its pid key", (await client.send(sendNoId)).delivered);
+  let summaryKey = "";
+  let summarySession = "unset";
+  for (const s of await client.sessions()) {
+    if (s.pid === keyA.pid) {
+      summaryKey = s.key;
+      summarySession = s.session;
+    }
+  }
+  eq("a live summary without an id has the same pid key", summaryKey + "|" + summarySession, String(keyA.pid) + "|");
+  const realOne = lightcode(process.pid, a.port, "token-a", "real-one");
+  ok("register the session again with its id", await client.register(realOne));
+  let pidKeyCount = 0;
+  let realCount = 0;
+  let realKey = "";
+  for (const l of (await client.state()).lightcodes) {
+    if (l.pid !== process.pid) continue;
+    if (l.key() === String(process.pid)) pidKeyCount++;
+    if (l.key() === "claude-real-one") {
+      realCount++;
+      realKey = l.key();
+    }
+  }
+  eq("the key changes to the real one with no stale pid entry", pidKeyCount + "|" + realCount, "0|1");
+  let listedReal = 0;
+  let listedPid = 0;
+  for (const s of await client.sessions()) {
+    if (s.pid !== process.pid) continue;
+    if (s.key === realKey) listedReal++;
+    if (s.key === String(process.pid)) listedPid++;
+  }
+  eq("the session is listed once under its real key", listedReal + "|" + listedPid, "1|0");
+
+  // The hub ends one of its own children cleanly (refusing a working one and a session it did not
+  // start), marks a hub child in the live list, and reuses a live session for dispatch resume.
+  const startReq = new DispatchRequest();
+  startReq.folder = project;
+  const startedChild = await client.dispatch(startReq);
+  ok("a child starts for the end tests", startedChild.ok && startedChild.pid > 0);
+  const childLive = lightcode(startedChild.pid, b.port, "token-b", "child-one");
+  childLive.state = "working";
+  ok("register the child session working", await client.register(childLive));
+  let childFlag = false;
+  for (const l of (await client.state()).lightcodes) if (l.pid === childLive.pid) childFlag = l.child;
+  ok("the live list marks a hub child", childFlag);
+  const workEnd = await client.end(childLive.key());
+  ok("a child working a turn is not ended", !workEnd.ok && workEnd.why.length > 0);
+  childLive.state = "idle";
+  ok("register the child session idle", await client.register(childLive));
+  const childEnd = await client.end(childLive.key());
+  ok("a child is ended by its session key", childEnd.ok && childEnd.why === "");
+  let childExited = false;
+  for (let i = 0; i < 200 && !childExited; i++) {
+    for (const c of await client.children()) if (c.pid === startedChild.pid && c.exited) childExited = true;
+    if (!childExited) await wait(20);
+  }
+  ok("the ended child exits", childExited);
+  const foreign = lightcode(process.ppid, a.port, "token-a", "foreign-one");
+  ok("register a session the hub did not start", await client.register(foreign));
+  const foreignEnd = await client.end(foreign.key());
+  ok("a session the hub did not start is not ended", !foreignEnd.ok && foreignEnd.why.length > 0);
+  const unknownEnd = await client.end("claude-missing");
+  ok("an unknown target is not ended", !unknownEnd.ok && unknownEnd.why.length > 0);
+
+  const reuseLive = lightcode(process.pid, a.port, "token-a", "already-live");
+  reuseLive.state = "idle";
+  ok("register a live session to resume by dispatch", await client.register(reuseLive));
+  const childrenBefore = (await client.children()).length;
+  const reuseReq = new DispatchRequest();
+  reuseReq.folder = project;
+  reuseReq.resume = "already-live";
+  reuseReq.prompt = "wake up";
+  const reuseAnswer = await client.dispatch(reuseReq);
+  ok("dispatch with a live resume answers that session's pid", reuseAnswer.ok && reuseAnswer.pid === reuseLive.pid);
+  eq("and starts no second child", String((await client.children()).length), String(childrenBefore));
+  eq("the prompt goes to the live session as the user's", a.paths[a.paths.length - 1], "/control/user");
+  const reuseBody = JSON.parse(a.bodies[a.bodies.length - 1]) as { text?: unknown };
+  eq("with the prompt text", typeof reuseBody.text === "string" ? reuseBody.text : "", "wake up");
+  const deaf = lightcode(process.pid, 9, "token-a", "already-live");
+  ok("register a live session that does not answer", await client.register(deaf));
+  const lostAnswer = await client.dispatch(reuseReq);
+  ok("a prompt the live session did not take is refused with a reason", !lostAnswer.ok && lostAnswer.why.length > 0);
 
   ok("stop is answered", await client.stop());
   for (let i = 0; i < 100 && existsSync(statePath); i++) await wait(20);

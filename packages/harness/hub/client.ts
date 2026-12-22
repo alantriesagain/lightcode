@@ -413,6 +413,22 @@ export class HubClient {
     return { ok: false, why: text.length > 0 ? text : "status " + String(a.status) };
   }
 
+  /** End a child the hub started (by pid or session key); `{ ok, why }` from the hub. */
+  async end(target: string): Promise<{ ok: boolean; why: string }> {
+    const v: unknown = { target };
+    const a = await this.call("POST", "/api/end", v);
+    if (a.status === 0) return { ok: false, why: a.text };
+    const r = recordOf(parseJson(a.text));
+    if (r !== null) {
+      const ok = a.ok && r["ok"] === true;
+      const why = str(r["why"]);
+      if (why.length > 0) return { ok, why };
+      return { ok, why: a.ok ? "" : "status " + String(a.status) };
+    }
+    const text = a.text.trim();
+    return { ok: false, why: text.length > 0 ? text : "status " + String(a.status) };
+  }
+
   /** The project's tasks, latest revision of each, oldest first; project "" for every project's; empty when none answers. */
   async tasks(project: string): Promise<TaskRecord[]> {
     const a = await this.call("GET", project.length === 0 ? "/api/tasks" : "/api/tasks?project=" + encodeURIComponent(project), null);

@@ -283,6 +283,39 @@ export class HubChildren {
     return true;
   }
 
+  /** Whether pid is a live child the hub started. */
+  isChild(pid: number): boolean {
+    const c = this.children.get(pid);
+    return c !== undefined && !c.exited;
+  }
+
+  /** The pid of the child a target names (its pid as text or a registered session key), 0 when there is none. */
+  childPid(target: string): number {
+    const c = this.find(target);
+    return c === null ? 0 : c.pid;
+  }
+
+  /**
+   * End one child the way stop ends them: its clients are finished and it is asked to end (SIGTERM),
+   * so its session stays resumable. Refused for a target that is not a child of this hub or already exited.
+   */
+  end(target: string): { ok: boolean; why: string } {
+    const c = this.find(target);
+    if (c === null) return { ok: false, why: "not a child of this hub: " + target };
+    if (c.exited) return { ok: false, why: "the child already exited" };
+    const clients = c.clients.splice(0, c.clients.length);
+    for (const client of clients) client.finish();
+    if (!c.closed) {
+      c.pty.kill(15);
+      if (c.pty.exited()) {
+        c.pty.close();
+        c.closed = true;
+      }
+    }
+    this.note("child " + String(c.pid) + " ended");
+    return { ok: true, why: "" };
+  }
+
   /** One look at every child: its output, its exit, and when to close its terminal. */
   private poll(): void {
     const now = Date.now();

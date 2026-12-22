@@ -183,16 +183,22 @@ token, and SIGHUP ignored so it outlives its terminal. `--hub-stop` asks a runni
 
 The hub keeps the live lightcodes that register (an entry whose process is gone dropped when the
 state is read), forwards a message to a session's control endpoint by its key or its pid, and is the
-one writer of each project's tasks. `POST /api/dispatch` starts `lightcode --dir <folder>` (with
+one writer of each project's tasks. A session's key is `<agent>-<session>` once the agent has named
+its session and the pid as text before that, so two sessions still starting have distinct keys and
+the key moves to the real one when the id arrives. `POST /api/dispatch` starts `lightcode --dir <folder>` (with
 `--harness`, `--agent`, `--resume` and `--prompt` when given) in a pseudo-terminal the hub owns; a folder that
 does not exist is refused, and the terminal is xterm-256color with truecolor, 160 x 48 until a client
-attaches. With `worker`, the agent runs on that worker: the hub resolves it to the generated ACP
+attaches. With `resume` naming a session that is already live, dispatch answers that session's pid and
+sends it the prompt as `/api/user` does instead of starting a second process. With `worker`, the agent
+runs on that worker: the hub resolves it to the generated ACP
 entry `<agent>@<worker>` (the agent from the request, light-agent when empty), refusing a worker that is
 unknown, offline or cannot run the agent; `worker` "any" picks, among the online workers that can
 run the agent, the lowest `load[0] / cpus` plus 0.5 per session already dispatched there. One timer
 reads every child every 15 ms. `GET /api/attach` streams the child's output and sizes its terminal
 to the client's, `POST /api/input` and `/api/resize` carry its keys and size, and `GET /api/children`
-lists them. On stop the hub stops its children; their sessions resume later.
+lists them. `POST /api/end` with `{ target }` ends a child the hub started, by its pid or session key,
+the way stopping the hub ends its children, so the session stays resumable; it answers `{ ok, why }`,
+refused for a target the hub did not start or a child working a turn. On stop the hub stops its children; their sessions resume later.
 
 The hub also knows its workers (`src/hub/workers.ts`): every 30 seconds it runs
 `lightcode --node-info` on each registered `ssh` or `vm` device over the device's shared connection,
@@ -219,8 +225,9 @@ ended target's `transcript.jsonl` replayed through `replayTranscript` and built 
 answers 404 for an unknown target and 502 for a live one that does not answer. `GET /api/events` stays
 the event stream for the orchestrator and terminal use. `/api/state` keeps its shape and each
 `LiveLightcode` gains `model`, `costUsd`, `contextUsed`, `contextSize`, `activity`, `activitySince`,
-`lastActivity`, `projectName`, `startedMs`, `updatedMs` and `approval` (the session's approval mode,
-"" when unknown), parsed as zero or empty when absent.
+`lastActivity`, `projectName`, `startedMs`, `updatedMs`, `approval` (the session's approval mode,
+"" when unknown) and `child` (true when the hub started the session as one of its children, parsed as
+false when absent), the zero or empty values as defaults.
 
 The rows are built in the core (`conversation/rows.ts`) from the conversation model, newest last, so
 a live session and an ended record share one shape. A row has `id`, `kind` (`message`, `tool`,
@@ -245,6 +252,14 @@ and 502 with the reason when the session does not answer or is an older build wi
 lightcode registers with the hub when the hub is new, when any field it reports moves, and every
 minute; it unregisters on quit. Only the real app reads the user's hub, never a test, a selftest or
 `--ephemeral`.
+
+Resuming a session in the interface (the sessions plugin's Enter and `/resume`, and `--resume` at
+start) checks the hub's live sessions for the same agent and agent session id under another pid.
+A hub child with no window and idle asks in the request panel whether to Move it here (the hub ends
+it through `/api/end`, waits for it to be gone, then resumes here), Open a second copy or Cancel; a
+hub child working a turn says it is working, names `lightcode --attach <key>`, and offers a second
+copy or Cancel; another window names its pid and offers a second copy or Cancel. With no other live
+session, with no hub, or when the hub does not answer within a second, the resume goes ahead as before.
 
 A message from the assistant or another session reaches a session as a new turn when it is idle and
 waits in its queue when it is busy. It shows under its sender's name, and it goes to the agent with

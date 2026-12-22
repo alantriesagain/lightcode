@@ -75,8 +75,110 @@ harness.plugin({
       current = api.agent.sessionId();
     };
 
-    const resume = (s: Listed | undefined): void => {
+    const ownPid = (): number => parseInt((api.fs.text("/proc/self/stat") ?? "").split(" ")[0], 10) || 0;
+
+    /** The hub's live sessions, or none when it does not answer within `ms`. */
+    const liveWithin = (ms: number): Promise<harness.LiveSession[]> =>
+      new Promise((resolve) => {
+        let settled = false;
+        api.after(ms, () => {
+          if (settled) return;
+          settled = true;
+          resolve([]);
+        });
+        api.hub.live().then(
+          (rows) => {
+            if (settled) return;
+            settled = true;
+            resolve(rows);
+          },
+          () => {
+            if (settled) return;
+            settled = true;
+            resolve([]);
+          },
+        );
+      });
+
+    const sleep = (ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        api.after(ms, () => resolve());
+      });
+
+    /** Whether `pid` has left the hub's live list within a few seconds. */
+    const waitGone = async (pid: number): Promise<boolean> => {
+      const until = Date.now() + 5000;
+      while (Date.now() < until) {
+        const rows = await liveWithin(1000);
+        let still = false;
+        for (const l of rows) if (l.pid === pid) still = true;
+        if (!still) return true;
+        await sleep(100);
+      }
+      return false;
+    };
+
+    /** Resume `s`, first checking whether the hub runs its session in another pid and asking what to do. */
+    const resume = async (s: Listed | undefined): Promise<void> => {
       if (s === undefined) return;
+      const agent = s.recorded && s.agent.length > 0 ? s.agent : api.agent.info().id;
+      const id = s.agentSession.length > 0 ? s.agentSession : s.id;
+      const own = ownPid();
+      const rows = await liveWithin(1000);
+      let other: harness.LiveSession | null = null;
+      for (const l of rows) {
+        // Without /proc (macOS) the own pid is unknown: the session on screen is this window's.
+        if (l.pid === own || (own === 0 && id === api.agent.sessionId())) continue;
+        if (l.agent === agent && l.session === id) {
+          other = l;
+          break;
+        }
+      }
+      if (other !== null) {
+        const key = other.key.length > 0 ? other.key : String(other.pid);
+        if (other.child) {
+          if (other.state === "working") {
+            const picked = await api.ui.choose({
+              title: "This session is working a turn without a window (started from your phone or the assistant). Watch it with lightcode --attach " + key + ".",
+              items: [
+                { value: "second", label: "Open a second copy" },
+                { value: "cancel", label: "Cancel" },
+              ],
+            });
+            if (picked.key === "" || picked.value !== "second") return;
+          } else {
+            const picked = await api.ui.choose({
+              title: "This session is running without a window (started from your phone or the assistant).",
+              items: [
+                { value: "move", label: "Move it here" },
+                { value: "second", label: "Open a second copy" },
+                { value: "cancel", label: "Cancel" },
+              ],
+            });
+            if (picked.key === "" || picked.value === "cancel") return;
+            if (picked.value === "move") {
+              const ended = await api.hub.end(String(other.pid));
+              if (!ended.ok) {
+                api.tell("could not move the session here: " + (ended.why.length > 0 ? ended.why : "the hub refused it"));
+                return;
+              }
+              if (!(await waitGone(other.pid))) {
+                api.tell("the session did not stop; not resuming it here");
+                return;
+              }
+            }
+          }
+        } else {
+          const picked = await api.ui.choose({
+            title: "This session is open in another window (pid " + String(other.pid) + ").",
+            items: [
+              { value: "second", label: "Open a second copy" },
+              { value: "cancel", label: "Cancel" },
+            ],
+          });
+          if (picked.key === "" || picked.value !== "second") return;
+        }
+      }
       api.agent.resume(s.id, s.title);
       if (untitled(s)) api.titles.request(s.id, s.firstPrompt, "");
       api.chat.showChat();
@@ -111,7 +213,7 @@ harness.plugin({
       if (text.length === 0) return openSessions();
       const s = list.find((x) => x.id === text || x.id.startsWith(text) || x.title === text || (x.title.length > 0 && x.title.toLowerCase().includes(text.toLowerCase())));
       if (s === undefined) return api.tell("no session here matches " + quote(text));
-      resume(s);
+      void resume(s);
     };
 
     /** The dropdown: New session first, then the sessions newest first; Enter opens, t opens a terminal. */
@@ -137,7 +239,7 @@ harness.plugin({
         const s = list.find((x) => x.id === picked.value);
         if (s === undefined) return;
         if (picked.key === "t") openTerminal(s);
-        else if (picked.key === "enter") resume(s);
+        else if (picked.key === "enter") void resume(s);
       });
     };
 

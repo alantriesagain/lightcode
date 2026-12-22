@@ -478,12 +478,14 @@ declare namespace harness {
     session: string;
     /** The registry device the session's agent runs on ("" for this machine). */
     device: string;
-    /** `<agent>-<session>`, the target `hub.send` takes. */
+    /** `<agent>-<session>`, the target `hub.send` takes; the pid as text before the session has an id. */
     key: string;
     /** It is the user's assistant. */
     assistant: boolean;
     state: string;
     title: string;
+    /** The hub started it as a child of its own (false for a window, or from a hub before this field). */
+    child: boolean;
   }
 
   interface AgentSession {
@@ -1170,6 +1172,8 @@ declare namespace harness {
       live(): Promise<LiveSession[]>;
       /** The hub's workers, with what each last answered to `lightcode --node-info` (an empty list without one). */
       workers(): Promise<Worker[]>;
+      /** End one of the hub's own children (by its key or pid as text), refused with a reason while it works a turn or when the hub did not start it. */
+      end(target: string): Promise<{ ok: boolean; why: string }>;
       /** Send `text` to a running session (its key, or its pid as text) as this session's message, never the user's: it runs as a turn when that session is idle and waits in its queue when a turn runs. */
       send(target: string, text: string): Promise<{ delivered: boolean; queued: boolean; why: string }>;
       /** Add a task to a project (state "todo" unless given); starts a hub when none runs (never in a test, a selftest or --ephemeral); null when none answers or the change is refused. */

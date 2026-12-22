@@ -357,12 +357,18 @@ this computer can reach them through carlOS's AI host (ASSISTANT.md, Links).
 
 `lightcode --hub` is a loopback daemon behind the bearer token in `hub/hub.json`; `ASSISTANT.md`, "The
 hub", describes it and its client. Its JSON routes are `GET /api/state`, `GET /api/requests`,
-`POST /api/user`, `POST /api/answer`, `POST /api/approval`, `GET /api/events`, the task and link
-routes above, and the session routes: `GET /api/sessions?ended=<n>&limit=<n>` lists live sessions and
+`POST /api/user`, `POST /api/answer`, `POST /api/approval`, `POST /api/dispatch`, `POST /api/end`,
+`GET /api/events`, the task and link routes above, and the session routes: `GET /api/sessions?ended=<n>&limit=<n>` lists live sessions and
 recent ended records from the records store (within the last week, up to `ended`, default 20 and max
 100; `limit` caps the total, default 200 and max 500), each with its `approval` mode, and
 `GET /api/session/rows?target=<key>&before=<rowId>&limit=<n>` returns a page of normalized transcript
-rows, newest last, from a live session or an ended record's replayed transcript. Each live session
+rows, newest last, from a live session or an ended record's replayed transcript. A session's key is
+`<agent>-<session>`, or its pid as text until the agent names its session; `/api/state` marks a session
+the hub started as a child, and `/api/end` ends one of those children while it is not working a turn.
+`POST /api/dispatch` with `resume` naming a live session answers that session's pid and sends it the
+prompt instead of starting a second process. Resuming a session in the interface asks before opening
+a second copy when another pid already runs that agent session: a hub child can be moved here, or a
+second copy opened, and another window names its pid. Each live session
 serves `GET /control/state`, `GET /control/rows`, `POST /control/approval`, and the request, event,
 message and answer routes of its own, behind its own token.
 
