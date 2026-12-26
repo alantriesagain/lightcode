@@ -77,6 +77,17 @@ harness.plugin({
   activate(api) {
     if (api.fs.env("LIGHTCODE_IN_HOME") !== "1") return;
     let refreshing = false;
+    const offered = new Set<string>();
+
+    /** The action showing session `target`, added the first time it is listed. */
+    const showAction = (target: string): string => {
+      const id = "home-sessions.show." + target;
+      if (!offered.has(id)) {
+        offered.add(id);
+        api.keys.action({ id, run: () => show(target) });
+      }
+      return id;
+    };
 
     /** Write home's private sequence: show the session `target`, then focus `column` in it. */
     const show = (target: string, column = ""): boolean => {
@@ -175,13 +186,11 @@ harness.plugin({
               project = name;
             }
             const target = targetOf(l);
-            const id = "home-sessions.show." + target;
-            api.keys.action({ id, run: () => show(target) });
             const mark = (target === own ? "●" : " ") + (l.state === "waiting" ? "!" : " ");
             const title = l.title.length > 0 ? l.title : target;
             const device = deviceOf(l);
             const where = device.length > 0 ? " @" + (workerNames.get(device) ?? device) : "";
-            rows.push({ label: mark + " " + name + " · " + title + where, action: id, order: rows.length });
+            rows.push({ label: mark + " " + name + " · " + title + where, action: showAction(target), order: rows.length });
           }
           if (rows.length > 0 && rows[rows.length - 1].label !== "-") rows.push({ label: "-", order: rows.length });
           if (workers.length > 0) {

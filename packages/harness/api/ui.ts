@@ -440,7 +440,7 @@ export const NAMESPACE_KEYS = new PreludePart("keys", `        add: (spec, scope
         },
         run: (actionId, count) => call("keys.run", String(actionId), Number(count ?? 1)),
         keymap: (k) => call("keys.keymap", id, String(k.id), String(k.name ?? k.id)),
-        action: (a) => call("keys.action", id, String(a.id), String(a.scope ?? ""), String(a.help ?? ""), Array.isArray(a.key) ? a.key.map(String) : a.key === undefined || a.key === null ? [] : [String(a.key)], fn((key, count) => a.run(key, count) === true)),
+        action: (a) => call("keys.action", id, String(a.id), String(a.scope ?? ""), String(a.help ?? ""), Array.isArray(a.key) ? a.key.map(String) : a.key === undefined || a.key === null ? [] : [String(a.key)], named("action:" + String(a.id), (key, count) => a.run(key, count) === true)),
 `);
 
 /** The `ui` namespace of the plugin API, its JS side: the calls these answers take. */
