@@ -38,6 +38,7 @@ import { NAMESPACE_DETAIL, answerDetail } from "./detail.ts";
 export const NAMESPACE_ACTIONS = new PreludePart("actions", `        focus: (column) => call("focus", String(column)),
         showPanel: (panel) => call("showPanel", String(panel)),
         quit: () => call("quit"),
+        end: () => call("end"),
         openFolder: (path) => call("openFolder", String(path)),
         loadFiles: () => later("loadFiles", id),
         loadStatus: () => later("loadStatus", id),

@@ -79,7 +79,7 @@ the composer's),
 readline's; default, readline's alone; or vi, with insert and normal modes in the composer, Esc
 between them; kept for the next run),
 `/stop` (interrupts the running turn, also Esc),
-`/help`, `/quit`; F1 (chat), F2
+`/help`, `/quit`, `/end` (ends the session inside `lightcode --home` too, where `/quit` closes home); F1 (chat), F2
 (files), F3 (code), F6 (tools) or Ctrl+←/→ switch columns, F10 opens the menu bar, the wheel scrolls the column under the
 pointer and PgUp/PgDn the active one; a pane longer than its rows has a scrollbar at its right edge
 (drag the thumb, or press the track to bring the thumb there); a drag on the border between two

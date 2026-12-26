@@ -2,7 +2,7 @@
 // the core's chat widget (with the agent's questions, plans and permissions, and the @ completion
 // strip). A line from the composer runs the command it starts with, else goes to the agent (with
 // images attached by path). It owns the commands about the session as a whole (/new, /compact,
-// /quit, /exit, /plan, /mode, /open, and /btw, a side question the agent answers apart from the
+// /quit, /exit, /end, /plan, /mode, /open, and /btw, a side question the agent answers apart from the
 // conversation, while it works too), Shift+Tab to cycle the approval mode (ask, auto, plan, full;
 // /plan goes to plan and back) and Ctrl+Home / Ctrl+End (the conversation's start, loading what came earlier,
 // and its end). The modes are the agent's (api.agent.choices()); the model and effort are the
@@ -132,12 +132,13 @@ harness.plugin({
         if (why.length > 0) api.tell(why);
       },
     });
-    api.commands.add({ name: "/quit", help: "leave lightcode", app: { title: "End session", confirm: "Close this session's lightcode? It can be resumed.", order: 90 }, run: () => api.actions.quit() });
+    api.commands.add({ name: "/quit", help: "leave lightcode", run: () => api.actions.quit() });
     api.commands.add({ name: "/stop", help: "interrupts the running turn (also Esc)", app: true, run: () => {
       if (!api.agent.running()) return api.tell("nothing is running");
       api.agent.interrupt();
       api.tell("interrupt sent");
     } });
+    api.commands.add({ name: "/end", help: "end this session, inside home too", app: { title: "End session", confirm: "Close this session's lightcode? It can be resumed.", order: 90 }, run: () => api.actions.end() });
     api.commands.add({ name: "/exit", help: "leave lightcode", run: () => api.actions.quit() });
     api.commands.add({ name: "/plan", help: "plan mode on, or the mode before it", app: true, run: togglePlan });
     api.commands.add({

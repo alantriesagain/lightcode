@@ -1,6 +1,6 @@
-// What the app does beyond one controller: quit (kill the conversation, then the app's onQuit) and
-// open another folder (check it, then the lightcode controller's reopen). One app is open at a time,
-// so the pending `/open` state lives here.
+// What the app does beyond one controller: quit (leave the window), end (the session:
+// kill the conversation, then the app's onQuit) and open another folder (check it, then the
+// lightcode controller's reopen). One app is open at a time, so the pending `/open` state lives here.
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { expandHome } from "@lightstart/lib/paths.ts";
@@ -16,14 +16,19 @@ let opening = false;
 /** Whether this lightcode is the session home shows (the hub sets it on every child). */
 export const inHome = (): boolean => process.env["LIGHTCODE_IN_HOME"] === "1";
 
-/** Kill the conversation, then quit (the app's onQuit, set once mounted). Inside home, close home and leave the session running. */
+/** Leave the window: the session ends with it, except inside home, where home closes and the session stays running. */
 export function quit(): void {
-  const host = current.host;
   if (inHome()) {
-    const write = host.screen.clipboard.onWrite;
+    const write = current.host.screen.clipboard.onWrite;
     if (write !== null) write(HOME_QUIT);
     return;
   }
+  end();
+}
+
+/** End the session, wherever it runs: kill the conversation, then the app's onQuit, set once mounted. */
+export function end(): void {
+  const host = current.host;
   host.conversation.kill();
   const fn = host.onQuit;
   if (fn !== null) fn();

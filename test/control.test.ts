@@ -653,7 +653,8 @@ const main = async (): Promise<void> => {
     eq("the settings, by their order", (offers.settings ?? []).map((o) => o.id + " " + o.title).join(", "), "/model Model, /effort Effort, /mode Approval");
     eq("a setting carries its value", (offers.settings ?? []).filter((o) => o.id === "/effort").map((o) => o.value).join(), "high");
     eq("the actions, by their order", (offers.actions ?? []).map((o) => o.title).join(", "), "Compact, New session, End session");
-    ok("ending asks first", (offers.actions ?? []).filter((o) => o.id === "/quit").every((o) => o.confirm.length > 0));
+    ok("ending asks first", (offers.actions ?? []).filter((o) => o.id === "/end" && o.confirm.length > 0).length === 1);
+    ok("leaving the window is not the app's", (await ask("command", { text: "/quit" })).why === "/quit works in its window only");
     eq("the pages", (offers.pages ?? []).map((o) => o.id).sort().join(), "agents,files,git,skills");
 
     const roots = (await ask("page", { page: "git", parent: "" })).nodes ?? [];
@@ -683,6 +684,21 @@ const main = async (): Promise<void> => {
     w.host.conversation.reset();
     const theirs = await ask("command", { text: "/their-own command" });
     ok("a command lightcode has not is the agent's", theirs.ok === true && (await until(() => written.map(userText).some((t) => t === "/their-own command"), 15000)));
+
+    // The hub starts its sessions inside home, where /quit closes home alone.
+    process.env["LIGHTCODE_IN_HOME"] = "1";
+    let ended = 0;
+    let homeClosed = "";
+    const onQuit = w.host.onQuit;
+    const onWrite = w.host.screen.clipboard.onWrite;
+    w.host.onQuit = () => ended++;
+    w.host.screen.clipboard.onWrite = (text: string) => {
+      homeClosed += text;
+    };
+    ok("/end from the app ends a session inside home, and home stays", (await ask("command", { text: "/end" })).ok === true && ended === 1 && homeClosed === "");
+    w.host.onQuit = onQuit;
+    w.host.screen.clipboard.onWrite = onWrite;
+    delete process.env["LIGHTCODE_IN_HOME"];
 
     closeLightcode(w);
     rmSync(folder, { recursive: true, force: true });

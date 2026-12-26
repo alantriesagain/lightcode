@@ -5,7 +5,7 @@ import { errorMessage } from "@lightstart/lib/json.ts";
 import { log } from "@lightstart/lib/log.ts";
 import type { JsRuntime } from "./runtime.ts";
 import { answer, json, num, refuse, str, strs } from "../api/values.ts";
-import { openFolder, quit } from "../host/actions.ts";
+import { openFolder, quit, end } from "../host/actions.ts";
 
 /** Calls whose first argument names the plugin that owns what they add. */
 const OWNER_FIRST = [
@@ -155,6 +155,9 @@ export class HostRouter {
         return answer(null);
       case "quit":
         quit();
+        return answer(null);
+      case "end":
+        end();
         return answer(null);
       case "openFolder":
         void openFolder(str(a[0])).catch((err: unknown) => {

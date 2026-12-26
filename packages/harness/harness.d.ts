@@ -1308,7 +1308,10 @@ declare namespace harness {
     actions: {
       focus(column: string): void;
       showPanel(panel: string): void;
+      /** Leave the window: its session ends with it, except inside `lightcode --home`, where home closes and the session stays running. */
       quit(): void;
+      /** End the session, inside home too. It can be resumed. */
+      end(): void;
       openFolder(path: string): void;
       /** Read the file list again. */
       loadFiles(): Promise<void>;
