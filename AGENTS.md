@@ -29,7 +29,6 @@ light's packages; the rest, the kit included, is here. The compiler is the scrip
 ## Git and commits
 
 - **NEVER add `Co-Authored-By:` or `Claude-Session:` trailers to a commit message.**
-- **This repo is not synced with a remote. Never push, pull, fetch, or mention the remote's state; local commits and merges are the whole workflow.**
 - A commit message is `<area>: <what changed>` (the area is the part of the app: `lightcode`,
   `light-agent`, `peers`, `docs`, `repo`), then a body of plain paragraphs saying what
   changed and why. The prose rules below apply.
