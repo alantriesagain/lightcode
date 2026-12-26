@@ -274,10 +274,10 @@ settings), `protected-paths` (a rule on Write and Edit), `inline-bash` (`input`)
 | `plugins` | the plugins as the runtime holds them, for the harness plugin: `list()` (every registration with its file and state, running, failed, off, replaced or stopped, and the last errors), `reload(file)` (a plugin folder's file evaluated again once the call returns; "" for every plugin), `check(code, file)` (a source evaluated in a context of its own, nothing registered: its plugins, errors and warnings), `api()` (PLUGINS.md, packages/harness/harness.d.ts and lightcode.d.ts as the binary carries them) |
 | `harness` | `info()`: the project's `.lightcode/` as it stands (present, trusted, its plugin files, its prompt, its config beside the user's and the result of one over the other, the tools the agent sees) |
 | `sessions`, `store`, `titles` | the folder's sessions with the agent (their titles, first and last prompts, folder, model, time and size) and `rev()`, which moves when the agent's list changed; lightcode's record of a session; the skill runs the folder keeps (`saveSkillRun`, `skillUsage`: each skill's runs across sessions, typed, failed, the last); short titles Claude writes for Claude Code's sessions |
-| `git` | reads, as promises: `branches`, `log`, `commitFiles`, `defaultBranch`, `mergeBase`, `head`, `commitAt`, `aheadBehind(a, b)`, `rootCommit`, `remoteBranches(remote)` |
+| `git` | reads, as promises: `branches`, `log`, `commitFiles`, `diff(path, commit)`, `defaultBranch`, `mergeBase`, `head`, `commitAt`, `aheadBehind(a, b)`, `rootCommit`, `remoteBranches(remote)` |
 | `peers` | the LAN git bridge: `ensure(start)` (this machine's daemon, started by the real app when the bridge is in use or `start` asks), `request(method, path, body)` on its control API, `share()` this folder's repository, `clone(peerId, key, name, path?)` a peer's offer cloned beside this folder and shared, `remotes()` (the peers with a remote here; the daemon writes one, named after the peer, into every shared checkout it fetches) |
 | `hub` | the hub (`lightcode --hub`): `ensure(start)` (a hub answering, started by the real app when `start` asks), `live()` (the lightcodes running now: pid, folder, project, agent, harness, session, key, state, title and child, where child is true for one the hub started), `workers()` (the hub's workers and what each answered to `lightcode --node-info`: online, stale, last seen, OS, architecture, CPUs, memory, load, agents with their version and login, light agent providers, box and hub sessions), `end(target)` (end one of the hub's own children by key or pid; refused for a session it did not start or one working a turn), `send(target, text)` (a message into a session by key or pid, from this session or from the assistant), `dispatch(folder, prompt, agent, resume, task, worker, harness)` (start a session through the hub, with `--harness` when given; a resume naming a live session reuses it), `addTask(task)` and `updateTask(task)` (one revision, by this session or the assistant); with no hub root (a test, a selftest, `--ephemeral`) they answer false, an empty list or null |
-| `files` | `tree(expanded, changedOnly)`: the visible rows of the folder's tree; `children(parent, changedOnly)`: a folder's direct children (`parent` "" for the roots), for a tree panel's `nodes` |
+| `files` | `tree(expanded, changedOnly)`: the visible rows of the folder's tree; `children(parent, changedOnly)`: a folder's direct children (`parent` "" for the roots), for a tree panel's `nodes`; `read(path)`: a file's text, its first 128 KB |
 | `languages` | `add({ id, extensions, fences, tokenizer })` with one of the core's tokenizers |
 | `process` | `run(command, input, timeoutMs)`: a promise of `{ code, out, err, timedOut }`; `spawn(command, { cwd, scoped, device, forwards }, { lines, exit, error, forward })`: a process that keeps running, its output in batches of lines, `write(line)`, `stop(graceMs)`, `kill()`; with `scoped` it runs locked to the session's folders and the writable paths of config.json's `scope`; with `device` it runs on that registry device over its shared SSH connection (`cwd` ignored, `scoped` off), `forwards` are `{ remotePort, localPort }` reverse forwards, and `forward(remotePort, localPort)` hears the port ssh allocated for a `remotePort: 0` one |
 | `scope` | `state()`: whether the session's agent is locked to its folders, and how: `{ locked, how, why, writable }` (`how` "bwrap" or "sandbox-exec"; `why` says why not) |
@@ -308,6 +308,38 @@ key the plugin binds in the tab's scope runs before the core's. The tab's handle
 `reveal(id, path?)` (move the cursor, opening the folders in `path` first), `cursor()`,
 `expanded()`, `setExpanded(ids)` and `setGuides(on)` (draw the guides or the indent again), so the
 plugin can keep the open set. The core keeps the cursor on the same id across refreshes.
+
+### In the Lightcode app
+
+A phone reaches a session through the hub (carlOS's Lightcode app), where there are no columns and no
+keys. A plugin offers its feature there by saying so where it already describes it, and the app draws
+what it says; the app knows no plugin by name.
+
+- **A command** with `app: true` is completed as `/` is typed in the app and runs there, what it
+  `tell`s being the answer. It must need no picker and move no column. With `app: { title }` it is a
+  row of the session's sheet too: with `value()`, a setting, whose row shows the value, lists what
+  `complete("")` gives and runs the command with the one picked, after asking that value's `confirm`
+  when it has one; without, an action, which a tap runs, after asking its `confirm`. `order` places
+  the row.
+- **A tab** with `app: true` is a page of the rows its `nodes` gives. `app: { info, nodes, open }`
+  gives the app rows of its own (`{ id, label, detail, state, folder, enabled }`), the line under the
+  title and what a row opens to: `{ title, detail, kind, text }`, its `kind` `"markdown"`, `"text"`,
+  `"diff"` (lines after ` `, `+` or `-`, `@@` for a gap) or `"agent"` (a subagent's id, its steps
+  drawn as the transcript draws them). `nodes` and `open` may answer with a promise, within 8 s, and
+  must leave what the window shows as it is: the git plugin reads a branch's log for the app without
+  choosing that branch in its tab.
+
+```js
+api.commands.add({
+  name: "/effort", help: "the agent's effort",
+  complete: (typed) => levels.filter((l) => l.startsWith(typed)),
+  app: { title: "Effort", value: () => api.agent.effort(), order: 20 },
+  run: (level) => api.agent.setEffort(level),
+});
+```
+
+The app asks through `POST /api/app/<what>` on the hub (`suggest`, `command`, `offers`, `page`,
+`open`), answered by `packages/harness/host/app-side.ts`.
 
 The band under the columns is in parts, each as wide as the column above it: the status table
 across the chat and tools columns, the changes across the files and code columns. A strip names

@@ -5,6 +5,7 @@
 // registers again when the title changes, and takes it back out on close; without a hub it calls
 // none. Runs under node and natively.
 import { current } from "@lightstart/harness/current.ts";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -570,6 +571,118 @@ const main = async (): Promise<void> => {
     const sent = await post("from the orchestrator", "user-hub-token", control.token);
     ok("the user's message is delivered as a turn", sent.status === 200 && sent.answer !== null && sent.answer.delivered && !sent.answer.queued);
     ok("the fake agent was written the user's message", await until(() => written.map(userText).some((t) => t === "from the orchestrator"), 15000));
+
+    closeLightcode(w);
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(storeRoot, { recursive: true, force: true });
+  }
+
+  // The Lightcode app's questions: what is typed completed, commands run, the sheet's rows, a page's
+  // rows and what one opens to, each behind the hub's token; and the queued messages among the rows.
+  {
+    const storeRoot = mkdtempSync(join(tmpdir(), "lightcode-control-app-store-"));
+    mkdirSync(join(storeRoot, "hub"), { recursive: true });
+    writeFileSync(join(storeRoot, "hub", "hub.json"), JSON.stringify(new HubState(process.pid, 1, "app-hub-token", Date.now()).toJson(), null, 2) + "\n");
+    const folder = mkdtempSync(join(tmpdir(), "lightcode-control-app-"));
+    const git = (args: string[]): void => {
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args], { cwd: folder });
+    };
+    writeFileSync(join(folder, "note.txt"), "one\ntwo\n");
+    git(["init", "-q"]);
+    git(["add", "."]);
+    git(["commit", "-qm", "the first"]);
+    writeFileSync(join(folder, "note.txt"), "one\n2\n");
+    const written: string[] = [];
+    const w = await openLightcode({
+      folder,
+      hubRoot: storeRoot,
+      load: true,
+      before: (w: Lightcode) => {
+        const c = w.host.conversation;
+        c.executable = fake;
+        c.extraArgs.push("--fixture", join(fixtures, "turn.ndjson"));
+        c.onWrite = (line: string) => written.push(line);
+      },
+    });
+    const control = w.host.session.control;
+    if (control === null) throw new Error("no control endpoint");
+    const base = "http://127.0.0.1:" + String(control.port);
+    const auth = { authorization: "Bearer " + control.token };
+
+    interface Reply {
+      ok?: unknown;
+      why?: unknown;
+      said?: unknown;
+      items?: { value: string; label: string; confirm: string }[];
+      settings?: { id: string; title: string; value: string }[];
+      pages?: { id: string; title: string; detail: string }[];
+      actions?: { id: string; title: string; confirm: string }[];
+      nodes?: { id: string; label: string; detail: string; state: string; folder: boolean }[];
+      kind?: unknown;
+      title?: unknown;
+      text?: unknown;
+    }
+    const post = async (what: string, body: Record<string, unknown>, hubToken: string, token: string): Promise<{ status: number; reply: Reply }> => {
+      body["hubToken"] = hubToken;
+      const res = await fetch(base + "/control/app/" + what, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: res.status, reply: res.status === 200 ? ((await res.json()) as Reply) : {} };
+    };
+    const ask = async (what: string, body: Record<string, unknown>): Promise<Reply> => (await post(what, body, "app-hub-token", control.token)).reply;
+
+    eq("a wrong hub token is refused", String((await post("command", { text: "/new" }, "wrong", control.token)).status), "401");
+    eq("a wrong session token is refused", String((await post("command", { text: "/new" }, "app-hub-token", "wrong")).status), "401");
+    eq("an unknown question is not found", String((await post("nothing", {}, "app-hub-token", control.token)).status), "404");
+
+    const listed = ((await ask("suggest", { text: "/" })).items ?? []).map((s) => s.value);
+    ok("the app's commands include /stop and leave out /columns", listed.includes("/stop") && listed.includes("/new") && !listed.includes("/columns"));
+    ok("a command's argument lists its values", ((await ask("suggest", { text: "/effort " })).items ?? []).some((s) => s.value === "high"));
+    ok("a command of the window alone lists none", ((await ask("suggest", { text: "/keymap " })).items ?? []).length === 0);
+    ok("an @token gives the folder's matching paths", ((await ask("suggest", { text: "read @no" })).items ?? []).some((s) => s.value === "note.txt" && s.label === "@note.txt"));
+
+    const refused = await ask("command", { text: "/columns" });
+    ok("a command of the window alone is refused", refused.ok === false && refused.why === "/columns works in its window only");
+    eq("/stop while idle says nothing is running", String((await ask("command", { text: "/stop" })).said), "nothing is running");
+    eq("and the window shows it too", w.host.screen.message.peek(), "nothing is running");
+    eq("a setting sets its value", String((await ask("command", { text: "/effort high" })).said), "effort high");
+    eq("and without one answers it", String((await ask("command", { text: "/effort" })).said), "effort: high");
+
+    const modes = (await ask("suggest", { text: "/mode " })).items ?? [];
+    eq("the value that stops asking asks first", modes.filter((s) => String(s.confirm).length > 0).map((s) => s.value).join(), "full");
+
+    const offers = await ask("offers", {});
+    eq("the settings, by their order", (offers.settings ?? []).map((o) => o.id + " " + o.title).join(", "), "/model Model, /effort Effort, /mode Approval");
+    eq("a setting carries its value", (offers.settings ?? []).filter((o) => o.id === "/effort").map((o) => o.value).join(), "high");
+    eq("the actions, by their order", (offers.actions ?? []).map((o) => o.title).join(", "), "Compact, New session, End session");
+    ok("ending asks first", (offers.actions ?? []).filter((o) => o.id === "/quit").every((o) => o.confirm.length > 0));
+    eq("the pages", (offers.pages ?? []).map((o) => o.id).sort().join(), "agents,files,git,skills");
+
+    const roots = (await ask("page", { page: "git", parent: "" })).nodes ?? [];
+    eq("git's page lists the changes and the branches", roots.map((n) => n.label + ":" + n.state).join(), "Changes:1,main:");
+    const changes = (await ask("page", { page: "git", parent: roots[0].id })).nodes ?? [];
+    eq("a change with its counts", changes.map((n) => n.label + " " + n.detail + " " + n.state).join(), "note.txt modified +1 −1");
+    const change = await ask("open", { page: "git", row: changes[0].id });
+    eq("a change opens to its diff", String(change.kind) + "|" + String(change.title) + "|" + String(change.text), "diff|note.txt| one\n-two\n+2");
+    const commits = (await ask("page", { page: "git", parent: roots[1].id })).nodes ?? [];
+    eq("a branch's commits", commits.map((n) => n.label + " " + String(n.folder)).join(), "the first true");
+    const files = (await ask("page", { page: "git", parent: commits[0].id })).nodes ?? [];
+    eq("a new file is all added", String((await ask("open", { page: "git", row: files[0].id })).text), "+one\n+two");
+    eq("a file opens to its text", String((await ask("open", { page: "files", row: "note.txt" })).text), "one\n2\n");
+    eq("a file outside the folder does not", String((await ask("open", { page: "files", row: "../secret" })).text), "");
+    const gone = await ask("page", { page: "peers", parent: "" });
+    ok("a tab the app does not show is no page", gone.ok === false && gone.why === "no page peers");
+    const broken = await ask("page", { page: "git", parent: "commit:unknown" });
+    ok("a page's failure says why", broken.ok === false && broken.why === "open the branch again");
+
+    eq("a command's reply comes back", String((await ask("command", { text: "/new" })).said), "new session");
+
+    w.host.conversation.model.send("starting", 0);
+    w.host.conversation.model.send("waiting", 0);
+    const rows = RowWindow.of((await (await fetch(base + "/control/rows", { headers: auth })).json()) as unknown);
+    eq("the queued messages are rows, the first the one starting", rows.rows.filter((r) => r.id.startsWith("queued:")).map((r) => r.text + ":" + String(r.done)).join(), "starting:true,waiting:false");
+
+    w.host.conversation.reset();
+    const theirs = await ask("command", { text: "/their-own command" });
+    ok("a command lightcode has not is the agent's", theirs.ok === true && (await until(() => written.map(userText).some((t) => t === "/their-own command"), 15000)));
 
     closeLightcode(w);
     rmSync(folder, { recursive: true, force: true });

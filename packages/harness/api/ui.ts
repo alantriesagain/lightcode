@@ -4,7 +4,8 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
 import { BandPart, MenuEntry, SegmentContext, SegmentDef, TabColumnDecl } from "../screen/contributions.ts";
-import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
+import { Command, CommandApp, Suggestion } from "@lightstart/kernel/commands.ts";
+import { num as numberOr, parseJson, recordOf } from "@lightstart/lib/json.ts";
 import { Action } from "@lightstart/kernel/actions.ts";
 import { KeymapDef } from "../host/keymaps.ts";
 import { KeyEntry, Layer, keySpec } from "@lightstart/kernel/keys.ts";
@@ -24,6 +25,7 @@ interface Suggested {
   value?: unknown;
   label?: unknown;
   detail?: unknown;
+  confirm?: unknown;
 }
 
 /** `text` with C0 controls, DEL and C1 controls as spaces, cut to 200 characters. */
@@ -93,10 +95,21 @@ const suggestionsOf = (text: string): Suggestion[] => {
     else if (x !== null && typeof x === "object" && !Array.isArray(x)) {
       const s = x as Suggested;
       const value = str(s.value);
-      if (value.length > 0) out.push(new Suggestion(value, str(s.label).length > 0 ? str(s.label) : value, str(s.detail)));
+      if (value.length > 0) out.push(new Suggestion(value, str(s.label).length > 0 ? str(s.label) : value, str(s.detail), str(s.confirm)));
     }
   }
   return out;
+};
+
+/** A command's `app` as the prelude writes it: { title, confirm, order }, or null when it is not offered in the app. */
+const commandAppOf = (v: unknown): CommandApp | null => {
+  const r = recordOf(v);
+  if (r === null) return null;
+  const app = new CommandApp();
+  app.title = str(r["title"]);
+  app.confirm = str(r["confirm"]);
+  app.order = numberOr(r["order"], app.order);
+  return app;
 };
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
@@ -115,6 +128,13 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
         c.onComplete = (arg: string): Suggestion[] => {
           const r = rt.invoke(owner, complete, json([arg]));
           return r.status === OK ? suggestionsOf(r.text) : [];
+        };
+      c.app = commandAppOf(a[6]);
+      const value = num(a[7]);
+      if (c.app !== null && value >= 0)
+        c.app.onValue = (): string => {
+          const r = rt.invoke(owner, value, "[]");
+          return r.status === OK ? str(parseJson(r.text)) : "";
         };
       k.commands.add(c);
       return answer(null);
@@ -397,7 +417,7 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
 };
 
 /** The `commands` namespace of the plugin API, its JS side: the calls these answers take. */
-export const NAMESPACE_COMMANDS = new PreludePart("commands", `        add: (c) => call("commands.add", id, String(c.name), String(c.usage ?? ""), String(c.help ?? ""), fn((arg) => { c.run(arg); }), typeof c.complete === "function" ? fn((arg) => c.complete(arg) ?? []) : -1),
+export const NAMESPACE_COMMANDS = new PreludePart("commands", `        add: (c) => call("commands.add", id, String(c.name), String(c.usage ?? ""), String(c.help ?? ""), fn((arg) => { c.run(arg); }), typeof c.complete === "function" ? fn((arg) => c.complete(arg) ?? []) : -1, c.app ? { title: String(c.app.title ?? ""), confirm: String(c.app.confirm ?? ""), order: Number(c.app.order ?? 50) } : null, typeof c.app?.value === "function" ? fn(() => String(c.app.value() ?? "")) : -1),
         run: (text) => call("commands.run", String(text)),
         remove: (name) => call("commands.remove", id, String(name)),
 `);
@@ -426,6 +446,15 @@ export const NAMESPACE_KEYS = new PreludePart("keys", `        add: (spec, scope
 /** The `ui` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
           const pid = String(p.id);
+          const app = p.app === true ? {} : (p.app || null);
+          // The app's reads are answered by ticket, so a plugin may answer with a promise.
+          const asked = (f) => fn((ticket, row) => {
+            Promise.resolve().then(() => f(row)).then(
+              (value) => call("pageDone", id, pid, ticket, null, value ?? null),
+              (error) => call("pageDone", id, pid, ticket, String(error?.message || error || "failed"), null),
+            );
+          });
+          const runs = (list) => (list ?? []).map((run) => (typeof run === "string" ? run : String(run.text ?? ""))).join("").trim();
           call("ui.panel", id, pid, String(p.title ?? pid), Number(p.order ?? 50), [
             fn(() => p.count()),
             fn((from, count, width) => p.rows(from, count, width)),
@@ -440,6 +469,9 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
             opt(p.activate, (row) => { p.activate(row); }),
             opt(p.toggle, (row, open) => { p.toggle(row, open); }),
             opt(p.highlight, (row) => { p.highlight(row); }),
+            app === null ? -1 : fn(() => (typeof app.info === "function" ? String(app.info() ?? "") : typeof p.info === "function" ? runs(p.info()) : "")),
+            app === null ? -1 : asked((row) => (typeof app.nodes === "function" ? app.nodes(row) : p.nodes(row))),
+            app !== null && typeof app.open === "function" ? asked((row) => app.open(row)) : -1,
           ], String(p.column ?? "side"), p.guides === true);
           return Object.freeze({
             refresh: () => call("ui.refresh", id, pid),

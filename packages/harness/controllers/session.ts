@@ -3,7 +3,7 @@
 // each start. The app configures the real app's conversation from its flags and gives the journal's
 // commit source. Disposing ends the agent's process.
 import { Controller } from "@lightstart/light/controller/class.ts";
-import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
+import { Command, CommandApp, Suggestion } from "@lightstart/kernel/commands.ts";
 import { agentId } from "../conversation/agent-id.ts";
 import { CommitSource, NoCommitSource } from "../conversation/commits.ts";
 import { Conversation } from "../conversation/conversation.ts";
@@ -69,6 +69,7 @@ export class SessionHolder extends Controller {
       current.screen.tell(written.length > 0 ? written : "agent " + want + ", kept in config.json");
     });
     agent.onComplete = complete;
+    agent.app = new CommandApp();
     current.kernel.commands.add(agent);
     const handoff = new Command("/handoff", "<id>", "continue this session with another agent, its history kept (claude, or one a plugin brings)", "plugins", (arg: string) => {
       const id = arg.trim();
@@ -81,6 +82,7 @@ export class SessionHolder extends Controller {
       current.screen.tell(error.length > 0 ? error : "this session continues with agent " + want);
     });
     handoff.onComplete = complete;
+    handoff.app = new CommandApp();
     current.kernel.commands.add(handoff);
   }
 

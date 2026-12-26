@@ -462,6 +462,7 @@ export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCall
       name: "/title",
       usage: "[title]",
       help: "ask " + entry.name + " for a new title, or give one",
+      app: true,
       run: (words) => {
         const r = api.agent.send("/title" + (words.length > 0 ? " " + words : ""));
         if (r.error.length > 0) api.tell(r.error);

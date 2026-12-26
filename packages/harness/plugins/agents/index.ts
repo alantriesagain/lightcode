@@ -71,6 +71,17 @@ harness.plugin({
       info: () => [{ text: " " + String(agents.length) + (agents.length === 1 ? " subagent" : " subagents") + (running() > 0 ? " · " + String(running()) + " running" : ""), fg: DIM }],
       badge: () => (running() > 0 ? [{ text: String(running()), fg: T.warn }] : agents.length > 0 ? [{ text: String(agents.length), fg: DIM }] : []),
       shown: () => read(),
+      app: {
+        nodes: () => {
+          agents = api.agent.agents();
+          if (agents.length === 0) return [{ id: "empty", label: "No subagents in this session.", enabled: false }];
+          return agents.map((a) => ({ id: a.id, label: labelOf(a), detail: a.status === "running" ? a.lastTool : a.summary.replace(/\s+/g, " ").trim(), state: a.status }));
+        },
+        open: (id) => {
+          const a = agents.find((x) => x.id === id);
+          return a === undefined ? null : { title: a.description.length > 0 ? a.description : labelOf(a), detail: a.type + " · " + a.status, kind: "agent", text: a.id };
+        },
+      },
     });
 
     api.on("conversationChanged", soon);

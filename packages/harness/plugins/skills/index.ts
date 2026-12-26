@@ -75,6 +75,7 @@ harness.plugin({
           name: command,
           usage: "[args]",
           help: s.description.length > 0 ? s.description : "a skill of " + agentName(),
+          app: true,
           run: (arg) => {
             const r = api.agent.send(command + (arg.length > 0 ? " " + arg : ""));
             if (r.error.length > 0) api.tell(r.error);
@@ -209,23 +210,28 @@ harness.plugin({
       const end = text.indexOf("\n---", 3);
       return end < 0 ? text : text.slice(end + 4).replace(/^\s*\n/, "");
     };
-    /** Show the skill's SKILL.md in the code column, rendered as the chat renders markdown (a page about a bundled skill, which has none); false when its file cannot be read. */
-    const view = (s: Skill): boolean => {
+    /** The skill's page: its SKILL.md, rendered as the chat renders markdown (what is known of a bundled skill, which has none); null when its file cannot be read. */
+    const pageOf = (s: Skill): { title: string; detail: string; text: string } | null => {
       const name = agentName();
       if (s.path.length === 0) {
         const page = ["# " + s.name, "", "Built into " + name + ": no file to show."];
         if (s.description.length > 0) page.push("", s.description);
         page.push("", s.command.length > 0 ? "`" + s.command + "` in the composer calls it." : "Ask " + name + " for it in words.");
-        api.detail.markdown(s.name + " · built into " + name, page.join("\n"));
-        return true;
+        return { title: s.name, detail: "built into " + name, text: page.join("\n") };
       }
       const text = api.fs.text(s.path);
-      if (text === null) {
+      if (text === null) return null;
+      const relative = api.actions.relative(s.path);
+      return { title: s.name, detail: relative.length > 0 ? relative : s.path, text: body(text) };
+    };
+    /** Show the skill's page in the code column; false when its file cannot be read. */
+    const view = (s: Skill): boolean => {
+      const page = pageOf(s);
+      if (page === null) {
         api.tell("cannot read " + s.path);
         return false;
       }
-      const relative = api.actions.relative(s.path);
-      api.detail.markdown(s.name + " · " + (relative.length > 0 ? relative : s.path), body(text));
+      api.detail.markdown(page.title + " · " + page.detail, page.text);
       return true;
     };
 
@@ -257,6 +263,14 @@ harness.plugin({
       badge: () => (running() > 0 ? [{ text: String(running()), fg: T.warn }] : skills.length > 0 ? [{ text: String(skills.length), fg: DIM }] : []),
       shown: () => {
         read();
+      },
+      app: {
+        nodes,
+        open: (id) => {
+          const s = skillIndex.get(id);
+          const page = s !== undefined ? pageOf(s) : null;
+          return page === null ? null : { ...page, kind: "markdown" };
+        },
       },
     });
 

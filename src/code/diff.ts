@@ -141,6 +141,34 @@ const finish = (file: CodeFile, lines: CodeLine[]): CodeFile => {
   return file;
 };
 
+/** Lines kept around each change in `diffText`. */
+const CONTEXT = 3;
+
+/** The file's changes as text: each line after " ", "+" or "-", with `CONTEXT` lines around each change and "@@" where lines are left out; a new file is all added. */
+export const diffText = (file: CodeFile): string => {
+  const lines = file.lines;
+  const out: string[] = [];
+  if (file.added) {
+    for (const l of lines) out.push("+" + l.text);
+    return out.join("\n");
+  }
+  const near: boolean[] = lines.map(() => false);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].kind === KEPT) continue;
+    for (let j = Math.max(0, i - CONTEXT); j <= Math.min(lines.length - 1, i + CONTEXT); j++) near[j] = true;
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if (!near[i]) {
+      if (i > 0 && near[i - 1]) out.push("@@");
+      continue;
+    }
+    const kind = lines[i].kind;
+    out.push((kind === ADDED ? "+" : kind === REMOVED ? "-" : " ") + lines[i].text);
+  }
+  if (out.length > 0 && out[out.length - 1] === "@@") out.pop();
+  return out.join("\n");
+};
+
 /** Load `path` (folder-relative) with its changes against `base`; `untracked` when git status says so. */
 export const loadCode = async (repo: GitRepo, folder: string, path: string, untracked: boolean, base: string): Promise<CodeFile> => {
   const file = new CodeFile();

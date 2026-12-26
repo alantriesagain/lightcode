@@ -147,9 +147,11 @@ eq(
   inOrder(NAMESPACE_AGENTS.source, /\ba\.(\w+)/g, AGENT_SLOTS).join(","),
   AGENT_SLOTS.join(","),
 );
+// The app's functions are the panel's `app.<name>`, in the slots `app<Name>`.
+const panelSource = NAMESPACE_UI.source.replace(/\bapp\.([a-z])/g, (_all: string, first: string) => "p.app" + first.toUpperCase());
 eq(
   "the panel functions reach the core in the table's order",
-  inOrder(NAMESPACE_UI.source, /\bp\.(\w+)/g, PANEL_SLOTS).join(","),
+  inOrder(panelSource, /\bp\.(\w+)/g, PANEL_SLOTS).join(","),
   PANEL_SLOTS.join(","),
 );
 

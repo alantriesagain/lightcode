@@ -3,6 +3,7 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "@lightstart/harness/runtime/runtime.ts";
 import { AheadBehind, Branch, Commit, CommitFile, LOG_MAX, RemoteBranch, readAheadBehind, readBranches, readCommitAt, readCommitFiles, readDefaultBranch, readHeadCommit, readLog, readMergeBase, readRemoteBranches, readRootCommit } from "@lightstart/workspace/git-log.ts";
+import { CodeFile, diffText, loadCode, loadCommitFile } from "../code/diff.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, json, refuse, commitOf, commitText, branchText, fileText, listText, objectText } from "@lightstart/harness/api/values.ts";
 
@@ -18,6 +19,12 @@ export const answerGit = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
       const c = commitOf(a[1]);
       if (c === null) return refuse("git.commitFiles: a commit is { sha, short, subject, parents }");
       return rt.settled(str(a[0]), num(a[2]), readCommitFiles(ws.repo, ws.folder, c).then((list: CommitFile[]) => listText(list.map(fileText))));
+    }
+    case "git.diff": {
+      const path = str(a[1]);
+      const c = commitOf(a[2]);
+      const read = c !== null ? loadCommitFile(ws.repo, ws.folder, c, path) : loadCode(ws.repo, ws.folder, path, (rt.host.folder.marks().get(path) ?? "") === "U", rt.host.folder.base.peek().base);
+      return rt.settled(str(a[0]), num(a[3]), read.then((f: CodeFile) => objectText(["text", "note"], [json(diffText(f)), json(f.note)])));
     }
     case "git.defaultBranch":
       return rt.settled(str(a[0]), num(a[1]), readDefaultBranch(ws.repo, ws.folder).then((name: string) => json(name)));
@@ -47,6 +54,7 @@ export const answerGit = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer
 export const NAMESPACE_GIT = new PreludePart("git", `        branches: () => later("git.branches", id),
         log: (ref, max) => later("git.log", id, String(ref), Number(max ?? 200)),
         commitFiles: (commit) => later("git.commitFiles", id, commit),
+        diff: (path, commit) => later("git.diff", id, String(path), commit ?? null),
         defaultBranch: () => later("git.defaultBranch", id),
         mergeBase: (ref) => later("git.mergeBase", id, String(ref)),
         head: () => later("git.head", id),

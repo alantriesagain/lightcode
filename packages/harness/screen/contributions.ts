@@ -108,6 +108,26 @@ export abstract class Panel {
   /** Another tab of its column took its place. */
   hidden(): void {}
 
+  /** Whether an app outside the window (a phone through the hub) shows it as a page. */
+  get inApp(): boolean {
+    return false;
+  }
+
+  /** The line under the page's title. */
+  appInfo(): string {
+    return "";
+  }
+
+  /** The page's rows under `parent` ("" for the first ones), as JSON text of the plugin API's AppNode[]. */
+  appNodes(_parent: string): Promise<string> {
+    return Promise.resolve("[]");
+  }
+
+  /** What row `id` opens to, as JSON text of the plugin API's AppPage; "null" when it opens nothing. */
+  appOpen(_id: string): Promise<string> {
+    return Promise.resolve("null");
+  }
+
   /** Its column's width while this tab shows, at `cols` terminal columns. */
   width(cols: number): number {
     return Math.max(24, Math.min(30, Math.floor(cols / 10)));

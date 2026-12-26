@@ -31,6 +31,7 @@ import { AgentsWidget } from "../views/agents-widget.ts";
 import { Column } from "@lightstart/harness/screen/contributions.ts";
 import type { Config } from "@lightstart/harness/services/store.ts";
 import { ControlServer, HubRegistrar } from "@lightstart/harness/hub/control.ts";
+import { AppSide } from "@lightstart/harness/host/app-side.ts";
 import { Controller } from "@lightstart/light/controller/class.ts";
 import { BUILD } from "../build.ts";
 import { flushBeforeExit, QuitFlusher } from "../quit.ts";
@@ -158,7 +159,8 @@ export class LightcodeController extends Controller {
 
   /** This lightcode's control endpoint, and its registration with the hub `run.current` names (none for a test that does not ask). */
   private async startControl(w: Lightcode): Promise<void> {
-    const control = new ControlServer(w.host.conversation, () => w.host.session.live(), run.current.hubRoot, w.host.approval);
+    const app = new AppSide(w.host.kernel.commands, w.host.screen, w.host.conversation, () => w.host.folder.paths());
+    const control = new ControlServer(w.host.conversation, () => w.host.session.live(), run.current.hubRoot, w.host.approval, app);
     w.host.session.control = control;
     await control.start();
     const hub = new HubRegistrar(() => control.live(), run.current.hubRoot);

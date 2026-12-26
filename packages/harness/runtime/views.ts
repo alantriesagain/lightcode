@@ -33,6 +33,9 @@ const NODES = slotOf(PANEL_SLOTS, "nodes");
 const ACTIVATE = slotOf(PANEL_SLOTS, "activate");
 const TOGGLE = slotOf(PANEL_SLOTS, "toggle");
 const HIGHLIGHT = slotOf(PANEL_SLOTS, "highlight");
+const APP_INFO = slotOf(PANEL_SLOTS, "appInfo");
+const APP_NODES = slotOf(PANEL_SLOTS, "appNodes");
+const APP_OPEN = slotOf(PANEL_SLOTS, "appOpen");
 export const PANEL_FNS = PANEL_SLOTS.length;
 
 interface RunFields {
@@ -287,6 +290,12 @@ export class JsPanel extends Panel {
   private readonly activateFn: number;
   private readonly toggleFn: number;
   private readonly highlightFn: number;
+  private readonly appInfoFn: number;
+  private readonly appNodesFn: number;
+  private readonly appOpenFn: number;
+  /** The app's reads the plugin has not answered yet, by ticket. */
+  private readonly asked = new Map<number, (text: string, error: string) => void>();
+  private tickets = 0;
 
   constructor(runtime: Bridge, owner: string, id: string, title: string, order: number, fns: number[], guides = false) {
     super(id, title, order);
@@ -301,6 +310,9 @@ export class JsPanel extends Panel {
     this.activateFn = fns[ACTIVATE];
     this.toggleFn = fns[TOGGLE];
     this.highlightFn = fns[HIGHLIGHT];
+    this.appInfoFn = fns[APP_INFO];
+    this.appNodesFn = fns[APP_NODES];
+    this.appOpenFn = fns[APP_OPEN];
     const nodesFn = fns[NODES];
     if (nodesFn >= 0) {
       const tree = new Tree();
@@ -333,6 +345,45 @@ export class JsPanel extends Panel {
   /** Handle a key in the tree's scope; false when the panel is rows or the tree did not take it. */
   key(e: KeyEvent): boolean {
     return this.tree !== null ? this.tree.key(e) : false;
+  }
+
+  override get inApp(): boolean {
+    return this.appNodesFn >= 0;
+  }
+
+  override appInfo(): string {
+    if (this.appInfoFn < 0) return "";
+    const r = this.runtime.invoke(this.owner, this.appInfoFn, "[]");
+    return r.status === OK ? text(parseJson(r.text)) : "";
+  }
+
+  override appNodes(parent: string): Promise<string> {
+    return this.ask(this.appNodesFn, parent);
+  }
+
+  override appOpen(id: string): Promise<string> {
+    return this.appOpenFn >= 0 ? this.ask(this.appOpenFn, id) : Promise.resolve("null");
+  }
+
+  /** Ask the plugin's `fn` about row `id`: it answers later, through `answered`. */
+  private ask(fn: number, id: string): Promise<string> {
+    const ticket = ++this.tickets;
+    return new Promise<string>((resolve, reject) => {
+      this.asked.set(ticket, (answer: string, error: string) => {
+        if (error.length > 0) reject(new Error(error));
+        else resolve(answer);
+      });
+      const r = this.runtime.invoke(this.owner, fn, JSON.stringify([ticket, id]));
+      if (r.status !== OK) this.answered(ticket, "", r.text.length > 0 ? r.text : "the plugin failed");
+    });
+  }
+
+  /** The plugin's answer to the app's read `ticket`: JSON text, or why it could not. */
+  answered(ticket: number, answer: string, error: string): void {
+    const fn = this.asked.get(ticket);
+    if (fn === undefined) return;
+    this.asked.delete(ticket);
+    fn(answer, error);
   }
 
   /** The id the tree's cursor is on ("" for rows). */

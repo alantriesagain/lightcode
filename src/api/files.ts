@@ -3,8 +3,12 @@
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "@lightstart/harness/runtime/runtime.ts";
 import { changedDirs, visibleRows } from "@lightstart/workspace/tree.ts";
+import { readFileCapped } from "@lightstart/workspace/files.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, strs, json, answerText, objectText, listText } from "@lightstart/harness/api/values.ts";
+
+/** The most of a file `files.read` answers. */
+const READ_MAX = 128 * 1024;
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerFiles = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
@@ -51,11 +55,17 @@ export const answerFiles = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       }
       return answerText(objectText(["nodes", "total", "truncated", "changed"], [listText(rows), String(h.folder.paths().length), json(h.folder.truncated()), String(h.folder.changedCount())]));
     }
+    case "files.read": {
+      const file = readFileCapped(h.workspace.folder, str(a[0]), READ_MAX);
+      const note = !file.exists ? "not there" : file.binary ? "binary file" : file.truncated ? "its first " + String(READ_MAX / 1024) + " KB" : "";
+      return answerText(objectText(["text", "note"], [json(file.binary ? "" : file.text), json(note)]));
+    }
   }
   return null;
 };
 
 /** The `files` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_FILES = new PreludePart("files", `        tree: (expanded, changedOnly) => call("files.tree", Array.from(expanded ?? [], String), changedOnly === true),
+        read: (path) => call("files.read", String(path)),
         children: (parent, changedOnly) => call("files.children", String(parent ?? ""), changedOnly === true),
 `);

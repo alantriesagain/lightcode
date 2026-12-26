@@ -78,6 +78,7 @@ the composer's),
 `/keymap <name>` (the keys in use: emacs unless told otherwise, with Ctrl+F/B/P/N and Alt+D beside
 readline's; default, readline's alone; or vi, with insert and normal modes in the composer, Esc
 between them; kept for the next run),
+`/stop` (interrupts the running turn, also Esc),
 `/help`, `/quit`; F1 (chat), F2
 (files), F3 (code), F6 (tools) or Ctrl+←/→ switch columns, F10 opens the menu bar, the wheel scrolls the column under the
 pointer and PgUp/PgDn the active one; a pane longer than its rows has a scrollbar at its right edge
@@ -357,7 +358,8 @@ this computer can reach them through carlOS's AI host (ASSISTANT.md, Links).
 
 `lightcode --hub` is a loopback daemon behind the bearer token in `hub/hub.json`; `ASSISTANT.md`, "The
 hub", describes it and its client. Its JSON routes are `GET /api/state`, `GET /api/requests`,
-`POST /api/user`, `POST /api/answer`, `POST /api/approval`, `POST /api/dispatch`, `POST /api/end`,
+`POST /api/user`, `POST /api/answer`, `POST /api/approval`, `POST /api/app/<what>`,
+`POST /api/dispatch`, `POST /api/end`,
 `GET /api/events`, the task and link routes above, and the session routes: `GET /api/sessions?ended=<n>&limit=<n>` lists live sessions and
 recent ended records from the records store (within the last week, up to `ended`, default 20 and max
 100; `limit` caps the total, default 200 and max 500), each with its `approval` mode, and
@@ -368,9 +370,14 @@ the hub started as a child, and `/api/end` ends one of those children while it i
 `POST /api/dispatch` with `resume` naming a live session answers that session's pid and sends it the
 prompt instead of starting a second process. Resuming a session in the interface asks before opening
 a second copy when another pid already runs that agent session: a hub child can be moved here, or a
-second copy opened, and another window names its pid. Each live session
-serves `GET /control/state`, `GET /control/rows`, `POST /control/approval`, and the request, event,
-message and answer routes of its own, behind its own token.
+second copy opened, and another window names its pid. carlOS's Lightcode app
+drives a session through `POST /api/app/<what>`: `suggest` completes what is typed, `command` runs a
+slash command and answers what it said, `offers` lists the session's settings, pages and actions, and
+`page` and `open` read a tab's rows and what one opens to, all from what the plugins offer the app
+(PLUGINS.md, "In the Lightcode app"). Messages waiting for the running turn are among its rows.
+Each live session serves `GET /control/state`, `GET /control/rows`, `POST /control/approval`,
+`POST /control/app/<what>`, and the request, event, message and answer routes
+of its own, behind its own token.
 
 ## Home
 

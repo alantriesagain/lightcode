@@ -164,6 +164,8 @@ declare namespace harness {
       tree(expanded: string[], changedOnly: boolean): { rows: TreeRow[]; total: number; truncated: boolean; changed: number };
       /** A folder's direct children (`parent` "" for the roots), read natively, for a tree panel's lazy `nodes`. */
       children(parent: string, changedOnly: boolean): { nodes: FileChild[]; total: number; truncated: boolean; changed: number };
+      /** A file's text, its first 128 KB; `note` says why there is less than all ("" when it is all). */
+      read(path: string): { text: string; note: string };
     };
     /** Reading the folder's repository (never writing it). */
     git: {
@@ -172,6 +174,8 @@ declare namespace harness {
       /** Up to `max` of `ref`'s commits that touch the folder, newest first. */
       log(ref: string, max?: number): Promise<Required<Commit>[]>;
       commitFiles(commit: Commit): Promise<CommitFile[]>;
+      /** What `commit` changed in `path`, or without one what changed since HEAD: lines after " ", "+" or "-", "@@" where some are left out; `note` says why there is less than all. */
+      diff(path: string, commit?: Commit): Promise<{ text: string; note: string }>;
       /** origin's HEAD, else main, else master ("" for none). */
       defaultBranch(): Promise<string>;
       /** Where HEAD and `ref` last shared a commit ("" for none). */

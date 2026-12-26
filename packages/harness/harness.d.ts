@@ -44,9 +44,18 @@ declare namespace harness {
     /**
      * The values its argument can take given `arg`, what is typed so far, best first: the strip
      * above the composer lists them as the user types, ↑↓ choose, Enter runs the command with the
-     * one chosen, Tab puts it in. A string is its own label.
+     * one chosen, Tab puts it in. A string is its own label. `confirm` is what the Lightcode app
+     * asks before it sets that value.
      */
-    complete?(arg: string): (string | { value: string; label?: string; detail?: string })[];
+    complete?(arg: string): (string | { value: string; label?: string; detail?: string; confirm?: string })[];
+    /**
+     * Offered in the Lightcode app too (a phone through the hub), where there is no picker to answer
+     * and no column to see: true lists it as `/` is typed; with a `title` it is a row of the
+     * session's sheet as well. With `value`, what it is set to now, the row lists the values
+     * `complete("")` gives and runs the command with the one picked; without, a tap runs it, after
+     * asking `confirm` when there is one. `order` places the row (50).
+     */
+    app?: boolean | { title?: string; value?(): string; confirm?: string; order?: number };
   }
 
   /** A request that just opened in the request panel: its id, its category ("permission", "question", "plan"), its name, and one line of what it asks. */
@@ -98,6 +107,26 @@ declare namespace harness {
     enabled?: boolean;
   }
 
+  /** A row of a panel's page in the Lightcode app: a folder opens to its own rows, any other to what `open` answers. */
+  interface AppNode {
+    id: string;
+    label: string;
+    detail?: string;
+    /** A word or two at its right ("running", "+4 −2"). */
+    state?: string;
+    folder?: boolean;
+    enabled?: boolean;
+  }
+
+  /** What a row opens to in the Lightcode app. */
+  interface AppPage {
+    title: string;
+    detail?: string;
+    /** "diff": `text`'s lines start with " ", "+" or "-", a gap is "@@". "agent": `text` is a subagent's id (api.agent.agents), its steps drawn as the transcript draws them. */
+    kind: "markdown" | "text" | "diff" | "agent";
+    text: string;
+  }
+
   interface Panel {
     /** Its id: its keys' scope, and what refresh and showPanel name. */
     id: string;
@@ -136,6 +165,17 @@ declare namespace harness {
     hidden?(): void;
     /** What the tab's link on the band shows after its title (a count, ahead and behind). */
     badge?(): Run[];
+    /**
+     * Shown in the Lightcode app too, as a page of rows: true shows a tree panel's `nodes`. `nodes`
+     * gives the app rows of its own under `parent` ("" for the first), `info` the line under the
+     * title (the info row's text otherwise), `open` what a row that is not a folder opens to. Each
+     * may answer with a promise; none may move what the window shows.
+     */
+    app?: true | {
+      info?(): string;
+      nodes?(parent: string): AppNode[] | Promise<AppNode[]>;
+      open?(id: string): AppPage | null | Promise<AppPage | null>;
+    };
   }
 
   interface Band {

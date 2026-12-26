@@ -32,6 +32,9 @@ const REQUESTS_TIMEOUT_MS = 750;
 const ROWS_TIMEOUT_MS = 5000;
 /** How long a live session gets to answer an approval-mode change; past it, the hub answers 502. */
 const APPROVAL_TIMEOUT_MS = 5000;
+/** The Lightcode app's questions to a session, and how long one gets to answer (a plugin's page gets 8 s of it). */
+const APP_ROUTE = "/api/app/";
+const APP_TIMEOUT_MS = 10000;
 /** `/api/sessions`: how many ended sessions and total sessions are returned when not asked, and the most. */
 const ENDED_DEFAULT = 20;
 const ENDED_MAX = 100;
@@ -454,32 +457,25 @@ export class Hub {
   }
 
   /**
-   * Forward an approval-mode change to its target's /control/approval: the status and body the hub
-   * answers (200 { ok, why } from the session; 404 unknown target; 502 when it does not answer or
-   * its build has no route).
+   * Post `payload` to its target's control route: 200 with the parsed object body, 404 for an
+   * unknown target, 502 when it does not answer or its build has no route (`olderWhy`).
    */
-  private async approval(targetName: string, mode: string): Promise<{ status: number; body: unknown }> {
+  private async forward(targetName: string, route: string, payload: unknown, timeoutMs: number, olderWhy: string): Promise<{ status: number; body: unknown }> {
     const target = this.find(targetName);
     if (target === null) return { status: 404, body: { ok: false, why: "no lightcode " + targetName } };
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), APPROVAL_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch("http://127.0.0.1:" + String(target.port) + "/control/approval", {
+      const res = await fetch("http://127.0.0.1:" + String(target.port) + route, {
         method: "POST",
         headers: { authorization: "Bearer " + target.token, "content-type": "application/json" },
-        body: JSON.stringify({ mode }),
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
       const text = await res.text();
-      if (res.status === 404) {
-        return { status: 502, body: { ok: false, why: "this session's lightcode is older than the approval route; restart it" } };
-      }
+      if (res.status === 404) return { status: 502, body: { ok: false, why: olderWhy } };
       const r = recordOf(parseJson(text));
-      if (res.status === 200) {
-        const ok = r !== null && r["ok"] === true;
-        const why = r !== null ? str(r["why"]) : "";
-        return { status: 200, body: { ok, why } };
-      }
+      if (res.status === 200) return { status: 200, body: r !== null ? r : {} };
       let why = r !== null ? str(r["why"]) : "";
       if (why.length === 0) why = text.trim().length > 0 ? text.trim() : "status " + String(res.status);
       return { status: 502, body: { ok: false, why } };
@@ -488,6 +484,18 @@ export class Hub {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Forward an approval-mode change to its target's /control/approval: the status and body the hub
+   * answers (200 { ok, why } from the session; 404 unknown target; 502 when it does not answer or
+   * its build has no route).
+   */
+  private async approval(targetName: string, mode: string): Promise<{ status: number; body: unknown }> {
+    const forwarded = await this.forward(targetName, "/control/approval", { mode }, APPROVAL_TIMEOUT_MS, "this session's lightcode is older than the approval route; restart it");
+    if (forwarded.status !== 200) return forwarded;
+    const r = recordOf(forwarded.body);
+    return { status: 200, body: { ok: r !== null && r["ok"] === true, why: r !== null ? str(r["why"]) : "" } };
   }
 
   /**
@@ -852,6 +860,11 @@ export class Hub {
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const body = recordOf(parseJson(await readBody(req))) ?? {};
     const now = Date.now();
+    if (url.path.startsWith(APP_ROUTE)) {
+      body["hubToken"] = this.token;
+      const answer = await this.forward(str(body["target"]), "/control/app/" + url.path.slice(APP_ROUTE.length), body, APP_TIMEOUT_MS, "this session's lightcode is older than the app's routes; restart it");
+      return json(res, answer.status, answer.body);
+    }
     switch (url.path) {
       case "/api/register": {
         const l = LiveLightcode.of(body);

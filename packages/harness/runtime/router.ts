@@ -175,6 +175,10 @@ export class HostRouter {
         this.rt.forgetToolCancel(num(a[0]));
         this.rt.mcp.answer(num(a[0]), str(a[1]), a[2] === true);
         return answer(null);
+      case "pageDone":
+        // What the app asked of panel `a[1]` was answered: the ticket, why not (null when it did), the value.
+        for (const p of this.rt.views.panels) if (p.id === str(a[1]) && p.owner === str(a[0])) p.answered(num(a[2]), json(a[4]), str(a[3]));
+        return answer(null);
     }
     // A call of a namespace, answered by its file (@lightstart/harness's api/<namespace>.ts or src/api/<namespace>.ts).
     const ns = name.slice(0, Math.max(0, name.indexOf(".")));

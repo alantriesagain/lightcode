@@ -16,20 +16,15 @@ import { spinnerAt } from "@lightstart/light/native/tui/ticks.ts";
 import { activityOf, stepOf } from "../conversation/activity.ts";
 import { ChatModel, Item } from "../conversation/model.ts";
 import { ChatHost } from "./host.ts";
-import { Command, Suggestion } from "@lightstart/kernel/commands.ts";
+import { Command } from "@lightstart/kernel/commands.ts";
 import { Composer } from "./composer.ts";
 import { RequestPanel } from "./request-panel.ts";
-import { atToken, matchPaths, SuggestStrip } from "./suggest.ts";
+import { NAMES, PATHS, VALUES, atToken, findSuggestions, SuggestStrip } from "./suggest.ts";
 import { CallGroup, PromptImages, chipAt, promptLines, turnLines } from "../conversation/render.ts";
 import { Line, LinePress, LineView } from "@lightstart/tui/line-view.ts";
 import { ModelSource } from "../conversation/model-source.ts";
 import { type CustomEvent, type ChangeEvent, type SubmitEvent, TInput, View, graphemes, html, insertText, setValue, signal } from "@lightstart/light/native/tui";
 import { clipText } from "@lightstart/tui/text.ts";
-
-/** What the strip lists: paths for an @token, commands' names, a command's argument's values. */
-const PATHS = 1;
-const NAMES = 2;
-const VALUES = 3;
 
 /** The tag of the "load earlier" line. */
 export class EarlierMarker {}
@@ -336,36 +331,20 @@ export class ChatPane extends View {
   complete(): void {
     const input = this.input;
     const strip = this.strip;
-    const commands = this.host.kernel().commands;
-    const text = input.lines.length === 1 ? (input.lines[0] ?? "") : "";
-    this.listing = 0;
-    this.command = null;
-    if (text.startsWith("/")) {
-      const space = text.indexOf(" ");
-      let found: Suggestion[] = [];
-      if (space < 0) {
-        for (const c of commands.all()) if (c.name.startsWith(text)) found.push(new Suggestion(c.name, c.name + (c.usage.length > 0 ? " " + c.usage : ""), c.help));
-        this.listing = NAMES;
-      } else {
-        const c = commands.find(text.slice(0, space));
-        const fn = c !== null ? c.onComplete : null;
-        if (c !== null && fn !== null) found = fn(text.slice(space + 1));
-        this.command = c;
-        this.listing = VALUES;
-      }
+    const found = findSuggestions(input.lines, input.row, input.col, this.host.kernel().commands, this.host.paths(), false, 6);
+    this.listing = found.listing;
+    this.command = found.command;
+    if (found.listing === NAMES || found.listing === VALUES) {
       // Nothing to choose, or only what is typed already: the line is as it will run.
-      const typed = space < 0 ? text : text.slice(space + 1).trim();
-      if (found.length === 0 || (found.length === 1 && found[0].value === typed)) strip.hide();
-      else strip.show(found, "↑↓ choose · Enter " + (this.listing === NAMES ? "takes it" : "runs it") + " · Tab fills it in");
+      if (found.items.length === 0 || (found.items.length === 1 && found.items[0].value === found.typed)) strip.hide();
+      else strip.show(found.items, "↑↓ choose · Enter " + (found.listing === NAMES ? "takes it" : "runs it") + " · Tab fills it in");
       return;
     }
-    const tok = atToken(input.lines[input.row] ?? "", input.col);
-    if (tok === null) {
-      strip.hide();
+    if (found.listing === PATHS) {
+      strip.show(found.items, "Tab takes it, ↑↓ choose");
       return;
     }
-    this.listing = PATHS;
-    strip.show(matchPaths(this.host.paths(), tok.query, 6).map((p: string) => new Suggestion(p, "@" + p, "")), "Tab takes it, ↑↓ choose");
+    strip.hide();
   }
 
   /** Tab while the strip shows: the highlighted suggestion goes in, a command's name (and a space when it takes an argument), its value after the name, a path for the @token. False while it does not show. */

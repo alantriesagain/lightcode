@@ -165,6 +165,25 @@ const main = async (): Promise<void> => {
   ok("an unknown before cursor answers no rows", unknown.rows.length === 0 && !unknown.hasMore);
   eq("row limit defaults and caps", String(rowLimitOf("")) + "|" + String(rowLimitOf("0")) + "|" + String(rowLimitOf("abc")) + "|" + String(rowLimitOf("5")) + "|" + String(rowLimitOf("999")), "80|80|80|5|" + String(ROWS_LIMIT_MAX));
 
+  // Queued messages: appended after the newest page's rows, not counted in the limit, ids numbered.
+  const beforeQueued = buildRowWindow(model, "", 2, 0);
+  model.send("queued one", 0);
+  model.send("queued two", 0);
+  const withQueued = buildRowWindow(model, "", 2, 0);
+  const queuedRows = withQueued.rows.slice(beforeQueued.rows.length);
+  eq(
+    "queued messages show after the newest rows as undone user messages",
+    String(withQueued.rows.length) + "|" + queuedRows.map((r) => r.id + ":" + r.kind + ":" + r.role + ":" + r.text + ":" + String(r.done)).join(","),
+    String(beforeQueued.rows.length + 2) + "|queued:0:message:user:queued one:false,queued:1:message:user:queued two:false",
+  );
+  ok("queued rows do not change lastRowId or hasMore", withQueued.lastRowId === beforeQueued.lastRowId && withQueued.hasMore === beforeQueued.hasMore);
+  const beforeOld = buildRowWindow(model, small.rows[0].id, 2, 0);
+  ok("a before page carries no queued rows", beforeOld.rows.every((r: TranscriptRow) => !r.id.startsWith("queued:")));
+  model.send("z".repeat(40000), 0);
+  const cappedQueued = buildRowWindow(model, "", 2, 0);
+  const lastQueued = cappedQueued.rows[cappedQueued.rows.length - 1];
+  ok("queued text is capped like other messages", lastQueued !== undefined && lastQueued.id === "queued:2" && lastQueued.text.endsWith(ROW_CUT_MARKER));
+
   // A recorded conversation's transcript replays into the same rows.
   const folder = mkdtempSync(join(tmpdir(), "lightcode-rows-folder-"));
   const recordsRoot = mkdtempSync(join(tmpdir(), "lightcode-rows-records-"));

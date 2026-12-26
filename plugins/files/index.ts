@@ -134,6 +134,18 @@ lightcode.plugin({
       shown: () => {
         if (selected.length > 0) panel.reveal(selected);
       },
+      app: {
+        info: () => (total.length > 0 ? total + " files" : ""),
+        nodes: (parent) => {
+          const r = api.files.children(parent, false);
+          if (parent === "") total = String(r.total) + (r.truncated ? "+" : "");
+          return r.nodes.map((n) => ({ id: n.id, label: n.label, folder: n.folder, state: n.mark }));
+        },
+        open: (id) => {
+          const file = api.files.read(id);
+          return { title: id.slice(id.lastIndexOf("/") + 1), detail: file.note.length > 0 ? id + " · " + file.note : id, kind: "text", text: file.text };
+        },
+      },
     });
 
     /** Mark `path` as the open file, opening its folders and scrolling it into view. */

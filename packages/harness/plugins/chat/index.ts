@@ -81,18 +81,16 @@ harness.plugin({
       agentMode = now;
       if (left && api.agent.approval() === "plan") api.agent.setApproval(beforePlanApproval);
     });
+    const MODES = [
+      { value: "ask", label: "ask", detail: "every permission asks" },
+      { value: "auto", label: "auto", detail: "reads and edits in the folder go through, the rest asks" },
+      { value: "plan", label: "plan", detail: "reads only, nothing changes" },
+      { value: "full", label: "full", detail: "nothing asks, subagents included", confirm: "Everything this session does runs without asking you." },
+    ];
     const modeCommand = (mode: string): void => {
       const wanted = mode.trim();
       if (wanted.length === 0) {
-        void api.ui.choose({
-          title: "Approval mode",
-          items: [
-            { value: "ask", label: "ask", detail: "every permission asks" },
-            { value: "auto", label: "auto", detail: "reads and edits in the folder go through, the rest asks" },
-            { value: "plan", label: "plan", detail: "reads only, nothing changes" },
-            { value: "full", label: "full", detail: "nothing asks, subagents included" },
-          ],
-        }).then((picked) => {
+        void api.ui.choose({ title: "Approval mode", items: MODES }).then((picked) => {
           if (picked.key === "enter" && CYCLE.includes(picked.value)) applyApproval(picked.value);
         });
         return;
@@ -104,6 +102,7 @@ harness.plugin({
     api.commands.add({
       name: "/new",
       help: "a fresh session",
+      app: { title: "New session", confirm: "Start over with an empty chat? This one can be resumed.", order: 20 },
       run: () => {
         api.agent.reset();
         api.chat.showChat();
@@ -115,6 +114,7 @@ harness.plugin({
       name: "/compact",
       usage: "[instructions]",
       help: "summarize the conversation so far, freeing context",
+      app: { title: "Compact", order: 10 },
       run: (instructions) => {
         // Claude Code's own /compact, sent as a message; the chat and the status bar follow it.
         const r = api.agent.send("/compact" + (instructions.length > 0 ? " " + instructions : ""));
@@ -125,19 +125,27 @@ harness.plugin({
       name: "/btw",
       usage: "<question>",
       help: "a side question, answered in the chat and kept out of the conversation",
+      app: true,
       run: (question) => {
         if (question.trim().length === 0) return api.tell("/btw <question>: " + api.agent.info().name + " answers it apart from the conversation, while it works too");
         const why = api.agent.sideQuestion(question.trim());
         if (why.length > 0) api.tell(why);
       },
     });
-    api.commands.add({ name: "/quit", help: "leave lightcode", run: () => api.actions.quit() });
+    api.commands.add({ name: "/quit", help: "leave lightcode", app: { title: "End session", confirm: "Close this session's lightcode? It can be resumed.", order: 90 }, run: () => api.actions.quit() });
+    api.commands.add({ name: "/stop", help: "interrupts the running turn (also Esc)", app: true, run: () => {
+      if (!api.agent.running()) return api.tell("nothing is running");
+      api.agent.interrupt();
+      api.tell("interrupt sent");
+    } });
     api.commands.add({ name: "/exit", help: "leave lightcode", run: () => api.actions.quit() });
-    api.commands.add({ name: "/plan", help: "plan mode on, or the mode before it", run: togglePlan });
+    api.commands.add({ name: "/plan", help: "plan mode on, or the mode before it", app: true, run: togglePlan });
     api.commands.add({
       name: "/mode",
       usage: "[ask|auto|plan|full]",
       help: "what asks for permission (no argument picks one)",
+      complete: (typed) => MODES.filter((m) => m.value.startsWith(typed.trim())),
+      app: { title: "Approval", value: () => api.agent.approval(), order: 30 },
       run: modeCommand,
     });
     api.commands.add({

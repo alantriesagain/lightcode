@@ -4,9 +4,14 @@
 // above the composer that lists them, the highlighted one taken with Tab (and Enter, for a
 // command's).
 import { palette } from "@lightstart/tui/palette.ts";
-import { Suggestion } from "@lightstart/kernel/commands.ts";
+import { Command, Commands, Suggestion } from "@lightstart/kernel/commands.ts";
 import { KeyEvent, View, graphemes, html, signal } from "@lightstart/light/native/tui";
 import { Select, SelectItem } from "@lightstart/tui/select.ts";
+
+/** What the strip lists: paths for an @token, commands' names, a command's argument's values. */
+export const PATHS = 1;
+export const NAMES = 2;
+export const VALUES = 3;
 
 export class AtToken {
   /** Grapheme index of the "@" in the line. */
@@ -80,6 +85,49 @@ export const matchPaths = (paths: string[], query: string, max: number): string[
   }
   const out: string[] = [];
   for (const s of best) out.push(s.path);
+  return out;
+};
+
+/** What completion found for the composer's text: the listing kind, its suggestions, the command and what was typed for its argument. */
+export class FoundSuggestions {
+  listing = 0;
+  items: Suggestion[] = [];
+  command: Command | null = null;
+  typed = "";
+}
+
+/**
+ * The suggestions for a composer with `lines` and its caret at `row`, `col` (graphemes): a command's
+ * name or its argument's values while one is typed on a line of its own, else paths for the @token
+ * at the caret. With `inApp`, only commands offered outside the window; at most `maxPaths`
+ * paths.
+ */
+export const findSuggestions = (lines: string[], row: number, col: number, commands: Commands, paths: string[], inApp: boolean, maxPaths: number): FoundSuggestions => {
+  const out = new FoundSuggestions();
+  const text = lines.length === 1 ? (lines[0] ?? "") : "";
+  if (text.startsWith("/")) {
+    const space = text.indexOf(" ");
+    if (space < 0) {
+      for (const c of commands.all()) {
+        if (inApp && c.app === null) continue;
+        if (c.name.startsWith(text)) out.items.push(new Suggestion(c.name, c.name + (c.usage.length > 0 ? " " + c.usage : ""), c.help));
+      }
+      out.listing = NAMES;
+      out.typed = text;
+      return out;
+    }
+    const c = commands.find(text.slice(0, space));
+    const fn = c !== null && (!inApp || c.app !== null) ? c.onComplete : null;
+    if (c !== null && fn !== null) out.items = fn(text.slice(space + 1));
+    out.command = c;
+    out.listing = VALUES;
+    out.typed = text.slice(space + 1).trim();
+    return out;
+  }
+  const tok = atToken(lines[row] ?? "", col);
+  if (tok === null) return out;
+  out.listing = PATHS;
+  for (const p of matchPaths(paths, tok.query, maxPaths)) out.items.push(new Suggestion(p, "@" + p, ""));
   return out;
 };
 

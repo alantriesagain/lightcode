@@ -19,8 +19,11 @@ import { RequestUrl } from "../http/http.ts";
 import { Answer, Question, Reply } from "../conversation/requests.ts";
 import { AccessAnswer, EventBatch, fromHeader, HubPaths, HubState, LiveLightcode, OpenRequest, RequestAnswer, SendAnswer, SendRequest, UserMessage } from "./protocol.ts";
 import type { ApprovalController } from "../host/approval.ts";
+import type { AppSide } from "../host/app-side.ts";
 
 const MAX_BODY = 1048576;
+/** The Lightcode app's routes, one per question (`forApp`). */
+const APP_ROUTE = "/control/app/";
 /** How much an events stream may hold unwritten before a slow viewer is dropped. */
 const MAX_STREAM_BACKLOG = 8 * 1024 * 1024;
 /** How often a lightcode looks for the hub and reports what changed, and how often it reports anyway. */
@@ -184,12 +187,15 @@ export class ControlServer {
   private readonly hubRoot: string;
   /** The session's approval mode, when the session has one. */
   private readonly approval: ApprovalController | null;
+  /** What the Lightcode app does with this session beside its transcript, when the session offers it. */
+  private readonly app: AppSide | null;
 
-  constructor(conversation: Conversation, stateOf: () => LiveLightcode, hubRoot = "", approval: ApprovalController | null = null) {
+  constructor(conversation: Conversation, stateOf: () => LiveLightcode, hubRoot = "", approval: ApprovalController | null = null, app: AppSide | null = null) {
     this.conversation = conversation;
     this.stateOf = stateOf;
     this.hubRoot = hubRoot;
     this.approval = approval;
+    this.app = app;
   }
 
   /** This lightcode now: what the session reports with the endpoint's own pid, port and token. */
@@ -280,7 +286,7 @@ export class ControlServer {
       if (req.method !== "GET") return plain(res, 405, "only GET");
       return this.streamEvents(req, res, url);
     }
-    if (path !== "/control/send" && path !== "/control/access" && path !== "/control/answer" && path !== "/control/user" && path !== "/control/approval") return plain(res, 404, "not found");
+    if (path !== "/control/send" && path !== "/control/access" && path !== "/control/answer" && path !== "/control/user" && path !== "/control/approval" && !path.startsWith(APP_ROUTE)) return plain(res, 404, "not found");
     if (req.method !== "POST") return plain(res, 405, "only POST");
     const chunks: Buffer[] = [];
     let size = 0;
@@ -295,6 +301,7 @@ export class ControlServer {
       else if (path === "/control/answer") this.answer(text, res);
       else if (path === "/control/user") this.user(text, res);
       else if (path === "/control/approval") this.approvalMode(text, res);
+      else if (path.startsWith(APP_ROUTE)) this.forApp(path.slice(APP_ROUTE.length), text, res);
       else this.message(text, res);
     });
   }
@@ -457,6 +464,30 @@ export class ControlServer {
     }
     const out: unknown = { ok: why.length === 0, why: why };
     json(res, JSON.stringify(out));
+  }
+
+  /** Answer the Lightcode app's question `what`, forwarded by the hub, whose token must match. */
+  private forApp(what: string, text: string, res: ServerResponse): void {
+    const body = recordOf(parseJson(text)) ?? {};
+    const token = this.currentHubToken();
+    if (token.length === 0 || str(body["hubToken"]) !== token) return plain(res, 401, "unauthorized");
+    const app = this.app;
+    if (app === null) return plain(res, 404, "not found");
+    const at = trail.within("hub", "control app " + what);
+    try {
+      if (what === "suggest") {
+        const items: unknown[] = [];
+        for (const s of app.suggest(str(body["text"]))) items.push({ value: s.value, label: s.label, detail: s.detail, confirm: s.confirm });
+        const out: unknown = { items };
+        json(res, JSON.stringify(out));
+      } else if (what === "command") json(res, JSON.stringify(app.run(str(body["text"])).toJson()));
+      else if (what === "offers") json(res, JSON.stringify(app.offers().toJson()));
+      else if (what === "page") void app.rows(str(body["page"]), str(body["parent"])).then((rows) => json(res, JSON.stringify(rows.toJson())));
+      else if (what === "open") void app.open(str(body["page"]), str(body["row"])).then((item) => json(res, JSON.stringify(item.toJson())));
+      else plain(res, 404, "not found");
+    } finally {
+      trail.leave(at);
+    }
   }
 
   /** Take the user's message from the orchestrator's chat, as if typed in this composer; the hub's token must match. */

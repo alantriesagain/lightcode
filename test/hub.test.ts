@@ -320,6 +320,75 @@ const main = async (): Promise<void> => {
   ok("a session that does not answer is refused with a reason", !failedApproval.ok && failedApproval.why.length > 0);
   approvalFake.close();
 
+  // The app.s questions: both forwarded to the target's control endpoint, with the
+  // hub's token on a command, 404 for an unknown target and 502 for a session without the routes.
+  const suggestFake = await FakeControl.start("token-suggest", { items: [{ value: "low", label: "low", detail: "now" }] });
+  const suggester = lightcode(process.pid, suggestFake.port, "token-suggest", "suggest");
+  ok("register the suggestion target", await client.register(suggester));
+  const suggestRes = await fetch(hubBase + "/api/app/suggest", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: suggester.key(), text: "/effort " }),
+  });
+  const suggestBody = (await suggestRes.json()) as { items?: { value?: unknown }[] };
+  ok("a suggestion request is forwarded and its items returned", suggestRes.status === 200 && Array.isArray(suggestBody.items) && suggestBody.items.length === 1 && suggestBody.items[0].value === "low");
+  eq("it went to the control endpoint", suggestFake.paths[suggestFake.paths.length - 1], "/control/app/suggest");
+  const suggestSent = JSON.parse(suggestFake.bodies[suggestFake.bodies.length - 1]) as { text?: unknown };
+  eq("with the text", typeof suggestSent.text === "string" ? suggestSent.text : "", "/effort ");
+  suggestFake.close();
+
+  const commandFake = await FakeControl.start("token-command", { ok: true, why: "", said: "new session" });
+  const commander = lightcode(process.pid, commandFake.port, "token-command", "command");
+  ok("register the command target", await client.register(commander));
+  const commandRes = await fetch(hubBase + "/api/app/command", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: commander.key(), text: "/new", hubToken: "not the hub's" }),
+  });
+  const commandBody = JSON.parse(await commandRes.text()) as { ok?: unknown; why?: unknown; said?: unknown };
+  ok("a command is forwarded and its answer returned", commandRes.status === 200 && commandBody.ok === true && commandBody.said === "new session");
+  eq("it went to the control endpoint", commandFake.paths[commandFake.paths.length - 1], "/control/app/command");
+  const commandSent = JSON.parse(commandFake.bodies[commandFake.bodies.length - 1]) as { text?: unknown; hubToken?: unknown };
+  eq("with the text", typeof commandSent.text === "string" ? commandSent.text : "", "/new");
+  eq("and the hub's own token", typeof commandSent.hubToken === "string" ? commandSent.hubToken : "", hub.token);
+  commandFake.close();
+
+  const missingSuggest = await fetch(hubBase + "/api/app/suggest", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: "claude-missing", text: "/" }),
+  });
+  eq("an unknown suggestion target answers 404", String(missingSuggest.status), "404");
+  const missingCommand = await fetch(hubBase + "/api/app/command", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: "claude-missing", text: "/new" }),
+  });
+  eq("an unknown command target answers 404", String(missingCommand.status), "404");
+  const missingCommandBody = JSON.parse(await missingCommand.text()) as { ok?: unknown; why?: unknown };
+  eq("with its { ok, why }", String(missingCommandBody.ok) + "|" + String(missingCommandBody.why), "false|no lightcode claude-missing");
+
+  const olderCommandsRoute = await FakeControl.start("token-older-commands", { error: "not found" }, 404);
+  const olderCommands = lightcode(process.pid, olderCommandsRoute.port, "token-older-commands", "older-commands");
+  ok("register a session without the commands routes", await client.register(olderCommands));
+  const olderSuggest = await fetch(hubBase + "/api/app/suggest", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: olderCommands.key(), text: "/" }),
+  });
+  const olderSuggestBody = JSON.parse(await olderSuggest.text()) as { why?: unknown };
+  eq("an old session's suggestion route answers 502", String(olderSuggest.status), "502");
+  eq("with the restart reason", String(olderSuggestBody.why), "this session's lightcode is older than the app's routes; restart it");
+  const olderCommand = await fetch(hubBase + "/api/app/command", {
+    method: "POST",
+    headers: { authorization: "Bearer " + hub.token, "content-type": "application/json" },
+    body: JSON.stringify({ target: olderCommands.key(), text: "/new" }),
+  });
+  const olderCommandBody = JSON.parse(await olderCommand.text()) as { why?: unknown };
+  eq("an old session's command route answers 502", String(olderCommand.status), "502");
+  eq("with the restart reason", String(olderCommandBody.why), "this session's lightcode is older than the app's routes; restart it");
+  olderCommandsRoute.close();
+
   const again = lightcode(process.pid, a.port, "token-a", "three");
   ok("register the same pid again", await client.register(again));
   eq("it replaces the entry of that pid", await keys(client), "claude-three,claude-two");

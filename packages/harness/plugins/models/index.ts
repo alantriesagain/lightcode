@@ -201,6 +201,7 @@ harness.plugin({
       usage: "<name>",
       help: "the model: type to list the agent's (F5 switches between the config's)",
       complete: choosable,
+      app: { title: "Model", value: current, order: 10 },
       run: (arg) => {
         const offers = offered();
         if (arg.length === 0) {
@@ -220,6 +221,7 @@ harness.plugin({
       name: "/effort",
       usage: "<level>",
       help: "the agent's effort, kept for the model, its provider and overall",
+      app: { title: "Effort", value: () => agent.effort(), order: 20 },
       complete: (typed) => {
         const now = agent.effort();
         return agent

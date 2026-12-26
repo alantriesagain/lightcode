@@ -52,6 +52,10 @@
 //   GET  /api/events?target=&since=
 //                              the target session's /control/events stream, passed through
 //   POST /api/user             UserMessage -> SendAnswer, forwarded to the target's /control/user
+//   POST /api/app/<what>       the Lightcode app's questions, forwarded to the target's
+//                              /control/app/<what> with the hub's token filled in, the answer passed
+//                              through: 404 for an unknown target, 502 when the session does not
+//                              answer or its build has no such route
 //   POST /api/access           AccessAnswer -> { ok, why }: the assistant's answer to a session's
 //                              request for write access to a folder, forwarded to that session
 //   GET  /api/sessions?ended=&limit=
@@ -85,6 +89,11 @@
 //   POST /control/access       AccessAnswer (target ignored) -> { ok, why }: answers the open access
 //                              request for that path, from the assistant alone (`from` "assistant");
 //                              any other request in the panel is never answered this way
+//   POST /control/app/<what>   { hubToken, ... }, the token checked against the hub's state file:
+//                              suggest { text } -> { items: [{ value, label, detail }] }, what the
+//                              composer would complete; command { text } -> CommandAnswer; offers ->
+//                              AppOffers, the session's sheet; page { page, parent } -> AppRows;
+//                              open { page, row } -> AppItem
 // `target` names a child by its pid as text or by the key of the session it registered.
 // A lightcode's control API (every call carries `Authorization: Bearer <its own token>`):
 //   GET  /control/state        -> LiveLightcode
@@ -103,6 +112,7 @@ import { join } from "node:path";
 import { listOf, num, parseJson, recordOf, str, strs } from "@lightstart/lib/json.ts";
 import { agentId } from "../conversation/agent-id.ts";
 import { identity } from "../identity.ts";
+import { TranscriptRow } from "../conversation/rows.ts";
 export { RowPatchHunk, RowResult, RowTodo, RowWindow, TranscriptRow } from "../conversation/rows.ts";
 
 /** Where the hub keeps its files under the store. */
@@ -925,6 +935,123 @@ export class UserMessage {
     m.text = str(r["text"]);
     m.hubToken = str(r["hubToken"]);
     return m;
+  }
+}
+
+/** What became of a slash command run from the app: whether it ran, why not, and what it told the status bar. */
+export class CommandAnswer {
+  ok = false;
+  why = "";
+  said = "";
+
+  toJson(): unknown {
+    const v: unknown = { ok: this.ok, why: this.why, said: this.said };
+    return v;
+  }
+
+  static of(value: unknown): CommandAnswer {
+    const r = recordOf(value);
+    const a = new CommandAnswer();
+    if (r === null) return a;
+    a.ok = r["ok"] === true;
+    a.why = str(r["why"]);
+    a.said = str(r["said"]);
+    return a;
+  }
+}
+
+/** A row of the session's sheet in the app: a command (its name the id) or a page (its panel's id). */
+export class AppOffer {
+  id = "";
+  title = "";
+  /** A setting's value now; a page's badge. */
+  value = "";
+  detail = "";
+  confirm = "";
+
+  toJson(): unknown {
+    const v: unknown = { id: this.id, title: this.title, value: this.value, detail: this.detail, confirm: this.confirm };
+    return v;
+  }
+}
+
+/** What a session offers the app beside its transcript. */
+export class AppOffers {
+  readonly settings: AppOffer[] = [];
+  readonly pages: AppOffer[] = [];
+  readonly actions: AppOffer[] = [];
+
+  toJson(): unknown {
+    const settings: unknown[] = [];
+    for (const o of this.settings) settings.push(o.toJson());
+    const pages: unknown[] = [];
+    for (const o of this.pages) pages.push(o.toJson());
+    const actions: unknown[] = [];
+    for (const o of this.actions) actions.push(o.toJson());
+    const v: unknown = { settings, pages, actions };
+    return v;
+  }
+}
+
+/** A row of a page in the app, as its plugin answered it. */
+export class AppNode {
+  id = "";
+  label = "";
+  detail = "";
+  state = "";
+  folder = false;
+  enabled = true;
+
+  toJson(): unknown {
+    const v: unknown = { id: this.id, label: this.label, detail: this.detail, state: this.state, folder: this.folder, enabled: this.enabled };
+    return v;
+  }
+
+  static of(value: unknown): AppNode | null {
+    const r = recordOf(value);
+    if (r === null || str(r["id"]).length === 0) return null;
+    const n = new AppNode();
+    n.id = str(r["id"]);
+    n.label = str(r["label"]);
+    n.detail = str(r["detail"]);
+    n.state = str(r["state"]);
+    n.folder = r["folder"] === true;
+    n.enabled = r["enabled"] !== false;
+    return n;
+  }
+}
+
+/** A page's rows, or why there are none. */
+export class AppRows {
+  ok = false;
+  why = "";
+  title = "";
+  info = "";
+  readonly nodes: AppNode[] = [];
+
+  toJson(): unknown {
+    const nodes: unknown[] = [];
+    for (const n of this.nodes) nodes.push(n.toJson());
+    const v: unknown = { ok: this.ok, why: this.why, title: this.title, info: this.info, nodes };
+    return v;
+  }
+}
+
+/** What a page's row opened to: text of a kind ("markdown", "text", "diff"), or a subagent's steps as transcript rows ("agent"). */
+export class AppItem {
+  ok = false;
+  why = "";
+  title = "";
+  detail = "";
+  kind = "";
+  text = "";
+  rows: TranscriptRow[] = [];
+
+  toJson(): unknown {
+    const rows: unknown[] = [];
+    for (const r of this.rows) rows.push(r.toJson());
+    const v: unknown = { ok: this.ok, why: this.why, title: this.title, detail: this.detail, kind: this.kind, text: this.text, rows };
+    return v;
   }
 }
 

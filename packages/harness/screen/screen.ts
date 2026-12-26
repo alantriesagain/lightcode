@@ -77,6 +77,8 @@ export class ScreenController extends Controller {
   private readonly shownTab = new Map<string, string>();
   private readonly chosen = new Set<string>();
   private readonly messages = new Latest();
+  /** What tell() was last given, for hear(). */
+  private told = "";
   /** The left-to-right order kept for the next run: where a column that comes back goes. */
   private savedOrder: string[] = [];
 
@@ -333,6 +335,7 @@ export class ScreenController extends Controller {
 
   /** Show `text` in the status bar for a while (and in the log); the same text already shown is noted again without changing the message. */
   tell(text: string): void {
+    this.told = text;
     const ticket = this.messages.next();
     this.message.value = text;
     this.note(text);
@@ -340,6 +343,13 @@ export class ScreenController extends Controller {
       if (!this.messages.is(ticket)) return;
       this.message.value = "";
     }, MESSAGE_MS);
+  }
+
+  /** Run `run` and answer the last text tell() was given while it ran ("" for none), shown here too. */
+  hear(run: () => void): string {
+    this.told = "";
+    run();
+    return this.told;
   }
 
   /** Make column `id` active (and its input the terminal's focus). */

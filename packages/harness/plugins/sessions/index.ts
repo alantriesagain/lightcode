@@ -301,6 +301,7 @@ harness.plugin({
       name: "/rename",
       usage: "<title>",
       help: "name this session",
+      app: true,
       run: (title) => {
         if (title.length === 0) return api.tell("/rename <title>");
         const id = api.agent.sessionId();
@@ -313,6 +314,7 @@ harness.plugin({
     api.commands.add({
       name: "/title",
       help: "ask Claude for a new title",
+      app: true,
       run: () => {
         if (api.agent.info().id !== "claude") return api.tell(api.agent.info().name + " titles its own sessions");
         const id = api.agent.sessionId();

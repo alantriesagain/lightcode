@@ -31,6 +31,11 @@ const RB = "rbranch:";
 const COMMIT = "commit:";
 const FILE = "file:";
 const MORE = "more:";
+/** The app's rows: the uncommitted changes, one of them. */
+const CHANGES = "changes";
+const CHANGE = "change:";
+const APP_LOG_MAX = 100;
+const MARK_NAMES: Record<string, string> = { M: "modified", A: "added", D: "deleted", R: "renamed", U: "new", "!": "conflict" };
 
 lightcode.plugin({
   id: "git",
@@ -374,6 +379,46 @@ lightcode.plugin({
 
     const compareLabels = (): string[] => visibleBases().map((b) => BASE_NAMES[BASES.indexOf(b)]);
 
+    /** The commits the app's rows listed, for what one opens to. */
+    const listed = new Map<string, Required<lightcode.Commit>>();
+    const countsOf = (f: { added: number; removed: number; binary: boolean }): string =>
+      f.binary ? "binary" : [f.added > 0 ? "+" + String(f.added) : "", f.removed > 0 ? "−" + String(f.removed) : ""].filter((x) => x.length > 0).join(" ");
+    /** The app's rows: what changed since the last commit, then every branch, its commits, their files. It reads git itself, so the window's tab stays as it is. */
+    const appNodes = async (parent: string): Promise<lightcode.AppNode[]> => {
+      const now = Date.now();
+      if (!api.state.folder().repo) return [{ id: "none", label: "Not a git repository.", enabled: false }];
+      if (parent === "") {
+        const changes = api.state.changes();
+        const out: lightcode.AppNode[] = [{ id: CHANGES, label: "Changes", state: String(changes.length), folder: changes.length > 0, enabled: changes.length > 0 }];
+        for (const b of await api.git.branches())
+          out.push({ id: BR + b.name, label: b.name, detail: [b.current ? "current" : "", branchTrack(b), b.commitMs > 0 ? u.age(now - b.commitMs) : ""].filter((x) => x.length > 0).join(" · "), folder: true });
+        return out;
+      }
+      if (parent === CHANGES) return api.state.changes().map((c) => ({ id: CHANGE + c.path, label: c.path, detail: MARK_NAMES[c.mark] ?? c.mark, state: countsOf(c) }));
+      if (parent.startsWith(BR)) {
+        const log = await api.git.log(parent.slice(BR.length), APP_LOG_MAX);
+        for (const c of log) listed.set(c.sha, c);
+        return log.map((c) => ({ id: COMMIT + c.sha, label: c.subject, detail: c.short + " · " + c.author + " · " + u.age(now - c.timeMs), folder: true }));
+      }
+      const commit = listed.get(parent.slice(COMMIT.length));
+      if (commit === undefined) throw new Error("open the branch again");
+      return (await api.git.commitFiles(commit)).map((f) => ({ id: FILE + commit.sha + "\n" + f.path, label: f.path, detail: MARK_NAMES[f.mark] ?? f.mark, state: countsOf(f) }));
+    };
+    const appOpen = async (id: string): Promise<lightcode.AppPage | null> => {
+      const page = (path: string, where: string, d: { text: string; note: string }): lightcode.AppPage => ({
+        title: path.slice(path.lastIndexOf("/") + 1),
+        detail: [path, where, d.note].filter((x) => x.length > 0).join(" · "),
+        kind: "diff",
+        text: d.text,
+      });
+      if (id.startsWith(CHANGE)) return page(id.slice(CHANGE.length), "", await api.git.diff(id.slice(CHANGE.length)));
+      if (!id.startsWith(FILE)) return null;
+      const [sha, path] = id.slice(FILE.length).split("\n");
+      const commit = listed.get(sha);
+      if (commit === undefined) throw new Error("open the branch again");
+      return page(path, commit.short, await api.git.diff(path, commit));
+    };
+
     panel = api.ui.panel({
       id: "git",
       title: "Git",
@@ -398,6 +443,7 @@ lightcode.plugin({
         layout();
         void refresh();
       },
+      app: { info: () => api.state.folder().branch, nodes: appNodes, open: appOpen },
     });
     layout();
     api.keys.action({

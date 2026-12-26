@@ -431,6 +431,15 @@ const rowOfItem = (item: Item, turn: Turn, modelName: string): TranscriptRow | n
   return row;
 };
 
+/** The rows of what `call`, a subagent's call in `model`, did: its task, its steps (the newest `ROWS_LIMIT_MAX`), then its report. */
+export const rowsOfCall = (model: ChatModel, call: Item): TranscriptRow[] => {
+  const row = rowOfItem(call, new Turn(call.id), model.model);
+  if (row === null) return [];
+  const steps = row.children.slice(-ROWS_LIMIT_MAX);
+  row.children = [];
+  return [row, ...steps];
+};
+
 /** Every row of `model`, newest last: each turn's prompt, its body's items, then the notices after it. */
 export const rowsOfModel = (model: ChatModel): TranscriptRow[] => {
   const out: TranscriptRow[] = [];
@@ -480,5 +489,17 @@ export const buildRowWindow = (model: ChatModel, before: string, limit: number, 
   for (let i = start; i < end; i++) w.rows.push(all[i]);
   w.hasMore = start > 0;
   w.lastRowId = w.rows.length > 0 ? w.rows[w.rows.length - 1].id : "";
+  if (before.length === 0) {
+    for (let i = 0; i < model.pending.length; i++) {
+      const queued = new TranscriptRow();
+      queued.id = "queued:" + String(i);
+      queued.kind = ROW_MESSAGE;
+      queued.role = "user";
+      queued.text = capRowText(model.pending[i].text, MAX_MESSAGE_TEXT);
+      // With no turn open, the first is the one starting, as the chat draws it.
+      queued.done = i === 0 && !model.running;
+      w.rows.push(queued);
+    }
+  }
   return w;
 };
