@@ -57,13 +57,43 @@ export class Composer {
     });
   }
 
-  /** A message's text with each chip back to the reference it was pasted from, for send (a path with spaces quoted, so it is read as one reference). */
+  /** Insert what was pasted, its references as chips, a chip kept a space apart from the text it lands beside. */
+  private paste(text: string): void {
+    const i = this.input;
+    const chipped = this.chip(text);
+    if (chipped === text) {
+      insertText(i, text);
+      return;
+    }
+    const line = graphemes(i.lines[i.row]);
+    const before = i.col > 0 ? line[i.col - 1] : "";
+    const after = i.col < line.length ? line[i.col] : "";
+    const lead = /^\[(?:Image|File) #/.test(chipped) && /[^\s([{"']/.test(before) ? " " : "";
+    const tail = /#\d+\]$/.test(chipped) && /[^\s)\]}"'.,;:!?]/.test(after) ? " " : "";
+    insertText(i, lead + chipped + tail);
+  }
+
+  /**
+   * A message's text with each chip back to the reference it was pasted from, for send. A path with
+   * spaces, or one touching other text or another chip, is quoted, so it is read as one reference.
+   */
   expand(text: string): string {
-    return text.replace(/\[(Image|File) #(\d+)\]/g, (whole: string, kind: string, n: string) => {
-      const raw = this.refs.get(kind.toLowerCase() + ":" + n);
-      if (raw === undefined) return whole;
-      return /\s/.test(raw) ? "'" + raw + "'" : raw;
-    });
+    const chips = /\[(Image|File) #(\d+)\]/g;
+    let out = "";
+    let at = 0;
+    let m = chips.exec(text);
+    while (m !== null) {
+      const end = m.index + m[0].length;
+      const raw = this.refs.get(m[1].toLowerCase() + ":" + m[2]);
+      if (raw !== undefined) {
+        const touches = (m.index > 0 && !/\s/.test(text.charAt(m.index - 1))) || (end < text.length && !/\s/.test(text.charAt(end)));
+        const mark = raw.includes("'") ? '"' : "'";
+        out += text.slice(at, m.index) + (touches || /\s/.test(raw) ? mark + raw + mark : raw);
+        at = end;
+      }
+      m = chips.exec(text);
+    }
+    return out + text.slice(at);
   }
 
   snapshot(): Snapshot {
@@ -139,29 +169,29 @@ export class Composer {
     // Any character or paste, with no modifier (a key with one is some action's or nobody's). A
     // pasted image path becomes a chip; its reference goes back in when the message is sent.
     bind.add(INSERT, ["*"], "", (key: KeyEvent) => {
-      let text = key.typedText();
+      const text = key.typedText();
       if (text.length === 0) {
         // Some terminals send an empty paste when the clipboard holds only an image: take it.
         if (key.key !== "paste") return false;
         const image = host.pasteImage();
         if (image.length === 0) return false;
-        insertText(i, this.chip(image));
+        this.paste(image);
         return true;
       }
-      if (key.key === "paste") text = this.chip(text);
-      insertText(i, text);
+      if (key.key === "paste") this.paste(text);
+      else insertText(i, text);
       return true;
     });
     // Ctrl+V takes the clipboard's image as a file path through the chip, else its text; nothing for neither.
     bind.add(PASTE_IMAGE, ["ctrl+char:v"], "pastes the clipboard", () => {
       const image = host.pasteImage();
       if (image.length > 0) {
-        insertText(i, this.chip(image));
+        this.paste(image);
         return true;
       }
       const text = host.pasteText();
       if (text.length === 0) return false;
-      insertText(i, this.chip(text));
+      this.paste(text);
       return true;
     });
     bind.add("editor.left", ["left", "shift+left"], "", (_key: KeyEvent, count: number) => times(count, () => moveLeft(i)));

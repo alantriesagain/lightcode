@@ -43,6 +43,9 @@ const named = (raw: string): string => {
 /** Whether a reference is an image the send reads, or a file left in the text. */
 export const refKind = (raw: string): "image" | "file" => (mediaTypeOf(named(raw)).length > 0 ? "image" : "file");
 
+/** An extension, then the start of another path: the line holds more than one reference. */
+const ANOTHER = /\.[A-Za-z0-9]+\s+@?(?:\/|~\/|file:)/;
+
 /** A whole line that is one reference (a copied path may hold spaces): it, or "" when the line is not. */
 const wholeLine = (line: string): string => {
   const t = line.trim();
@@ -52,7 +55,7 @@ const wholeLine = (line: string): string => {
   const q = p.startsWith("file://") ? p.slice("file://".length) : p;
   if (!(q.startsWith("/") || q.startsWith("~/"))) return "";
   // A second scheme inside the line means it is not one path (a URL, or a reference beside another).
-  if (q.includes("://")) return "";
+  if (q.includes("://") || ANOTHER.test(q)) return "";
   return /\.[A-Za-z0-9]+$/.test(q) ? t : "";
 };
 
@@ -69,32 +72,41 @@ interface Ref {
   raw: string;
 }
 
+/** Put the unquoted references of `line` from `from` to `to` in `found`; the line starts at `at`. */
+const inlineRefs = (line: string, from: number, to: number, at: number, found: Ref[]): void => {
+  const part = line.slice(from, to);
+  INLINE.lastIndex = 0;
+  let m = INLINE.exec(part);
+  while (m !== null) {
+    const raw = m[2] ?? "";
+    const start = at + from + m.index + m[1].length;
+    found.push({ start, end: start + raw.length, raw });
+    m = INLINE.exec(part);
+  }
+};
+
 const refsOf = (text: string): Ref[] => {
   const out: Ref[] = [];
   let at = 0;
   for (const line of text.split("\n")) {
     const found: Ref[] = [];
+    // The quoted ones, and the others between them.
+    let after = 0;
     QUOTED.lastIndex = 0;
     let q = QUOTED.exec(line);
     while (q !== null) {
+      inlineRefs(line, after, q.index, at, found);
+      after = q.index + q[0].length;
       found.push({ start: at + q.index, end: at + q.index + q[0].length, raw: q[2] });
       q = QUOTED.exec(line);
     }
-    if (found.length === 0) {
+    if (after > 0) inlineRefs(line, after, line.length, at, found);
+    else {
       const whole = wholeLine(line);
       if (whole.length > 0) {
         const start = at + line.indexOf(whole);
         found.push({ start, end: start + whole.length, raw: whole });
-      } else {
-        INLINE.lastIndex = 0;
-        let m = INLINE.exec(line);
-        while (m !== null) {
-          const raw = m[2] ?? "";
-          const start = at + m.index + m[1].length;
-          found.push({ start, end: start + raw.length, raw });
-          m = INLINE.exec(line);
-        }
-      }
+      } else inlineRefs(line, 0, line.length, at, found);
     }
     out.push(...found);
     at += line.length + 1;

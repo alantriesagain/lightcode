@@ -13,7 +13,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attachImages } from "@lightstart/harness/conversation/attach.ts";
+import { attachImages, chipImages } from "@lightstart/harness/conversation/attach.ts";
 import { osc52 } from "@lightstart/tui/clipboard.ts";
 import { ChatHost } from "@lightstart/harness/chat/host.ts";
 import { ChatTarget, ToolsTarget } from "@lightstart/harness/chat/roles.ts";
@@ -293,6 +293,38 @@ const main = async (): Promise<void> => {
   fake.image = clipShot;
   fake.kernelController.keys.dispatch(new KeyEvent("paste", "", false, false, false), ["input"]);
   eq("an empty terminal paste takes the clipboard's image", clipInput.value(), "[Image #2]");
+
+  // Two images pasted one after the other stay apart, and are both sent.
+  const sent = (text: string): string => {
+    const a = attachImages(clipComposer.expand(text), folder);
+    return a.error.length > 0 ? a.error : String(a.images.length) + " " + a.text;
+  };
+  const clipSecond = join(folder, "second.png");
+  writeFileSync(clipSecond, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  fake.image = clipSecond;
+  press("char", "v", true);
+  eq("a second image is pasted a space from the first", clipInput.value(), "[Image #2] [Image #3]");
+  eq("the two alone are sent as two images", sent(clipInput.value()), "2 [Image #1] [Image #2]");
+  eq("with text after them too", sent(clipInput.value() + " compare"), "2 [Image #1] [Image #2] compare");
+  eq("with no space between them", sent("[Image #2][Image #3]"), "2 [Image #1][Image #2]");
+  eq("and touching words", sent("see[Image #2]and ([Image #3])."), "2 see[Image #1]and ([Image #2]).");
+  eq("a quoted reference leaves the others of its line", sent("[Image #2]x " + clipSecond), "2 [Image #1]x [Image #2]");
+  setValue(clipInput, "look");
+  clipInput.col = 0;
+  press("char", "v", true);
+  eq("an image pasted before a word is a space from it", clipInput.value(), "[Image #4] look");
+  setValue(clipInput, "it's (");
+  clipInput.col = 6;
+  press("char", "v", true);
+  eq("one after a bracket touches it", clipInput.value(), "it's ([Image #5]");
+  eq("and is sent beside an apostrophe", sent(clipInput.value() + ")"), "1 it's ([Image #1])");
+  const owned = join(folder, "alan's shot.png");
+  writeFileSync(owned, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  fake.image = owned;
+  setValue(clipInput, "");
+  press("char", "v", true);
+  eq("a path with an apostrophe and a space is sent", sent(clipInput.value()), "1 [Image #1]");
+  eq("two paths dropped on one line are two", chipImages(clipShot + " " + clipSecond, () => 1), "[Image #1] [Image #1]");
 
   unmount(w.shell);
   closeLightcode(w);
