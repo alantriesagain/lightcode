@@ -1,6 +1,7 @@
 // Scripted checks run inside the app (light selftest <name>), each logging what it saw
 // and quitting with 0 once done:
-//   shell           open the first modified file, append a line, see one more change come back
+//   shell           open the first modified file, append a line, see one more change come back;
+//                   the binary's own image decoder reads an image
 //   fake | live-turn  send a message (to the fake CLI replaying a recorded turn, or to Claude) and
 //                   see the answer on screen
 //   fake-acp        the fake ACP agent asks permission for a call; allow it with a key, the call runs;
@@ -23,7 +24,8 @@
 //                   agent the same, and quits from there
 //   segv            a native SIGSEGV once the screen is up: the crash report names what ran, the
 //                   backtrace and the log, and the terminal comes back
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { triggerCrash } from "@lightstart/lib/crash.ts";
@@ -150,8 +152,24 @@ export class Selftest {
       log("selftest appended a line to " + file.path);
     } else if (file.hunks.length > this.hunksBefore) {
       log("selftest change shown in " + String(Date.now() - this.wroteAt) + " ms");
-      this.pass();
+      const read = this.imageRead();
+      log("selftest image read by this binary: " + read);
+      if (read === "1 1 1 1") this.pass();
+      else this.fail("this binary cannot read an image");
     }
+  }
+
+  /** What this binary's own decoder mode says of a one-pixel BMP: its header, or why not. */
+  private imageRead(): string {
+    const folder = mkdtempSync(join(tmpdir(), "lightcode-selftest-image-"));
+    const file = join(folder, "dot.bmp");
+    const head = [66, 77, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0];
+    const bytes = new Uint8Array(58);
+    for (let i = 0; i < head.length; i++) bytes[i] = head[i];
+    writeFileSync(file, bytes);
+    const r = spawnSync(process.execPath, ["--decode-image", file, "8", "8"], { encoding: "utf8" });
+    rmSync(folder, { recursive: true, force: true });
+    return r.status === 0 ? r.stdout.split("\n")[0] : r.stderr.trim();
   }
 
   private conversation(): void {

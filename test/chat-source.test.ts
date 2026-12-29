@@ -56,6 +56,14 @@ class FakeHost extends ChatHost {
   openPath(_path: string): void {
     throw new Error("unused");
   }
+
+  openUrl(_url: string): void {
+    throw new Error("unused");
+  }
+
+  openFile(_path: string, _line: number): void {
+    throw new Error("unused");
+  }
 }
 
 const host = new FakeHost();

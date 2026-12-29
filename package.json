@@ -25,7 +25,8 @@
     "@lightstart/pty": "link:light/packages/pty",
     "@lightstart/tui": "link:light/packages/tui",
     "@lightstart/tui-markdown": "link:light/packages/tui-markdown",
-    "@lightstart/workspace": "link:light/packages/workspace"
+    "@lightstart/workspace": "link:light/packages/workspace",
+    "@lightstart/tui-image": "link:light/packages/tui-image"
   },
   "devDependencies": {
     "@lightstart/build": "link:light/packages/build",
@@ -42,7 +43,8 @@
     "ffi": [
       "@lightstart/plugins/native/ffi.json",
       "@lightstart/lib/native/ffi.json",
-      "@lightstart/pty/native/ffi.json"
+      "@lightstart/pty/native/ffi.json",
+      "@lightstart/tui-image/native/ffi.json"
     ],
     "prepare": [
       "node --no-warnings scripts/builtin-plugins.mjs",
@@ -81,6 +83,10 @@
           [
             "within a second",
             "selftest change shown in [0-9]\\{1,3\\} ms"
+          ],
+          [
+            "the binary's decoder reads an image",
+            "selftest image read by this binary: 1 1 1 1"
           ],
           [
             "selftest ok",

@@ -660,7 +660,16 @@ the text shows it as a numbered chip, `[Image #1]`, in its place (`@lightstart/h
 composer turns a pasted path into the chip as it arrives, `@lightstart/harness/chat/composer.ts`). Another file is
 left in the text as its path, which the agent reads itself, shown as `[File #N]` while composing. A
 press on an image's chip opens the file with the system's viewer (`xdg-open`, `open`, or `cmd
-start`). An agent gets one only when it advertised
+start`). Images in the chat and code column's Markdown, pasted prompt images, and tool result
+images draw as half-block rows in the same view: a local file resolves against the session's folder
+(a missing or broken one says why), a press opens it, and an http or https image asks before
+loading, downloading only on a press into the store's remote folder (http or https only, at most
+three redirects, 15 s, 32 MB) and keeping it for the run. Tool results show the local image file
+their input names, else the base64 image written once to the store's pastes folder under a content
+hash. A press on a link in chat or Markdown detail opens http, https and mail links through the
+system's opener (never a shell, and on Windows through `rundll32 url.dll,FileProtocolHandler`), and
+resolves a file link against the session's folder to show it in the code column at its line; a file
+the link names that is missing is said in the status bar. An agent gets one only when it advertised
 `promptCapabilities.image` at `initialize`, which it decides from its own configured model: the
 DeepSeek Harness advertises it only when its `acp` profile pins an image-capable model, and the
 bundle pins the text-only `deepseek-v4-flash`, so an image is refused until the profile's

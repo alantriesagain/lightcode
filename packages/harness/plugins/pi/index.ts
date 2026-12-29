@@ -501,9 +501,12 @@ const piAgent = (api: harness.Api, id: string, entry: Entry): harness.AgentAdapt
     const result = obj(e.result);
     const details = obj(result?.details);
     const parts: string[] = [];
+    const images: { mediaType: string; data: string }[] = [];
     for (const v of list(result?.content)) {
       const c = obj(v);
-      if (c !== null && c.type === "text") parts.push(str(c.text));
+      if (c === null) continue;
+      if (c.type === "text") parts.push(str(c.text));
+      else if (c.type === "image" && typeof c.data === "string" && c.data.length > 0) images.push({ mediaType: str(c.mimeType).length > 0 ? str(c.mimeType) : "image/png", data: c.data });
     }
     let patch: { oldStart: number; newStart: number; lines: string[] }[] = [];
     if (tool === "edit") {
@@ -515,7 +518,7 @@ const piAgent = (api: harness.Api, id: string, entry: Entry): harness.AgentAdapt
     emit({ type: "facts", id, ...facts });
     const text = parts.join("\n");
     const truncated = details !== null && (details.truncated === true || details.truncation !== undefined);
-    emit({ type: "result", id, ...resultOf(text, truncated), error: e.isError === true, ...(patch.length > 0 ? { patch } : {}) });
+    emit({ type: "result", id, ...resultOf(text, truncated), ...(images.length > 0 ? { images: images.length, imageData: images } : {}), error: e.isError === true, ...(patch.length > 0 ? { patch } : {}) });
     emit({ type: "finish", key: id });
     if (e.isError !== true && (tool === "edit" || tool === "write") && path.length > 0) emit({ type: "edited", path: path.startsWith("/") ? path : cwd + "/" + path });
     calls.delete(id);

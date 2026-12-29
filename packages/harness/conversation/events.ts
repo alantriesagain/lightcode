@@ -5,7 +5,10 @@
 // (the adapter's own: a message and its index, a call's id).
 import { ChatModel, Item, TaskInfo, ToolResult, TurnResult, AGENT, EDIT, READ, RUN, SEARCH, TEXT, THINKING, TOOL } from "./model.ts";
 import { programsOf } from "./command.ts";
-import { listOf } from "@lightstart/lib/json.ts";
+import { existsSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { imageService } from "../services/images.ts";
+import { isRecord, listOf } from "@lightstart/lib/json.ts";
 import { StatusInfo } from "./status-info.ts";
 import type { Journal } from "./journal.ts";
 import {
@@ -135,6 +138,48 @@ export const openRequest = (model: ChatModel, id: string, v: unknown, parent = "
   return f !== null ? requestOf(model, id, f, parent) : null;
 };
 
+const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|webp)$/i;
+
+const localImageAt = (candidate: string, cwd: string): string => {
+  const raw = candidate.trim();
+  if (raw.length === 0 || raw.length > 4096 || raw.includes("\n") || !IMAGE_EXT.test(raw)) return "";
+  let path = raw;
+  if (!isAbsolute(path)) {
+    if (cwd.length === 0) return "";
+    path = resolve(cwd, path);
+  }
+  try {
+    if (existsSync(path) && statSync(path).isFile()) return path;
+  } catch {
+    // Not a readable file.
+  }
+  return "";
+};
+
+const collectImagePaths = (value: unknown, cwd: string, out: string[], depth: number): void => {
+  if (depth > 4 || out.length >= 8) return;
+  if (typeof value === "string") {
+    const path = localImageAt(value, cwd);
+    if (path.length > 0 && !out.includes(path)) out.push(path);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const v of value as unknown[]) collectImagePaths(v, cwd, out, depth + 1);
+    return;
+  }
+  if (isRecord(value)) {
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) collectImagePaths(record[key], cwd, out, depth + 1);
+  }
+};
+
+const imagePathsOfCall = (item: Item, cwd: string): string[] => {
+  const out: string[] = [];
+  if (item.input !== null) collectImagePaths(item.input, cwd, out, 0);
+  if (out.length === 0) for (const p of item.paths) collectImagePaths(p, cwd, out, 0);
+  return out;
+};
+
 /** Apply `events` (an array of event objects) to `model` and `info`; answers how many it applied. They happen now unless an `at` event says when. */
 export const applyEvents = (model: ChatModel, info: StatusInfo, events: unknown, journal: Journal | null = null): number => {
   model.now = Date.now();
@@ -253,6 +298,18 @@ const applyEvent = (model: ChatModel, info: StatusInfo, e: ConversationEvent, jo
     result.isError = e.error;
     result.size = e.size !== null ? e.size : result.text.length;
     result.truncated = e.truncated;
+    const call = model.tool(e.id);
+    const local = call !== null ? imagePathsOfCall(call, model.cwd) : ([] as string[]);
+    if (local.length > 0) for (const path of local) result.imagePaths.push(path);
+    else for (const path of e.imagePaths) if (path.length > 0 && !result.imagePaths.includes(path)) result.imagePaths.push(path);
+    if (result.imagePaths.length === 0 && (e.images > 0 || e.imageData.length > 0)) {
+      const svc = imageService();
+      if (svc !== null)
+        for (const payload of e.imageData) {
+          const path = svc.materialize(payload.data, payload.mediaType);
+          if (path.length > 0 && !result.imagePaths.includes(path)) result.imagePaths.push(path);
+        }
+    }
     // A result lightcode's MCP server cut says so in its text, with the full size: read it back when
     // the agent's event does not.
     if (result.truncated.length === 0) {

@@ -93,7 +93,7 @@ chosen (`/effort`) is kept for the model, for its provider (the part of its id b
 agent) and overall: a model switched to gets the effort last chosen for it, else for its provider,
 else anywhere, when the agent offers it. `--model` and `--effort` hold for their launch. The chat holds the messages and Claude's replies (and its thinking, one line each);
 the calls Claude made between two replies are one dim line (`· 3 tools · Read ×2, Bash`, one call
-`· Bash npm test`) whose press shows them in the Tools tab. While Claude works, the chat's last line
+`· Bash npm test`) whose press shows them in the Tools tab. A press on a link in the chat or in a Markdown page in the code column opens http, https and mail links with the system's opener, and shows a file link (a folder-relative or absolute path, optionally ending in `:12`, `:12:3` or `#L12`) in the code column at that line; a bare fragment does nothing and a missing file is said. Images in the chat's Markdown replies, plans and notices, in a Markdown page in the code column, under a prompt with pasted images, and in an expanded call or its page in the code column draw as half-block rows: a local path resolves against the session's folder, shows `[image: alt]` while loading and `[image: alt] · why` when it fails, and a press opens the file with the system's opener. An http or https image is never fetched on its own: it shows `[image: alt] press to load from <host>`, and a press downloads it once (at most three http or https redirects, 15 s, 32 MB, saved under the store) and then draws it; a press after it loaded opens the saved file. A linked image follows its link, and data:, file: and other schemes stay alt text. Tool result images come from the call's input image file when it names one, else base64 data is written once to the store's `pastes` folder under a content hash. While Claude works, the chat's last line
 says what it is doing (starting, thinking, writing, the tool it runs, compacting), for how long this
 step and the turn, over the messages queued for it; a message sent while Claude is idle shows as
 sent at once. After `/compact`, the chat says how much context it freed and the context meter drops
@@ -152,7 +152,7 @@ file's own text, without line numbers). Copying asks the terminal through OSC 52
 xsel or wl-copy where the terminal does not take OSC 52 (VTE's, as Guake and GNOME Terminal);
 config.json's `"clipboard"` (`"auto"`, `"osc52"`, `"xclip"`) decides otherwise. Ctrl+V reads an
 image back through wl-paste (Wayland) or xclip (X11), writes it under the store's `pastes` folder,
-and pastes its path as an `[Image #N]` chip.
+and pastes its path as an `[Image #N]` chip. Pasted images also draw their rows under the prompt, at most 12 rows each.
 
 The columns' widths follow the terminal's: the chat two fifths, the tools column a seventh (32 to 44
 cells), the files column what its tab asks for (Files 24 to 30, Git 34 to 60),

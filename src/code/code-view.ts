@@ -253,7 +253,7 @@ export class CodePane extends View {
   /** Where the file's view was when a subagent or a call took its place. */
   private fileTop = 0;
   /** What a press on a row does while a subagent's steps or a plugin's rows are shown; null for a file. */
-  onPress: ((index: number) => void) | null = null;
+  onPress: ((index: number, column: number) => void) | null = null;
   /** The footer's wrap switch, wired to `wrap` and `toggleWrap`. */
   readonly wrapSwitch = new Switch();
 
@@ -311,6 +311,22 @@ export class CodePane extends View {
     this.view.follow = false;
     this.view.setSource(this.source);
     this.view.top = this.fileTop;
+  }
+
+  /** Scroll to the line numbered `line` (1-based) near the top third; 0 does nothing. */
+  showLine(line: number): void {
+    if (line <= 0 || this.source.file.lines.length === 0) return;
+    const lines = this.source.file.lines;
+    let at = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const no = lines[i].newNo > 0 ? lines[i].newNo : lines[i].oldNo;
+      if (no === line) {
+        at = i;
+        break;
+      }
+    }
+    if (at < 0) at = Math.min(lines.length - 1, Math.max(0, line - 1));
+    this.view.reveal(this.source.rowOf(at), true);
   }
 
   /** Show `file`; a reload of the same path keeps the scroll position. */
@@ -407,7 +423,7 @@ export class CodePane extends View {
   private pressed(e: CustomEvent): void {
     const press = e.detail;
     const fn = this.onPress;
-    if (press instanceof LinePress && fn !== null) fn(press.index);
+    if (press instanceof LinePress && fn !== null) fn(press.index, press.column);
   }
 
   /** The footer's left side: the file's language and its lines. */

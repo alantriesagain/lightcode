@@ -78,6 +78,10 @@ class PasteHost extends ChatHost {
 
   override openPath(_path: string): void {}
 
+  override openUrl(_url: string): void {}
+
+  override openFile(_path: string, _line: number): void {}
+
   override pasteImage(): string {
     return this.image;
   }

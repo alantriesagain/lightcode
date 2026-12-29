@@ -14,14 +14,16 @@ import { palette } from "@lightstart/tui/palette.ts";
 import { clock } from "@lightstart/tui/duration.ts";
 import { spinnerAt } from "@lightstart/light/native/tui/ticks.ts";
 import { activityOf, stepOf } from "../conversation/activity.ts";
-import { ChatModel, Item } from "../conversation/model.ts";
+import { ChatModel, Item, Turn } from "../conversation/model.ts";
 import { ChatHost } from "./host.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
 import { Composer } from "./composer.ts";
 import { RequestPanel } from "./request-panel.ts";
 import { NAMES, PATHS, VALUES, atToken, findSuggestions, SuggestStrip } from "./suggest.ts";
 import { CallGroup, PromptImages, chipAt, promptLines, turnLines } from "../conversation/render.ts";
-import { Line, LinePress, LineView } from "@lightstart/tui/line-view.ts";
+import { Line, LinePress, LineView, hrefAt, targetAt } from "@lightstart/tui/line-view.ts";
+import { followLink } from "./links.ts";
+import { ImageResolver, ImageUse, imageService } from "../services/images.ts";
 import { ModelSource } from "../conversation/model-source.ts";
 import { type CustomEvent, type ChangeEvent, type SubmitEvent, TInput, View, graphemes, html, insertText, setValue, signal } from "@lightstart/light/native/tui";
 import { clipText } from "@lightstart/tui/text.ts";
@@ -39,14 +41,113 @@ export class ChatSource extends ModelSource {
   /** The line saying what Claude is doing (-1 while it is idle), and since when it has been busy (0: idle). */
   private activityAt = -1;
   private since = 0;
+  /** The images each turn's items drew, by owner item and src/box; only visible turns' images are decoded. */
+  private readonly imageUses = new Map<Turn, Map<string, ImageUse>>();
+  private builtWidth = -1;
+  private usesWidth = -1;
+  /** A turn's image changed: its old start, the image's old row within the turn, and the line count delta. */
+  onImageUpdate: ((oldStart: number, oldOffset: number, delta: number) => void) | null = null;
 
   constructor(host: ChatHost) {
     super(host);
     this.host = host;
   }
 
+  /** The chat looks at images while counting turns, and asks for them only when a visible line's turn needs them. */
+  protected override prepareImages(folder: string): void {
+    const service = imageService();
+    if (service === null) {
+      this.imageResolver = null;
+      this.ctx.images = null;
+      return;
+    }
+    if (this.imageResolver === null || this.imageResolver.service !== service) {
+      const resolver = new ImageResolver(service);
+      resolver.onUse = (use: ImageUse) => this.noteImageUse(use);
+      this.imageResolver = resolver;
+      this.imageUses.clear();
+    }
+    this.imageResolver.folder = folder;
+    this.imageResolver.allowRequests = false;
+    this.imageResolver.onChange = null;
+    this.imageResolver.owner = null;
+    this.ctx.images = this.imageResolver;
+  }
+
+  private noteImageUse(use: ImageUse): void {
+    const owner = use.owner;
+    if (!(owner instanceof Item)) return;
+    const turn = owner.turn;
+    if (turn === null) return;
+    let uses = this.imageUses.get(turn);
+    if (uses === undefined) {
+      uses = new Map<string, ImageUse>();
+      this.imageUses.set(turn, uses);
+    }
+    uses.set(owner.id + "\u001f" + use.key(), use);
+  }
+
+  /** Start decoding (or watching a remote row) for the images of `turn`, asked when a visible line draws it. */
+  private startTurnImages(turn: Turn): void {
+    const resolver = this.imageResolver;
+    if (resolver === null) return;
+    const uses = this.imageUses.get(turn);
+    if (uses === undefined) return;
+    uses.forEach((use: ImageUse) => {
+      resolver.arm(use, () => this.refreshTurn(turn, use.owner, use.src));
+    });
+  }
+
+  /** Draw `turn` again after one of its images changed: only its cache, then its lines' places, stay in step. */
+  private refreshTurn(turn: Turn, owner: unknown, src: string): void {
+    const model = this.host.current().model;
+    const idx = model.turns.indexOf(turn);
+    if (idx < 0) return;
+    const width = this.builtWidth >= 0 ? this.builtWidth : 80;
+    const oldLen = turn.cacheWidth === width ? turn.cache.length : 0;
+    let oldOffset = oldLen;
+    if (turn.cacheWidth === width) {
+      const old = turn.cache;
+      for (let i = 0; i < old.length; i++) {
+        const l = old[i];
+        if (l.image !== null && l.image.target === src) {
+          oldOffset = i;
+          break;
+        }
+        let hit = false;
+        for (const r of l.runs) {
+          if (r.target === src) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) {
+          oldOffset = i;
+          break;
+        }
+      }
+    }
+    if (owner instanceof Item) owner.cacheRev = -1;
+    turn.cacheRev = -1;
+    const oldStart = this.starts[idx] ?? 0;
+    const lines = turnLines(turn, this.ctx, width);
+    const delta = lines.length - oldLen;
+    if (delta !== 0) {
+      this.total += delta;
+      for (let j = idx + 1; j < this.starts.length; j++) this.starts[j] += delta;
+      if (this.activityAt >= 0) this.activityAt += delta;
+    }
+    const fn = this.onImageUpdate;
+    if (fn !== null) fn(oldStart, oldOffset, delta);
+  }
+
   protected rebuild(model: ChatModel, width: number): void {
     const conversation = this.host.current();
+    this.builtWidth = width;
+    if (width !== this.usesWidth) {
+      this.usesWidth = width;
+      this.imageUses.clear();
+    }
     this.head = [];
     if (model.earlier) {
       const l = new Line();
@@ -148,7 +249,9 @@ export class ChatSource extends ModelSource {
       if (this.starts[mid] <= index) lo = mid;
       else hi = mid - 1;
     }
-    const lines = turnLines(this.host.current().model.turns[lo], this.ctx, width);
+    const turn = this.host.current().model.turns[lo];
+    this.startTurnImages(turn);
+    const lines = turnLines(turn, this.ctx, width);
     const at = index - this.starts[lo];
     return at < lines.length ? lines[at] : new Line();
   }
@@ -183,6 +286,13 @@ export class ChatPane extends View {
     this.panel = new RequestPanel(host);
     this.withdrawnFrom = host.current().model;
     this.source = new ChatSource(host);
+    this.source.onImageUpdate = (oldStart: number, oldOffset: number, delta: number) => {
+      if (!this.view.follow && delta !== 0) {
+        const top = this.view.top;
+        if (oldStart + oldOffset < top) this.view.top = Math.max(0, top + delta);
+      }
+      this.view.refresh();
+    };
     this.view.show(this.source, true);
     this.input.placeholder = this.placeholder();
     this.input.minLines = 1;
@@ -230,6 +340,16 @@ export class ChatPane extends View {
   private press(index: number, column: number): void {
     const line = this.view.lineAt(index);
     if (line === null) return;
+    const href = hrefAt(line, column);
+    if (href.length > 0) {
+      this.followLink(href);
+      return;
+    }
+    const target = targetAt(line, column);
+    if (target.length > 0) {
+      this.pressImage(target);
+      return;
+    }
     const tag = line.tag;
     if (tag instanceof EarlierMarker) {
       this.loadEarlier();
@@ -244,6 +364,24 @@ export class ChatPane extends View {
       return;
     }
     if (tag instanceof Item) this.toggle(tag);
+  }
+
+  /** Follow a link under a press: a URL with the system's opener, a file in the code column, a fragment nowhere. */
+  private followLink(href: string): void {
+    followLink(href, {
+      openUrl: (url: string) => this.host.openUrl(url),
+      openFile: (path: string, line: number) => this.host.openFile(path, line),
+      folder: () => this.host.current().folder,
+      tell: (text: string) => this.host.screen().tell(text),
+    });
+  }
+
+  /** A press on an image row or its placeholder: load a remote image on first press, else open the file. */
+  private pressImage(target: string): void {
+    const service = imageService();
+    if (service === null) return;
+    const path = service.press(target, this.host.current().folder);
+    if (path.length > 0) this.host.openPath(path);
   }
 
   /** A press at `column` on a prompt line: open the image whose "[Image #N]" chip it lands on. */

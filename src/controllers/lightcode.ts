@@ -24,6 +24,7 @@ import { AgentChoice, ProjectFile, Onboarding, folderCarries, registerWelcome, r
 import { FLUSH_AFTER, FLUSH_RENDER, FLUSH_VIEWS, Renderer, TInput, frames } from "@lightstart/light/native/tui";
 import { Selftest } from "../selftest.ts";
 import { Store } from "@lightstart/harness/services/store.ts";
+import { configureImages } from "@lightstart/harness/services/images.ts";
 import { chooseAgent } from "@lightstart/harness/services/default-agent.ts";
 import { LimitsStore } from "@lightstart/harness/services/limits.ts";
 import { OverviewWidget } from "../views/overview-widget.ts";
@@ -238,6 +239,8 @@ export class LightcodeController extends Controller {
     w.host.onOpen = (target: string) => this.reopen(target);
     const before = current.before;
     if (before !== null) await before(w);
+    const testStore = w.host.session.store;
+    configureImages(testStore !== null ? testStore.root : "", [join(process.cwd(), "light", "packages", "tui-image", "native", "out", "image-host")]);
     this.takeOver(w);
     if (current.start) {
       w.start(current.plugins, current.state, current.extra);
@@ -280,6 +283,7 @@ export class LightcodeController extends Controller {
     host.onOpen = (next: string) => this.reopen(next);
     this.takeOver(w);
     await host.session.useStore(store);
+    configureImages(store !== null ? store.root : "", [process.execPath, "--decode-image"]);
     host.session.userPermissions = config !== null ? config.permissions : null;
     // The peers daemon is this binary run again; a selftest runs none. Desktop alerts are the real
     // app's alone: a test or a selftest must not reach the user's screen.

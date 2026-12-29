@@ -54,18 +54,32 @@ const tagged = (text: string, tag: string): string => {
   return open >= 0 && close > open ? text.slice(open + tag.length + 2, close).trim() : "";
 };
 
+/** A base64 image block carried by a message or tool result. */
+interface ImagePayload {
+  mediaType: string;
+  data: string;
+}
+
 /** A message's text and its images: a string, or text and image blocks. */
-const contentText = (content: unknown): { text: string; images: number } => {
-  if (typeof content === "string") return { text: content, images: 0 };
+const contentText = (content: unknown): { text: string; images: number; imageData: ImagePayload[] } => {
+  if (typeof content === "string") return { text: content, images: 0, imageData: [] };
   let text = "";
   let images = 0;
+  const imageData: ImagePayload[] = [];
   for (const b of list(content)) {
     const block = rec(b);
     if (block === null) continue;
     if (block.type === "text") text += (text.length > 0 ? "\n" : "") + str(block.text);
-    else if (block.type === "image") images++;
+    else if (block.type === "image") {
+      images++;
+      const source = rec(block.source);
+      if (source !== null && source.type === "base64" && typeof source.data === "string" && source.data.length > 0) {
+        const mediaType = str(source.media_type);
+        imageData.push({ mediaType: mediaType.length > 0 ? mediaType : "image/png", data: source.data });
+      }
+    }
   }
-  return { text, images };
+  return { text, images, imageData };
 };
 
 const kilo = (n: number): string => (n < 1000 ? String(n) : String(Math.round(n / 1000)) + "k");
@@ -293,7 +307,7 @@ export class Reader {
         }
       call.hasResult = true;
       call.patch = patch;
-      this.emit({ type: "result", id, text: got.text, images: got.images, error: isError, ...(data !== null && data.structuredPatch !== undefined ? { patch } : {}) });
+      this.emit({ type: "result", id, text: got.text, images: got.images, ...(got.imageData.length > 0 ? { imageData: got.imageData } : {}), error: isError, ...(data !== null && data.structuredPatch !== undefined ? { patch } : {}) });
       this.facts(id, call);
       if (isError || !EDIT_TOOLS.includes(call.name)) continue;
       const input = rec(call.input);

@@ -345,6 +345,19 @@ export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCall
     return "";
   };
 
+  /** The base64 images of a call's content blocks (ACP image blocks, plain or nested in a content block). */
+  const imagesOf = (content: unknown[]): { mediaType: string; data: string }[] => {
+    const out: { mediaType: string; data: string }[] = [];
+    for (const v of content) {
+      let c = obj(v);
+      if (c === null) continue;
+      if (c.type === "content") c = obj(c.content);
+      if (c === null || c.type !== "image" || typeof c.data !== "string" || c.data.length === 0) continue;
+      out.push({ mediaType: str(c.mimeType).length > 0 ? str(c.mimeType) : str(c.mediaType).length > 0 ? str(c.mediaType) : "image/png", data: c.data });
+    }
+    return out;
+  };
+
   /** A call or an update of one: its block made when new, its facts, and its result once it ended. */
   const call = (u: Msg, announced: boolean): void => {
     const callId = str(u.toolCallId);
@@ -433,7 +446,8 @@ export const acpAgent = (api: harness.Api, rawId: string, entry: Entry, taskCall
     if (unified.length > 0) patch.push(...unifiedHunks(unified));
     else if (whole !== null && typeof whole.before === "string" && typeof whole.after === "string" && whole.before.length + whole.after.length <= MAX_WHOLE) patch.push(...hunksOf(whole.before, whole.after));
     if (patch.length === 0) for (const d of diffs) patch.push(...hunksOf(str(d.oldText), str(d.newText)));
-    emit({ type: "result", id: callId, ...resultOf(outputOf(content, u.rawOutput), u.rawOutput), error: status === "failed", ...(patch.length > 0 ? { patch } : {}) });
+    const images = imagesOf(content);
+    emit({ type: "result", id: callId, ...resultOf(outputOf(content, u.rawOutput), u.rawOutput), ...(images.length > 0 ? { images: images.length, imageData: images } : {}), error: status === "failed", ...(patch.length > 0 ? { patch } : {}) });
     emit({ type: "finish", key: callId });
     if (status === "completed") for (const d of diffs) emit({ type: "edited", path: str(d.path) });
     midTurn();

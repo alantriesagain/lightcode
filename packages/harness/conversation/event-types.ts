@@ -207,6 +207,17 @@ export class FinishEvent extends ConversationEvent {
   key = "";
 }
 
+/** One base64 image carried by a tool result. */
+export class ImagePayload {
+  mediaType = "";
+  data = "";
+
+  constructor(mediaType = "", data = "") {
+    this.mediaType = mediaType;
+    this.data = data;
+  }
+}
+
 /** A call's result. */
 export class ResultEvent extends ConversationEvent {
   text = "";
@@ -216,6 +227,10 @@ export class ResultEvent extends ConversationEvent {
   hasSize = false;
   truncated = "";
   patch: PatchHunk[] | null = null;
+  /** Local image files named by the agent for this result. */
+  imagePaths: string[] = [];
+  /** Base64 images the result carried (media type and data). */
+  imageData: ImagePayload[] = [];
 }
 
 /** A file the agent edited. */
@@ -648,6 +663,13 @@ export const decodeEvent = (v: unknown): ConversationEvent | null => {
     e.hasSize = r.size !== undefined;
     e.truncated = str(r.truncated);
     e.patch = r.patch !== undefined ? patchOf(r.patch) : null;
+    e.imagePaths = strs(r.imagePaths);
+    if (Array.isArray(r.imageData)) {
+      for (const v of r.imageData as unknown[]) {
+        const d = isRecord(v) ? (v as { mediaType?: unknown; data?: unknown }) : null;
+        if (d !== null && typeof d.data === "string" && d.data.length > 0) e.imageData.push(new ImagePayload(typeof d.mediaType === "string" ? d.mediaType : "", d.data));
+      }
+    }
     return e;
   }
   if (type === "edited") {

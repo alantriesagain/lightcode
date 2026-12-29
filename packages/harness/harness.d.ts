@@ -83,6 +83,8 @@ declare namespace harness {
      * own, so a plugin refreshes for its clocks, not for the spinner; `text` stands in for its width.
      */
     live?: "spinner";
+    /** A link target the run draws; "" or absent for none. */
+    href?: string;
   }
 
   /** A row: a plain string, or runs on a background. */
@@ -760,7 +762,7 @@ declare namespace harness {
     | { type: "input"; parent?: string; key: string; input: unknown; name?: string }
     | ({ type: "facts"; id: string } & CallFacts)
     | { type: "finish"; parent?: string; key: string }
-    | { type: "result"; id: string; text?: string; images?: number; error?: boolean; size?: number; truncated?: "agent" | "lightcode"; patch?: { oldStart: number; newStart: number; lines: string[] }[] }
+    | { type: "result"; id: string; text?: string; images?: number; imagePaths?: string[]; imageData?: { mediaType: string; data: string }[]; error?: boolean; size?: number; truncated?: "agent" | "lightcode"; patch?: { oldStart: number; newStart: number; lines: string[] }[] }
     | { type: "edited"; path: string }
     | { type: "prompt"; parent?: string; text: string; images?: number; imagePaths?: string[]; notice?: boolean }
     | { type: "notice"; text: string; tone?: "info" | "error" | "command" | "log"; detail?: string; parent?: string; once?: boolean; ifOpen?: boolean }

@@ -17,7 +17,8 @@
     "@lightstart/pty": "link:../../light/packages/pty",
     "@lightstart/tui": "link:../../light/packages/tui",
     "@lightstart/tui-markdown": "link:../../light/packages/tui-markdown",
-    "@lightstart/workspace": "link:../../light/packages/workspace"
+    "@lightstart/workspace": "link:../../light/packages/workspace",
+    "@lightstart/tui-image": "link:../../light/packages/tui-image"
   },
   "devDependencies": {
     "@lightstart/test": "link:../../light/packages/test",

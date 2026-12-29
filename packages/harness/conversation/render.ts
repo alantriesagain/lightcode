@@ -11,12 +11,13 @@
 // width, so a streaming delta re-renders only the block it changed.
 import { palette } from "@lightstart/tui/palette.ts";
 import { stamp, took } from "@lightstart/tui/duration.ts";
-import { Line, Run } from "@lightstart/light/native/tui/lines.ts";
+import { Line, LineImage, Run } from "@lightstart/light/native/tui/lines.ts";
 import { stringWidth } from "@lightstart/light/native/tui/width.ts";
 import { callState, FAILED, RUNNING, STOPPED } from "./calls.ts";
 import { programCounts } from "./command.ts";
 import { clipText, expandTabs, wrap } from "@lightstart/tui/text.ts";
-import { renderMarkdown } from "@lightstart/tui-markdown/markdown.ts";
+import { ImageDraw, renderMarkdown } from "@lightstart/tui-markdown/markdown.ts";
+import { ImageResolver } from "../services/images.ts";
 import { EDIT, Item, NOTICE, PLAN, PROMPT, QUESTION, REQUEST, TEXT, THINKING, TOOL, Turn } from "./model.ts";
 
 /** How many lines of a tool's output an expanded card shows. */
@@ -35,7 +36,72 @@ export class RenderContext {
   stamps = true;
   /** Whether thinking is drawn whole (a subagent's view), instead of its first line until a press opens it (the chat). */
   thinkingWhole = false;
+  /** The Markdown image source of this draw, or null for alt text only (a bare render or a test). */
+  images: ImageResolver | null = null;
 }
+
+const prefixWidth = (runs: Run[]): number => {
+  let w = 0;
+  for (const r of runs) w += stringWidth(r.text);
+  return w;
+};
+
+/** Markdown for `text` drawn with `ctx`'s images, the image use owned by `owner`. */
+const markdownLines = (ctx: RenderContext, owner: Item, text: string, width: number, indent: Run[], fg: string, first: Run[] = []): Line[] => {
+  const images = ctx.images;
+  if (images === null) return renderMarkdown(text, width, indent, fg, first);
+  images.owner = owner;
+  return renderMarkdown(text, width, indent, fg, first, images);
+};
+
+const baseName = (path: string): string => {
+  const at = path.lastIndexOf("/");
+  return at >= 0 ? path.slice(at + 1) : path;
+};
+
+/** Image rows (or a placeholder row) for an app-drawn image, owned by `owner`; nothing without an image resolver. */
+const drawImageRows = (ctx: RenderContext, owner: Item, src: string, alt: string, href: string, prefix: Run[], rest: Run[], width: number, maxRows: number, out: Line[]): void => {
+  const resolver = ctx.images;
+  if (resolver === null || src.length === 0) return;
+  resolver.owner = owner;
+  let available = width - prefixWidth(prefix);
+  if (available < 1) available = 1;
+  const draw: ImageDraw = resolver.image(src, alt, available, maxRows);
+  if (draw.pixels !== null && draw.width > 0 && draw.height > 0) {
+    const cols = draw.width < available ? draw.width : available;
+    let rows = Math.ceil(draw.height / 2);
+    if (rows > maxRows) rows = maxRows;
+    if (rows < 1) rows = 1;
+    for (let r = 0; r < rows; r++) {
+      const l = new Line();
+      const p = r === 0 ? prefix : rest;
+      l.decor = p.length;
+      for (const run of p) l.runs.push(run.restyle(run.text));
+      l.image = new LineImage(draw.pixels, draw.width, draw.height, r, src, href, Math.max(1, cols));
+      out.push(l);
+    }
+    return;
+  }
+  const l = new Line();
+  l.decor = prefix.length;
+  for (const run of prefix) l.runs.push(run.restyle(run.text));
+  const text = draw.text.length > 0 ? draw.text : "[image: " + alt + "]";
+  const at = draw.link.length > 0 ? text.indexOf(draw.link) : -1;
+  const add = (part: string, link: boolean): void => {
+    if (part.length === 0) return;
+    const run = new Run(part, link ? palette.link : palette.dim);
+    run.dim = true;
+    run.href = href;
+    run.target = src;
+    l.runs.push(run);
+  };
+  if (at >= 0) {
+    add(text.slice(0, at), false);
+    add(draw.link, true);
+    add(text.slice(at + draw.link.length), false);
+  } else add(text, false);
+  out.push(l);
+};
 
 const line = (indent: Run[], text: string, fg: string): Line => {
   const l = new Line();
@@ -134,7 +200,10 @@ const toolDetails = (item: Item, ctx: RenderContext, indent: Run[], width: numbe
   const result = item.result;
   if (result !== null && result.text.length > 0) outputLines(result.text, bar, width, result.isError ? palette.bad : palette.dim, out, max);
   else if (result === null && item.partial.length > 0) outputLines(item.partial, bar, width, palette.dim, out, max);
-  void ctx;
+  if (result !== null && result.imagePaths.length > 0) {
+    const rest = indent.concat([new Run("    ", "")]);
+    for (const path of result.imagePaths) drawImageRows(ctx, item, path, baseName(path), "", bar, rest, width, 20, out);
+  }
 };
 
 /** A call's output and change, at most this many lines on its own page. */
@@ -167,7 +236,7 @@ export const itemLines = (item: Item, ctx: RenderContext, indent: Run[], width: 
   if (ctx.thinkingWhole) key += "|whole";
   if (label === undefined && item.cacheRev === item.rev && item.cacheWidth === width && item.cacheIndent === key) return item.cache;
   const out: Line[] = [];
-  if (item.kind === TEXT) pushAll(out, renderMarkdown(item.text, width, indent, palette.messageFg, label ?? []));
+  if (item.kind === TEXT) pushAll(out, markdownLines(ctx, item, item.text, width, indent, palette.messageFg, label ?? []));
   else if (item.kind === THINKING) {
     // Words only: a size alone says nothing worth a line.
     const words = item.text.trim();
@@ -185,7 +254,7 @@ export const itemLines = (item: Item, ctx: RenderContext, indent: Run[], width: 
         l.runs[l.runs.length - 1].italic = true;
         l.tag = item;
         out.push(l);
-        if (item.expanded) pushAll(out, renderMarkdown(words, width, indent.concat([new Run("  ", "")]), palette.dim));
+        if (item.expanded) pushAll(out, markdownLines(ctx, item, words, width, indent.concat([new Run("  ", "")]), palette.dim));
       }
     }
   } else if (item.kind === TOOL) {
@@ -221,20 +290,20 @@ export const itemLines = (item: Item, ctx: RenderContext, indent: Run[], width: 
     // A side question (/btw) and its answer, apart from the conversation.
     pushAll(out, wrap([new Run(item.text, palette.promptFg)], width, indent.concat([new Run("btw ", palette.dim)]), indent.concat([new Run("    ", "")]), ""));
     const answer = item.detail.length > 0 ? item.detail : "…";
-    pushAll(out, renderMarkdown(answer, width, indent.concat([new Run("  │ ", palette.dim)]), item.state === "failed" ? palette.bad : item.done ? "" : palette.dim));
+    pushAll(out, markdownLines(ctx, item, answer, width, indent.concat([new Run("  │ ", palette.dim)]), item.state === "failed" ? palette.bad : item.done ? "" : palette.dim));
     if (out.length > 0) out[0].tag = item;
   } else if (item.kind === NOTICE) {
     const fg = item.tone === "error" ? palette.bad : palette.dim;
     const mark = item.tone === "command" ? "› " : item.tone === "log" ? "log " : "· ";
     pushAll(out, wrap([new Run(item.text, fg)], width, indent.concat([new Run(mark, fg)]), indent.concat([new Run("  ", "")]), ""));
-    if (item.detail.length > 0 && (item.expanded || item.tone === "error")) pushAll(out, renderMarkdown(item.detail, width, indent.concat([new Run("  ", "")]), palette.dim));
+    if (item.detail.length > 0 && (item.expanded || item.tone === "error")) pushAll(out, markdownLines(ctx, item, item.detail, width, indent.concat([new Run("  ", "")]), palette.dim));
     if (out.length > 0) out[0].tag = item;
   } else if (item.kind === REQUEST) {
     const l = line(indent, item.category === PLAN ? "◆ Plan ready for your approval" : "◆ " + ctx.agent + " asks", palette.warn);
     l.runs[l.runs.length - 1].bold = true;
     if (item.state !== "open") l.add("  " + (item.state === "cancelled" ? "withdrawn" : item.state), palette.dim);
     out.push(l);
-    if (item.category === PLAN && item.text.length > 0) pushAll(out, renderMarkdown(item.text, width, indent.concat([new Run("│ ", palette.warn)]), ""));
+    if (item.category === PLAN && item.text.length > 0) pushAll(out, markdownLines(ctx, item, item.text, width, indent.concat([new Run("│ ", palette.warn)]), ""));
     for (const q of item.questions) {
       pushAll(out, wrap([new Run(q.question, "")], width, indent.concat([new Run("  ", "")]), indent.concat([new Run("  ", "")]), ""));
       for (const o of q.options) pushAll(out, wrap([new Run(o.label + (o.description.length > 0 ? " · " + o.description : ""), palette.dim)], width, indent.concat([new Run("    • ", palette.dim)]), indent.concat([new Run("      ", "")]), ""));
@@ -402,6 +471,12 @@ export const turnLines = (turn: Turn, ctx: RenderContext, width: number): Line[]
     const lines = promptLines(sender.length > 0 ? messageBody(prompt.text) : prompt.text, width, ctx.stamps ? turn.at : 0, sender);
     if (prompt.imagePaths.length > 0) for (const l of lines) l.tag = new PromptImages(prompt.imagePaths);
     for (const l of lines) out.push(l);
+    if (prompt.imagePaths.length > 0) {
+      const indent = [new Run("  ", "")];
+      for (const path of prompt.imagePaths) {
+        if (path.length > 0) drawImageRows(ctx, prompt, path, baseName(path), "", indent, indent, width, 12, out);
+      }
+    }
     if (prompt.images > 0 && prompt.imagePaths.length === 0) out.push(line([new Run("  ", "")], prompt.images === 1 ? "[1 image]" : "[" + String(prompt.images) + " images]", palette.dim));
   } else if (!turn.notes) out.push(line([], "◇ " + ctx.agent + " continued on its own", palette.dim));
   const indent: Run[] = [];

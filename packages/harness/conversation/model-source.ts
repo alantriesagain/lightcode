@@ -8,6 +8,7 @@ import { Conversation } from "./conversation.ts";
 import { ChatModel } from "./model.ts";
 import { RenderContext } from "./render.ts";
 import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
+import { ImageResolver, imageService } from "../services/images.ts";
 
 /** What holds the conversation a source draws: an app may replace the conversation (another folder opened), so a source asks each time. */
 export abstract class ConversationHolder {
@@ -17,6 +18,9 @@ export abstract class ConversationHolder {
 export abstract class ModelSource extends LineSource {
   readonly holder: ConversationHolder;
   readonly ctx = new RenderContext();
+  /** Called when an image this source draws arrived (the view refreshes). */
+  onImageChange: (() => void) | null = null;
+  protected imageResolver: ImageResolver | null = null;
   protected lines: Line[] = [];
   private model: ChatModel | null = null;
   private version = -1;
@@ -49,7 +53,31 @@ export abstract class ModelSource extends LineSource {
     this.width = width;
     this.ctx.folder = conversation.folder;
     this.ctx.agent = conversation.agent.name();
+    this.prepareImages(conversation.folder);
     this.rebuild(model, width);
+  }
+
+  /** Set up this source's Markdown image resolver for the folder; the default starts decodes as it draws. */
+  protected prepareImages(folder: string): void {
+    const service = imageService();
+    if (service === null) {
+      this.imageResolver = null;
+      this.ctx.images = null;
+      return;
+    }
+    if (this.imageResolver === null || this.imageResolver.service !== service) {
+      this.imageResolver = new ImageResolver(service);
+      this.imageResolver.onChange = () => {
+        this.invalidate();
+        const fn = this.onImageChange;
+        if (fn !== null) fn();
+      };
+    }
+    this.imageResolver.folder = folder;
+    this.imageResolver.allowRequests = true;
+    this.imageResolver.onUse = null;
+    this.imageResolver.owner = null;
+    this.ctx.images = this.imageResolver;
   }
 
   /** The lines for `model` at `width`, into `lines` or the source's own rows. */

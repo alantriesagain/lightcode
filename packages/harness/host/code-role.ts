@@ -12,6 +12,11 @@ export abstract class CodeRole {
   /** Show `path` (folder-relative) with its changes against the compare base. */
   open(_path: string): void {}
 
+  /** Show `path` (folder-relative) with its changes, scrolled to `line` (1-based; 0 for its top). */
+  openAt(path: string, _line: number): void {
+    this.open(path);
+  }
+
   /** Show `path` as `commit` changed it. */
   openCommit(_commit: Commit, _path: string, _mark: string): void {}
 

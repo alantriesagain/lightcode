@@ -7,11 +7,11 @@ import { PromptHistory } from "../conversation/history.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
 import { ScreenController } from "../screen/screen.ts";
 import { FolderController } from "@lightstart/workspace/folder.ts";
-import { spawn } from "node:child_process";
-import { readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Roles } from "./roles.ts";
 import { SessionController } from "./session.ts";
+import { openPathWithSystem, openUrlWithSystem } from "../chat/links.ts";
+import { pruneImageDir } from "../services/images.ts";
 
 export class HostChat extends ChatHost {
   readonly session: SessionController;
@@ -85,33 +85,19 @@ export class HostChat extends ChatHost {
 
   /** Remove pastes in `dir` older than 30 days. */
   private prunePastes(dir: string): void {
-    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    let names: string[] = [];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      const path = join(dir, name);
-      try {
-        const st = statSync(path);
-        if (st.isFile() && st.mtimeMs < cutoff) unlinkSync(path);
-      } catch {
-        continue;
-      }
-    }
+    pruneImageDir(dir);
+  }
+
+  override openUrl(url: string): void {
+    if (!/^(?:https?|mailto):/i.test(url)) return;
+    openUrlWithSystem(url, (text: string) => this.screenController.tell(text));
+  }
+
+  override openFile(path: string, line: number): void {
+    this.roles.code.openAt(path, line);
   }
 
   override openPath(path: string): void {
-    const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-    const args = process.platform === "win32" ? ["/c", "start", "", path] : [path];
-    try {
-      const child = spawn(command, args, { stdio: "ignore", detached: true });
-      child.on("error", () => {});
-      child.unref();
-    } catch {
-      // The image does not open: nothing to say about it.
-    }
+    openPathWithSystem(path);
   }
 }

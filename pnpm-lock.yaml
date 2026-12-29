@@ -35,6 +35,9 @@ importers:
       '@lightstart/tui':
         specifier: link:light/packages/tui
         version: link:light/packages/tui
+      '@lightstart/tui-image':
+        specifier: link:light/packages/tui-image
+        version: link:light/packages/tui-image
       '@lightstart/tui-markdown':
         specifier: link:light/packages/tui-markdown
         version: link:light/packages/tui-markdown

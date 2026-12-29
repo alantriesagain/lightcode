@@ -24,6 +24,10 @@ export abstract class ChatHost extends ConversationHolder {
   abstract history(): PromptHistory;
   /** Open a file with the system's viewer (a prompt's "[Image #N]" chip pressed). */
   abstract openPath(path: string): void;
+  /** Open an http, https or mailto link with the system's opener; any other scheme is refused. */
+  abstract openUrl(url: string): void;
+  /** Show a file (folder-relative) in the code column at `line` (1-based; 0 for its top). */
+  openFile(_path: string, _line: number): void {}
   /** The clipboard's image written to a file, answering its path; "" for none. */
   pasteImage(): string {
     return "";

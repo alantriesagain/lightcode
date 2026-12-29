@@ -14,6 +14,7 @@ import { Bridge, OK } from "@lightstart/plugins/engine.ts";
 import { cells } from "../api/values.ts";
 import { PANEL_SLOTS, slotOf } from "./slots.ts";
 import { renderMarkdown } from "@lightstart/tui-markdown/markdown.ts";
+import { ImageResolver, imageService } from "../services/images.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 
 /** Rows fetched per call into JS. */
@@ -47,6 +48,7 @@ interface RunFields {
   italic?: unknown;
   underline?: unknown;
   live?: unknown;
+  href?: unknown;
   runs?: unknown;
 }
 
@@ -65,6 +67,7 @@ export const runOf = (v: unknown): Run => {
   r.italic = f.italic === true;
   r.underline = f.underline === true;
   r.live = f.live === "spinner" ? "spinner" : "";
+  r.href = text(f.href);
   return r;
 };
 
@@ -144,7 +147,13 @@ export class JsRows extends LineSource {
 /** A text a plugin shows in the code column, rendered as the chat renders markdown, at the width the view has. */
 export class MarkdownRows extends LineSource {
   readonly text: string;
+  /** The folder relative image paths resolve against (the session's folder). */
+  folder = "";
+  /** Called when an image this page draws changed (the view refreshes). */
+  onChange: (() => void) | null = null;
+  private images: ImageResolver | null = null;
   private width = -1;
+  private builtFolder = "";
   private lines: Line[] = [];
 
   constructor(text: string) {
@@ -152,10 +161,30 @@ export class MarkdownRows extends LineSource {
     this.text = text;
   }
 
+  private resolver(): ImageResolver | null {
+    const service = imageService();
+    if (service === null) return null;
+    if (this.images === null || this.images.service !== service) {
+      const resolver = new ImageResolver(service);
+      resolver.onChange = () => {
+        this.width = -1;
+        this.lines = [];
+        const fn = this.onChange;
+        if (fn !== null) fn();
+      };
+      this.images = resolver;
+    }
+    this.images.folder = this.folder;
+    this.images.allowRequests = true;
+    this.images.owner = null;
+    return this.images;
+  }
+
   override prepare(width: number): void {
-    if (width === this.width) return;
+    if (width === this.width && this.folder === this.builtFolder) return;
     this.width = width;
-    this.lines = renderMarkdown(this.text.replace(/\s+$/, ""), Math.max(1, width - 1), [new Run(" ", "")], palette.messageFg);
+    this.builtFolder = this.folder;
+    this.lines = renderMarkdown(this.text.replace(/\s+$/, ""), Math.max(1, width - 1), [new Run(" ", "")], palette.messageFg, [], this.resolver());
   }
 
   count(): number {

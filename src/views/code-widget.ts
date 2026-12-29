@@ -11,7 +11,7 @@ import { Column } from "@lightstart/harness/screen/contributions.ts";
 import { CodeTarget } from "../code/target.ts";
 import { Latest } from "@lightstart/lib/timing.ts";
 import { Commit } from "@lightstart/workspace/git-log.ts";
-import { LineSource } from "@lightstart/light/native/tui/lines.ts";
+import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
 import { AgentSource } from "../code/agent-source.ts";
 import { CallSource } from "../code/call-source.ts";
 import { CodePane } from "../code/code-view.ts";
@@ -22,6 +22,10 @@ import { current } from "@lightstart/harness/current.ts";
 import { computed } from "@lightstart/light/signals";
 import { Binder } from "@lightstart/kernel/actions.ts";
 import { type KeyEvent } from "@lightstart/light/native/tui";
+import { MarkdownRows } from "@lightstart/harness/runtime/views.ts";
+import { followLink, openPathWithSystem, openUrlWithSystem } from "@lightstart/harness/chat/links.ts";
+import { hrefAt, targetAt } from "@lightstart/tui/line-view.ts";
+import { imageService } from "@lightstart/harness/services/images.ts";
 
 export class CodeWidget extends CodeTarget {
   readonly pane = new CodePane();
@@ -77,8 +81,13 @@ export class CodeWidget extends CodeTarget {
     const description = agentDescription(item);
     const source = new AgentSource(host, id);
     const pane = new CodePane();
+    source.onImageChange = () => pane.view.refresh();
     pane.showAgent(source, "Agent · " + type + (description.length > 0 ? ": " + description : ""), agentStatus(item) === "running");
-    pane.onPress = (index: number) => this.toggle(pane, index);
+    pane.onPress = (index: number, column: number) => {
+      const line = pane.view.lineAt(index);
+      if (this.pressLine(line, column)) return;
+      this.toggle(pane, index);
+    };
     host.note("agent " + id);
     this.tabs.open(new CodeTab(id, description.length > 0 ? type + ": " + description : type, true, pane, source, "agent"));
   }
@@ -105,8 +114,12 @@ export class CodeWidget extends CodeTarget {
     const summary = toolSummary(item, ctx).replace(/\s+/g, " ");
     const source = new CallSource(host, id);
     const pane = new CodePane();
+    source.onImageChange = () => pane.view.refresh();
     pane.showAgent(source, item.name + (summary.length > 0 ? " · " + summary : ""), false);
-    pane.onPress = null;
+    pane.onPress = (index: number, column: number) => {
+      const line = pane.view.lineAt(index);
+      this.pressLine(line, column);
+    };
     host.note("call " + id);
     this.tabs.open(new CodeTab(id, item.name, true, pane, source, "call"));
   }
@@ -128,9 +141,46 @@ export class CodeWidget extends CodeTarget {
   }
 
   override openView(source: LineSource, title: string, onPress: ((row: number) => void) | null): void {
-    this.pane.showAgent(source, title, false);
-    this.pane.onPress = onPress;
+    const pane = this.pane;
+    if (source instanceof MarkdownRows) {
+      source.folder = current.folder.workspace.folder;
+      source.onChange = () => pane.view.refresh();
+    }
+    pane.showAgent(source, title, false);
+    if (source instanceof MarkdownRows) {
+      pane.onPress = (index: number, column: number) => {
+        const line = pane.view.lineAt(index);
+        this.pressLine(line, column);
+      };
+    } else pane.onPress = onPress === null ? null : (index: number) => onPress(index);
     this.tabs.show(0);
+  }
+
+  /** A press on a link or image drawn in the code column: follow the link or open the image file. */
+  private pressLine(line: Line | null, column: number): boolean {
+    if (line === null) return false;
+    const href = hrefAt(line, column);
+    if (href.length > 0) {
+      this.followLink(href);
+      return true;
+    }
+    const target = targetAt(line, column);
+    if (target.length === 0) return false;
+    const service = imageService();
+    if (service === null) return false;
+    const path = service.press(target, current.folder.workspace.folder);
+    if (path.length > 0) openPathWithSystem(path);
+    return true;
+  }
+
+  /** Follow a link drawn in a Markdown page shown in the code column. */
+  private followLink(href: string): void {
+    followLink(href, {
+      openUrl: (url: string) => openUrlWithSystem(url, (text: string) => current.screen.tell(text)),
+      openFile: (path: string, line: number) => this.openAt(path, line),
+      folder: () => current.folder.workspace.folder,
+      tell: (text: string) => current.screen.tell(text),
+    });
   }
 
   /** The pane of the tab shown (Code's when it is). Item tabs each have one. */
@@ -171,6 +221,10 @@ export class CodeWidget extends CodeTarget {
     this.load(path);
   }
 
+  override openAt(path: string, line: number): void {
+    this.load(path, line);
+  }
+
   override openCommit(commit: Commit, path: string, mark: string): void {
     this.loadCommit(commit, path, mark);
   }
@@ -191,8 +245,8 @@ export class CodeWidget extends CodeTarget {
     return this.pane.position();
   }
 
-  /** Show `path` with its changes against the base; a later call wins over one still loading. */
-  async load(path: string): Promise<void> {
+  /** Show `path` with its changes against the base, scrolled to `line` when given; a later call wins over one still loading. */
+  async load(path: string, line = 0): Promise<void> {
     const folder = current.folder;
     const screen = current.screen;
     const ticket = this.loads.next();
@@ -205,6 +259,7 @@ export class CodeWidget extends CodeTarget {
     const file = await loadCode(folder.workspace.repo, folder.workspace.folder, path, mark === "U", folder.base.peek().base);
     if (!this.loads.is(ticket)) return;
     this.pane.show(file, folder.markOf(path));
+    if (line > 0) this.pane.showLine(line);
     current.host.note("code " + path + " hunks=" + String(file.hunks.length));
     screen.shown.value = file;
   }

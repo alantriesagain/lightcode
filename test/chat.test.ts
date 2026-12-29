@@ -11,17 +11,108 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModel, Item, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
+import { ChatModel, Item, NOTICE, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
 import { itemLines, RenderContext, turnLines } from "@lightstart/harness/conversation/render.ts";
 import { stamp } from "@lightstart/tui/duration.ts";
 import { findCall } from "@lightstart/harness/conversation/calls.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
-import { Line } from "@lightstart/light/native/tui/lines.ts";
+import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
+import { ChatPane } from "@lightstart/harness/chat/chat-pane.ts";
+import { ChatHost } from "@lightstart/harness/chat/host.ts";
+import { ChatTarget, ToolsTarget } from "@lightstart/harness/chat/roles.ts";
+import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { PromptHistory } from "@lightstart/harness/conversation/history.ts";
+import { ScreenController } from "@lightstart/harness/screen/screen.ts";
+import { MarkdownRows } from "@lightstart/harness/runtime/views.ts";
+import { parseFileHref } from "@lightstart/harness/chat/links.ts";
+import { Kernel } from "@lightstart/kernel/kernel.ts";
+import { DEFAULT_STYLE, TRoot, frames, layout, mount } from "@lightstart/light/native/tui";
 import { budget, done, eq, ok } from "@lightstart/test/assert.ts";
+import { until } from "./support/until.ts";
 import { contentText, projectDir, rec, str } from "./support/claude-records.ts";
 import { registerLanguages } from "@lightstart/highlight/languages.ts";
 
 registerLanguages();
+
+
+class LinkTestHost extends ChatHost {
+  readonly conversation: Conversation;
+  readonly urls: string[] = [];
+  readonly files: string[] = [];
+  readonly kernelController = new Kernel();
+  readonly screenController = new ScreenController(this.kernelController, "chat");
+
+  constructor(folder = "") {
+    super();
+    this.conversation = new Conversation(folder);
+  }
+
+  override current(): Conversation {
+    return this.conversation;
+  }
+
+  override viewer(): Conversation | null {
+    return null;
+  }
+
+  override screen(): ScreenController {
+    return this.screenController;
+  }
+
+  override kernel(): Kernel {
+    return this.kernelController;
+  }
+
+  override chat(): ChatTarget {
+    return new ChatTarget();
+  }
+
+  override tools(): ToolsTarget {
+    return new ToolsTarget();
+  }
+
+  override openCall(_id: string): void {}
+
+  override paths(): string[] {
+    return [];
+  }
+
+  override history(): PromptHistory {
+    return new PromptHistory("");
+  }
+
+  override openPath(_path: string): void {}
+
+  override openUrl(url: string): void {
+    this.urls.push(url);
+  }
+
+  override openFile(path: string, line: number): void {
+    this.files.push(path + ":" + String(line));
+  }
+}
+
+class LinkLines extends LineSource {
+  readonly rows: Line[] = [];
+
+  count(): number {
+    return this.rows.length;
+  }
+
+  line(index: number, _width: number): Line {
+    return index >= 0 && index < this.rows.length ? this.rows[index] : new Line();
+  }
+}
+
+const linkLine = (text: string, href: string, tag: unknown = null): Line => {
+  const l = new Line();
+  l.add(text, "");
+  const r = l.add("link", "cyan");
+  r.href = href;
+  l.add(" end", "");
+  l.tag = tag;
+  return l;
+};
 
 const fixtures = join(process.cwd(), "test", "fixtures");
 const golden = join(process.cwd(), "test", "golden");
@@ -286,6 +377,141 @@ const main = async (): Promise<void> => {
     const ms = Date.now() - t0;
     ok("5000 deltas in batches of 16, reduced and re-rendered after each (" + String(lines > 100) + ")", lines > 100);
     ok("in budget (under 3 s)", ms < budget(3000));
+  }
+
+
+  {
+    // A press on a link follows it: web and mail open with the system's opener, a file opens in
+    // the code column at its line, a press beside it does nothing and a link wins over the line's toggle.
+    const host = new LinkTestHost();
+    const lines = new LinkLines();
+    const href = "https://example.com/docs?q=1&x=2";
+    lines.rows.push(linkLine("see ", href));
+    lines.rows.push(linkLine("mail ", "mailto:someone@example.com"));
+    const item = new Item(NOTICE, "toggle-link");
+    lines.rows.push(linkLine("toggle ", "https://example.com/toggle", item));
+    lines.rows.push(linkLine("bad ", "file:///etc/passwd"));
+    lines.rows.push(linkLine("js ", "javascript:alert(1)"));
+    lines.rows.push(linkLine("frag ", "#section"));
+    eq("file link suffixes :12, :12:3 and #L12 give the line", [parseFileHref("a.ts:12").line, parseFileHref("a.ts:12:3").line, parseFileHref("a.ts#L12").line, parseFileHref("a.ts:12:3").path].join(" "), "12 12 12 a.ts");
+    const pane = new ChatPane(host);
+    const root = new TRoot();
+    mount(pane, root);
+    pane.view.setSource(lines);
+    pane.view.refresh();
+    frames.flush();
+    layout(root, 80, 24, DEFAULT_STYLE);
+    const at = (row: number, word: string): number => {
+      const line = lines.rows[row];
+      let col = 0;
+      for (const r of line.runs) {
+        const found = r.text.indexOf(word);
+        if (found >= 0) return col + found + (word === "link" ? 1 : 0);
+        col += r.text.length;
+      }
+      return 0;
+    };
+    pane.view.press(0, at(0, "link"));
+    eq("a press on a web link opens the exact URL", host.urls.join("|"), href);
+    pane.view.press(0, 0);
+    eq("a press beside the link does not open it", String(host.urls.length), "1");
+    pane.view.press(1, at(1, "link"));
+    eq("a mailto link opens with the system's opener", host.urls[1], "mailto:someone@example.com");
+    pane.view.press(2, at(2, "link"));
+    ok("a link on a toggling line opens without toggling", host.urls[2] === "https://example.com/toggle" && !item.expanded);
+    pane.view.press(2, 0);
+    ok("pressing the toggling line beside the link still toggles it", item.expanded);
+    pane.view.press(3, at(3, "link"));
+    pane.view.press(4, at(4, "link"));
+    pane.view.press(5, at(5, "link"));
+    eq("file:, javascript: and a bare fragment open nothing", String(host.urls.length) + " " + String(host.files.length), "3 0");
+  }
+
+  {
+    // A file link resolves against the session's folder and shows the file in the code column at its line,
+    // in the chat and in a Markdown page; a missing file says so.
+    mkdirSync(join(folder, "src"), { recursive: true });
+    writeFileSync(join(folder, "src", "target.txt"), Array.from({ length: 100 }, (_, i) => "line " + String(i + 1)).join("\n") + "\n");
+    writeFileSync(join(folder, "src", "second.txt"), Array.from({ length: 100 }, (_, i) => "second " + String(i + 1)).join("\n") + "\n");
+    writeFileSync(join(folder, "root.txt"), Array.from({ length: 100 }, (_, i) => "root " + String(i + 1)).join("\n") + "\n");
+    writeFileSync(join(folder, "src", "two words.txt"), "one\n");
+    fresh();
+    receive({ type: "user", message: { role: "user", content: "go" } });
+    receive({
+      type: "assistant",
+      message: {
+        id: "links-1",
+        content: [{ type: "text", text: "See [relative](src/target.txt:60), [absolute](" + folder + "/src/target.txt#L80) and [missing](src/nope.txt). [bare](root.txt:50) [escaped](src/two%20words.txt)" }],
+      },
+    });
+    c.changed();
+    const root = new TRoot();
+    w.shell.resize(160);
+    mount(w.shell, root);
+    frames.flush();
+    layout(root, 160, 30, DEFAULT_STYLE);
+    const pane = w.chat.pane;
+    pane.source.invalidate();
+    pane.view.refresh();
+    frames.flush();
+    layout(root, 160, 30, DEFAULT_STYLE);
+    pane.source.prepare(pane.view.cols);
+    const find = (needle: string): { row: number; col: number } => {
+      for (let i = 0; i < pane.source.count(); i++) {
+        const line = pane.source.line(i, pane.view.cols);
+        let col = 0;
+        for (const r of line.runs) {
+          if (r.href.includes(needle)) return { row: i, col: col + 1 };
+          col += r.text.length;
+        }
+      }
+      return { row: -1, col: 0 };
+    };
+    const relative = find("target.txt:60");
+    ok("the relative file link is drawn as a link", relative.row >= 0);
+    pane.view.press(relative.row, relative.col);
+    await until(() => w.code.pane.path.peek() === "src/target.txt");
+    await frames.flush();
+    ok("a relative file link with :60 opens the file in the code column at line 60", w.code.pane.position().includes("L60"));
+    const absolute = find("target.txt#L80");
+    pane.view.press(absolute.row, absolute.col);
+    await until(() => w.code.pane.position().includes("L80"));
+    ok("an absolute file link with #L80 goes to line 80", w.code.pane.path.peek() === "src/target.txt" && w.code.pane.position().includes("L80"));
+    const bare = find("root.txt:50");
+    ok("a file and line with no folder is drawn as a link", bare.row >= 0);
+    pane.view.press(bare.row, bare.col);
+    await until(() => w.code.pane.path.peek() === "root.txt");
+    ok("it opens the file at its line", w.code.pane.position().includes("L50"));
+    const escaped = find("two%20words");
+    pane.view.press(escaped.row, escaped.col);
+    await until(() => w.code.pane.path.peek() === "src/two words.txt");
+    eq("a percent-encoded path opens its file", w.code.pane.path.peek(), "src/two words.txt");
+    const missing = find("nope.txt");
+    pane.view.press(missing.row, missing.col);
+    eq("a missing file link says so", w.host.screen.message.peek(), "no such file: src/nope.txt");
+    // The code column's Markdown page follows a link the same way.
+    w.host.roles.code.openView(new MarkdownRows("Open [second](src/second.txt:70)."), "Page", null);
+    const page = w.code.pane.view.source as MarkdownRows;
+    page.prepare(60);
+    let pageRow = -1;
+    let pageCol = 0;
+    for (let i = 0; i < page.count(); i++) {
+      const line = page.line(i, 60);
+      let col = 0;
+      for (const r of line.runs) {
+        if (r.href === "src/second.txt:70") {
+          pageRow = i;
+          pageCol = col + 1;
+          break;
+        }
+        col += r.text.length;
+      }
+      if (pageRow >= 0) break;
+    }
+    ok("the Markdown page draws its file link", pageRow >= 0);
+    w.code.pane.onPress?.(pageRow, pageCol);
+    await until(() => w.code.pane.path.peek() === "src/second.txt");
+    ok("a press on a link in the Markdown page opens the file at its line", w.code.pane.position().includes("L70"));
   }
 
   closeLightcode(w);
