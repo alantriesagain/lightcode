@@ -21,6 +21,7 @@ export const AGENT_SLOTS = [
   "sideQuestion",
   "toAgentPart",
   "restartAtTurnEnd",
+  "refreshModels",
 ];
 
 /** `name`'s place in `slots`. */

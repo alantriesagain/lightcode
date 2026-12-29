@@ -434,7 +434,10 @@ user answered, `resume(id, drawn)`, `reset` (/new), `setMode`, `setModel`, `setE
 history, `withdraw` for the messages queued that the user takes back (↑ in an empty composer: a
 `withdrawn` event gives back those not yet taken up) and `sideQuestion(question)` for /btw (`aside`
 events show it and its answer, kept out of the conversation). `choices` says what it offers from the start (`anyModel` for an agent that takes any model
-name, as Claude Code takes its aliases). The plugin starts its agent's CLI with `api.process.spawn`
+name, as Claude Code takes its aliases); a model may carry its own `efforts`, which `api.agent.choices()`
+then answers while it is the one chosen ([] for a model that takes none). An agent that says its models
+only when asked has `refreshModels()`, called as a list of them opens (`api.agent.refreshModels()`): it
+asks when what it knows is old and gives the answer in a `choices` event. The plugin starts its agent's CLI with `api.process.spawn`
 (without Claude Code's `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`, as every agent lightcode starts),
 writes to it, and reads the agent's files with `api.fs` (a transcript's window, a sessions folder).
 
@@ -478,7 +481,10 @@ entry, with the command that starts it in ACP mode:
 Four agents ship by default: `opencode`, `dsh` (`dsh --profile acp`, the DeepSeek Harness,
 installed with `npm install -g @deepseek-ai/dsh`), `light-agent`, lightcode's own agent, served by
 the running binary (`{lightcode}` in an entry's commands is its path): `lightcode --light-agent` speaks
-ACP on stdio, and its side commands answer the entry's `tools`, `skills`, `sessions` and `forget`,
+ACP on stdio, and its side commands answer the entry's `tools`, `skills`, `sessions` and `forget`
+(an entry's `models` command prints an id a line, each followed by a JSON object with its `name` and
+`variants`, the efforts, when it has more to say: `opencode models --verbose`; the pickers of a Task
+target read it),
 and `codex`, OpenAI Codex through lightcode's own bridge: `{lightcode} --codex-acp` speaks ACP on
 stdio and runs `codex app-server` from PATH (or `$LIGHTCODE_CODEX`, or `--codex <program>`); its
 `forget` command is `["codex", "delete", "{session}"]`, its `sessions`, `tools` and `skills` are
@@ -614,8 +620,9 @@ command>`) and needs no VM. A VM run goes through `<script> ssh --forward-proxy 
 command>`, and before the first such run lightcode starts the box with the session's folder and
 `projects`; a box running with another project list fails the run with the box's message. The VM
 stops `box.idleMinutes` (10 by default) after its last run ends, through `<script> down --if-idle`.
-The `box` status segment says `boxed: bwrap`, `boxed: vm` or `boxed: mixed` when the targets differ,
-and `unboxed` (in the warning color) when any target is unboxed or no box is configured. The run
+The subagents row of the status bar says `boxed` or `unboxed` (in the warning color), and the `box`
+status segment says the kind, `boxed: bwrap`, `boxed: vm`, `boxed: container` or `boxed: mixed`
+when the targets differ, and `unboxed` when any target is unboxed or no box is configured. The run
 starts that entry in the session's folder,
 streams its thought, words, calls, plans and diffs under the Task call, puts
 its permission asks in the request panel under the call, marks the call in the Agents tab, and
@@ -898,10 +905,10 @@ phase, the agent's events) and the screen as it was.
 | `agents` | the Agents tab of the tools column: the session's subagents, one's steps shown in the code column | | |
 | `skills` | the Skills tab of the files column: the agent's skills by where each comes from, with what each is for and its runs this session; the session's skill runs above them, live; Enter or a press shows a skill's SKILL.md in the code column, rendered as markdown, and puts what calls it in the composer, `v` goes to the file; each skill called by a slash is a command, completed above the composer; `/skills` | | |
 | `changes` | the changes strip of the band, under the code column; `[ ]`, Alt+↑↓ | | |
-| `status` | the session table under the chat and the calls' under the tools column, their segments and command cells | `separator`, `lines`, `toolsLines` | |
-| `models` | F5, `/model`, `/effort`, the `model` segment | `list` (Claude Code's), `agents` (another agent's, by id), `effort` (`default`, by `providers`, by `models`) | the model chosen, by agent; the effort chosen, by model, provider and overall |
-| `claude` | Claude Code as the agent: its CLI over stream-json, its records read into the conversation, its transcripts resumed and listed, its status line data, its skills (from disk before it starts); `/subagents` (Claude Code's own, lightcode's Task, or both) | `id`, `projects`, `configDir`, `keepSubagents` | the subagents in use: the mode and its model |
-| `acp` | the agents spoken to over ACP, opencode, the DeepSeek Harness and Codex by default: their session, started with lightcode, their turns, calls, diffs, todo lists, subagents, permissions, model, effort and mode (config options), and sessions; lightcode's MCP server offered to them; `Task`, `TaskStop` and `SendMessage`, subagents over configured ACP targets, in the foreground or background | `agents`, `tasks` | sessions made and not written to, deleted when left |
+| `status` | the session table under the chat and the calls' under the tools column, their segments and command cells: the right block after a spacer lines up on every row, narrow bars drop detail in order until the middle column keeps 24 cells, and a press acts on the segment under the pointer | `separator`, `lines`, `toolsLines` | |
+| `models` | F5, `/model`, `/effort`, the `model` segment (its press opens a list of the agent's models, the config's first) | `list` (Claude Code's favorites), `agents` (another agent's, by id), `effort` (`default`, by `providers`, by `models`) | the model chosen, by agent; the effort chosen, by model, provider and overall |
+| `claude` | Claude Code as the agent: its CLI over stream-json, its records read into the conversation, its transcripts resumed and listed, its status line data, its skills (from disk before it starts); `/subagents` (Claude Code's own, lightcode's Task, or both) and the subagents row's label, model and effort | `id`, `projects`, `configDir`, `keepSubagents` | the subagents in use: the mode and its model; the models the CLI listed last |
+| `acp` | the agents spoken to over ACP, opencode, the DeepSeek Harness and Codex by default: their session, started with lightcode, their turns, calls, diffs, todo lists, subagents, permissions, model, effort and mode (config options), and sessions; lightcode's MCP server offered to them; `Task`, `TaskStop` and `SendMessage`, subagents over configured ACP targets, in the foreground or background; the targets and box status segments | `agents`, `tasks` | sessions made and not written to, deleted when left; the model and effort chosen for each target; the models each agent listed last |
 | `ask` | lightcode's tools for an agent without its own: `AskUser` (questions in the request panel), `PresentPlan` (a plan to approve, leaving plan mode) | `names` | |
 | `note` | the session's journal: the `Note` tool records a decision and why, a finding, an outcome, a blocker, or what the user asked to remember, one short note per call; `/note <text>` keeps the user's own note under the `user` tag | | |
 | `folders` | `/add-folder [path]` adds a folder the agent may write in (a `~` expanded, a relative path from the session's first folder) and says the agent gets it when its turn ends; with no path it lists the session's folders | | |

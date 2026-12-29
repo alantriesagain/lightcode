@@ -310,6 +310,8 @@ declare namespace harness {
   interface AgentOption {
     value: string;
     name: string;
+    /** For a model of an agent that takes any: the efforts it takes ([] for none), left out when the agent does not say. */
+    efforts?: string[];
   }
 
   /** A session as an agent lists it. */
@@ -661,6 +663,8 @@ declare namespace harness {
      * made at its start.
      */
     restartAtTurnEnd?(): void;
+    /** A list of its models is about to be shown: ask the agent again when what is known is old, a `choices` event bringing the answer. */
+    refreshModels?(): void;
     /** Forget the session (a new one starts on the next message). */
     reset?(): void;
     /** Read the part of the session before the part shown, and apply all of it again (the conversation's model is a new one); false when there is none. */
@@ -734,7 +738,7 @@ declare namespace harness {
     /** The agent compacted its context: what it held, the window's size (when the agent says) and whether it did it on its own. */
     | { type: "compact"; context?: number; contextSize?: number; auto?: boolean }
     | { type: "sessions" }
-    | { type: "choices"; anyModel?: boolean; models?: { value: string; name?: string }[]; efforts?: { value: string; name?: string }[]; modes?: { value: string; name?: string }[] }
+    | { type: "choices"; anyModel?: boolean; models?: { value: string; name?: string; efforts?: string[] }[]; efforts?: { value: string; name?: string }[]; modes?: { value: string; name?: string }[] }
     | { type: "session"; id?: string; model?: string; cwd?: string; mode?: string; effort?: string; commands?: string[]; earlier?: boolean }
     /** The queued messages the agent took back, for the composer ([] when it was too late for all of them). */
     | { type: "withdrawn"; texts: string[] }
@@ -965,11 +969,13 @@ declare namespace harness {
        */
       choose(options: {
         title?: string;
-        items: { value: string; label?: string; detail?: string }[];
+        items: { value: string; label?: string; detail?: string; header?: boolean }[];
         filter?: boolean;
         at?: "panel" | "dropdown";
         keys?: string[];
       }): Promise<{ value: string; key: string }>;
+      /** Other rows for this plugin's dropdown `title` while it is open (a list that arrived), what is typed kept; false when it is not open. */
+      chooseItems(title: string, items: { value: string; label?: string; detail?: string; header?: boolean }[]): boolean;
       /** Move column `id` to `index` among the columns, kept for the next run; false for an unknown id or a position it is already at. */
       moveColumn(id: string, index: number): boolean;
       /** Ring the terminal's bell (BEL), which terminals turn into a sound, a flash or an urgent hint. */
@@ -1431,8 +1437,10 @@ declare namespace harness {
     agent: {
       /** Which agent: its id in config.json and `--agent`, and its name as the screen says it. */
       info(): { id: string; name: string };
-      /** The models, efforts and modes the agent offers ([] for a list it does not name: Claude Code takes any model alias). */
-      choices(): { models: AgentOption[]; efforts: AgentOption[]; modes: AgentOption[] };
+      /** The models, efforts (the chosen model's) and modes the agent offers ([] for a list it does not name); `anyModel` when it takes a model it does not list too (Claude Code's aliases). */
+      choices(): { anyModel: boolean; models: AgentOption[]; efforts: AgentOption[]; modes: AgentOption[] };
+      /** Have the agent list its models again when it knows only by asking (Claude Code); `conversationChanged` follows when they come. */
+      refreshModels(): void;
       /** The model alias the next start uses ("opus[1m]"; "" for the agent's default). */
       modelName(): string;
       /** Set the model for the next start without switching (a new session's default). */

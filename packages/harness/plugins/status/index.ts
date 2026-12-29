@@ -22,12 +22,38 @@ interface Spec {
   interval: number;
 }
 
-interface Cell {
+interface Part {
+  spec: Spec;
+  name: string;
   runs: Run[];
-  names: string[];
-  right: boolean;
   x: number;
   w: number;
+}
+
+interface Hit {
+  name: string;
+  x: number;
+  w: number;
+}
+
+interface Cell {
+  parts: Part[];
+  names: string[];
+  segments: string[];
+  runs: Run[];
+  right: boolean;
+  label: string;
+  hits: Hit[];
+  x: number;
+  w: number;
+}
+
+interface NarrowStep {
+  name: string;
+  segments?: string[];
+  counts?: boolean;
+  keepWarnings?: boolean;
+  columns?: string[];
 }
 
 const T = harness.theme;
@@ -35,23 +61,51 @@ const DIM = T.dim;
 const OK = T.ok;
 const WARN = T.warn;
 const BAD = T.bad;
-/** The room each row's last cell keeps: past it, columns are dropped from the right. */
-const TEXT_MIN = 32;
+/** Cells the middle column keeps in the narrow-bar rule: the point the drops stop if the bar has room. */
+const MIDDLE_MIN = 24;
 /** Cells kept clear at the bar's right edge, before the strip beside it. */
 const RIGHT_GAP = 4;
 /** Segments another plugin draws only when it is on (the default layout names them; empty when it is off, never "?name"). */
-const OPTIONAL_SEGMENTS = ["subagents", "targets"];
+const OPTIONAL_SEGMENTS = [
+  "subagents",
+  "subagents-label",
+  "subagents-mode",
+  "subagents-model",
+  "subagents-effort",
+  "subagents-box",
+  "targets",
+  "target-model",
+  "target-effort",
+  "box",
+];
 const COMMAND_MS = 2000;
 const DEBOUNCE_MS = 300;
 
-/** Across the chat and tools columns: the session, its work and its clocks, the models at the right end. */
-const DEFAULT_LINES = [
-  [["project"], ["context"], ["cache"], ["title"]],
-  [["branch"], ["limit5h"], ["duration", "cost"], ["tools"], ["activity"]],
-  [["mode", "box"], ["limitWeek"], ["thinking"], ["message"], ["spacer"], ["model"], ["effort"], ["subagents"], ["targets"]],
+/** The narrow-bar rule, in the order things go until the middle column keeps MIDDLE_MIN cells. */
+const NARROW_STEPS: NarrowStep[] = [
+  { name: "detail", segments: ["thinking", "cache"] },
+  { name: "counts", counts: true },
+  { name: "extras", segments: ["mode", "subagents-box", "box"], keepWarnings: true },
+  { name: "limits", columns: ["context", "limit5h", "limitWeek"] },
+  { name: "session", columns: ["project", "branch", "duration", "cost", "thinking", "cache"] },
+];
+const COUNTS_STAGE = NARROW_STEPS.findIndex((step) => step.counts === true) + 1;
+const WARNING_TEXT = ["plan mode", "Full access", "unboxed"];
+
+/** Across the chat and tools columns: the session, its limits, what is happening now, and who is running. */
+const DEFAULT_LINES: unknown[][][] = [
+  [["project", "branch"], ["context"], ["title"], ["spacer"], [{ segment: "model", label: "main" }, "effort", "mode"]],
+  [
+    ["duration", "cost", "thinking"],
+    ["limit5h"],
+    ["activity"],
+    ["spacer"],
+    [{ segment: "subagents-label", label: "subagents" }, "subagents-model", "target-model", "subagents-effort", "target-effort", "subagents-box"],
+  ],
+  [["cache"], ["limitWeek"], ["message", "tools"], ["spacer"]],
 ];
 /** Under the tools column alone: nothing by default (the table above already spans it). */
-const DEFAULT_TOOLS_LINES: string[][][] = [];
+const DEFAULT_TOOLS_LINES: unknown[][][] = [];
 /** The defaults earlier versions wrote, replaced by the current one where untouched: a shape of plain segments, and the lines as written. */
 const PREVIOUS_DEFAULT = "project branch model effort mode title spacer note|context limit5h limitWeek cache|activity tools calls thinking cost duration";
 const PREVIOUS_LINES = [
@@ -61,6 +115,7 @@ const PREVIOUS_LINES = [
   JSON.stringify([["project", "context", "cost", "title"], [["model", "effort"], "limit5h", "duration", "note"], ["mode", "limitWeek", "cache", "peers"]]),
   JSON.stringify([["project", "context", "cache", "title"], [["branch"], ["limit5h"], ["duration", "cost"], ["tools"], ["activity"]], [["model", "effort"], ["limitWeek"], ["mode", "box"], ["thinking"], ["peers", "message"]]]),
   JSON.stringify([["project", "context", "cache", "title"], ["branch", "limit5h", ["duration", "cost"], "tools", "activity"], [["model", "effort"], "limitWeek", ["mode", "box"], "thinking", "message"]]),
+  JSON.stringify([["project", "context", "cache", "title"], ["branch", "limit5h", ["duration", "cost"], "tools", "activity"], [["mode", "box"], "limitWeek", "thinking", "message", "spacer", "model", "effort", "subagents", "targets"]]),
 ];
 const COLOR = /^(#[0-9a-fA-F]{6}|[0-9]{1,3}|default|gray|grey|black|red|green|yellow|blue|magenta|cyan|white|bright(black|red|green|yellow|blue|magenta|cyan|white))$/;
 
@@ -82,15 +137,15 @@ const countdown = (epochSeconds: number, now: number): string => {
 };
 /** A percent right-aligned in four cells (" 79%", "  5%"), so the meters stack. */
 const percent = (pct: number): string => String(Math.round(pct)).padStart(3, " ") + "%";
-const limit = (label: string, pct: number, resets: number, now: number): Run[] => {
+const limit = (label: string, pct: number, resets: number, now: number, showReset: boolean): Run[] => {
   if (pct < 0) return [];
   const out = [run(label.padEnd(3, " ") + " ", DIM), ...bar(pct), run(" " + percent(pct), percentColor(pct))];
-  if (resets > 0) out.push(run(" ↻" + countdown(resets, now), DIM));
+  if (showReset && resets > 0) out.push(run(" ↻" + countdown(resets, now), DIM));
   return out;
 };
 
 /** The session's segments, from the status line input (`ctx.info`, Claude Code's shape plus lightcode's). */
-const SEGMENTS: Record<string, (ctx: harness.SegmentContext) => Run[]> = {
+const SEGMENTS: Record<string, (ctx: harness.SegmentContext, narrow?: number) => Run[]> = {
   project: (ctx) =>
     ctx.busy
       ? [run(ctx.spinner, T.link, { bold: true, live: "spinner" }), run(" " + ctx.folderName, T.link, { bold: true })]
@@ -105,16 +160,18 @@ const SEGMENTS: Record<string, (ctx: harness.SegmentContext) => Run[]> = {
     ctx.info.session_name
       ? [run(clip(String(ctx.info.session_name).replace(/\s+/g, " "), 46), "")]
       : [run("New session", DIM)],
-  context: (ctx) => {
+  context: (ctx, narrow = 0) => {
     const w = ctx.info.context_window;
     const u = w.current_usage;
     const used = u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens;
     const size = w.context_window_size;
     const pct = size > 0 ? (used / size) * 100 : 0;
-    return [run("ctx ", DIM), ...bar(pct), run(" " + percent(pct), percentColor(pct)), run(" " + tokens(used) + "/" + tokens(size), DIM)];
+    const out = [run("ctx ", DIM), ...bar(pct), run(" " + percent(pct), percentColor(pct))];
+    if (narrow < COUNTS_STAGE) out.push(run(" " + tokens(used) + "/" + tokens(size), DIM));
+    return out;
   },
-  limit5h: (ctx) => limit("5h", ctx.info.rate_limits.five_hour.used_percentage, ctx.info.rate_limits.five_hour.resets_at, ctx.now),
-  limitWeek: (ctx) => limit("wk", ctx.info.rate_limits.seven_day.used_percentage, ctx.info.rate_limits.seven_day.resets_at, ctx.now),
+  limit5h: (ctx, narrow = 0) => limit("5h", ctx.info.rate_limits.five_hour.used_percentage, ctx.info.rate_limits.five_hour.resets_at, ctx.now, narrow < COUNTS_STAGE),
+  limitWeek: (ctx, narrow = 0) => limit("wk", ctx.info.rate_limits.seven_day.used_percentage, ctx.info.rate_limits.seven_day.resets_at, ctx.now, narrow < COUNTS_STAGE),
   cache: (ctx) => {
     const c = ctx.info.prompt_cache;
     if (c.requests === 0) return [];
@@ -122,8 +179,8 @@ const SEGMENTS: Record<string, (ctx: harness.SegmentContext) => Run[]> = {
     const out = [run("cache ", DIM), run(warm ? "●" : "○", warm ? OK : DIM)];
     if (warm) out.push(run(" " + elapsed(c.expires_at * 1000 - ctx.now), DIM));
     const hit = Math.round(c.hit_ratio * 100);
-    out.push(run(" " + String(hit) + "% hit", hit >= 80 ? OK : hit >= 50 ? WARN : BAD));
-    out.push(run(" · " + String(c.misses) + " miss", c.misses > 0 ? WARN : DIM));
+    out.push(run((warm ? " · " : " ") + String(hit) + "% hit", hit >= 80 ? OK : hit >= 50 ? WARN : BAD));
+    if (c.misses > 0) out.push(run(" · " + String(c.misses) + (c.misses === 1 ? " miss" : " misses"), WARN));
     return out;
   },
   activity: (ctx) => {
@@ -140,7 +197,17 @@ const SEGMENTS: Record<string, (ctx: harness.SegmentContext) => Run[]> = {
   },
   tools: (ctx) => {
     const w = ctx.info.lightcode;
-    return [run("R ", DIM), run(String(w.reads), T.link), run(" W ", DIM), run(String(w.writes), WARN), run(" X ", DIM), run(String(w.execs), BAD), run(" A ", DIM), run(String(w.agents), T.think)];
+    const out: Run[] = [];
+    const add = (n: number, one: string, many: string, fg: string): void => {
+      if (n <= 0) return;
+      if (out.length > 0) out.push(run(" · ", DIM));
+      out.push(run(String(n) + " " + (n === 1 ? one : many), fg));
+    };
+    add(w.reads, "read", "reads", T.link);
+    add(w.writes, "write", "writes", WARN);
+    add(w.execs, "command", "commands", BAD);
+    add(w.agents, "agent", "agents", T.think);
+    return out;
   },
   calls: (ctx) => [run(String(ctx.info.lightcode.calls), ""), run(ctx.info.lightcode.calls === 1 ? " call" : " calls", DIM)],
   thinking: (ctx) => (ctx.info.lightcode.thinking_tokens > 0 ? [run("think ", DIM), run(tokens(ctx.info.lightcode.thinking_tokens), T.think)] : []),
@@ -260,85 +327,224 @@ const parseLines = (section: unknown): { lines: Spec[][]; toolsLines: Spec[][]; 
   return { lines: untouched ? fromCells(DEFAULT_LINES) : lines, toolsLines, separator };
 };
 
-/** The rows laid out `cells` wide: columns as wide as their widest non-last cell, rules lined up, the last cell clipped, right cells at the edge. */
-const layout = (rows: (Cell[] | Run[])[], separator: string, cells: number): Run[][] => {
+const isCells = (row: Cell[] | Run[]): row is Cell[] => row.length === 0 || "parts" in row[0];
+
+const layout = (rows: (Cell[] | Run[])[], separator: string, cells: number): { lines: Run[][]; fits: boolean } => {
+  const sep = width(separator);
+  const partSep = width(" · ");
   const tableOf = (row: Cell[]): Cell[] => row.filter((c) => !c.right);
   const widths: number[] = [];
+  let maxTable = 0;
   for (const row of rows) {
     if (!isCells(row)) continue;
     const t = tableOf(row);
+    maxTable = Math.max(maxTable, t.length);
     for (let i = 0; i < t.length - 1; i++) widths[i] = Math.max(widths[i] ?? 0, runsWidth(t[i].runs));
   }
-  const sep = width(separator);
-  const used = (n: number): number => 1 + widths.slice(0, n).reduce((w, x) => w + (x > 0 ? x + sep : 0), 0);
-  let shown = widths.length;
-  while (shown > 1 && cells - used(shown) < TEXT_MIN) shown--;
-  return rows.map((row) => {
+  const shownCols: number[] = [];
+  for (let i = 0; i < Math.max(0, maxTable - 1); i++) if ((widths[i] ?? 0) > 0) shownCols.push(i);
+  let xAfterCols = 1;
+  shownCols.forEach((idx, i) => {
+    if (i > 0) xAfterCols += sep;
+    xAfterCols += widths[idx] ?? 0;
+  });
+  const hasMiddle = maxTable > 0;
+  const xMiddle = hasMiddle ? (shownCols.length > 0 ? xAfterCols + sep : 1) : xAfterCols;
+
+  interface RightRow {
+    cells: Cell[];
+    nonEmpty: Cell[];
+    contentW: number;
+    label: string;
+  }
+  const rightInfo: (RightRow | null)[] = rows.map((row) => {
+    if (!isCells(row)) return null;
+    const rc = row.filter((c) => c.right);
+    if (rc.length === 0) return null;
+    const nonEmpty = rc.filter((c) => c.runs.length > 0);
+    let contentW = 0;
+    nonEmpty.forEach((c, i) => {
+      if (i > 0) contentW += sep;
+      contentW += runsWidth(c.runs);
+    });
+    const label = nonEmpty.length > 0 ? rc[0].label : "";
+    return { cells: rc, nonEmpty, contentW, label };
+  });
+  let labelW = 0;
+  let blockWidth = 0;
+  for (const info of rightInfo) {
+    if (info === null || info.contentW === 0) continue;
+    if (info.label.length > 0) labelW = Math.max(labelW, width(info.label));
+  }
+  for (const info of rightInfo) {
+    if (info === null || info.contentW === 0) continue;
+    const prefix = info.label.length > 0 ? labelW + 2 : 0;
+    blockWidth = Math.max(blockWidth, prefix + info.contentW);
+  }
+  const hasRight = rightInfo.some((r) => r !== null);
+  const maxBlock = Math.max(0, cells - 1 - sep);
+  const shownBlock = Math.min(blockWidth, maxBlock);
+  const blockLeft = cells - shownBlock;
+  const sepStart = blockLeft - sep;
+  const required = xMiddle + (hasMiddle ? MIDDLE_MIN : 0) + (hasRight ? sep + blockWidth : 0);
+  const fits = required <= cells && blockWidth <= maxBlock;
+
+  const lines = rows.map((row, rowIndex) => {
     const line: Run[] = [run(" ", "")];
     if (!isCells(row)) return line.concat(row);
-    const t = tableOf(row);
-    const right = row.filter((c) => c.right && c.runs.length > 0);
     let x = 1;
-    let first = true;
-    for (let i = 0; i < t.length - 1; i++) {
-      const c = t[i];
-      const w = runsWidth(c.runs);
-      if ((widths[i] ?? 0) === 0 || i >= shown) continue;
-      if (!first) {
+    const t = tableOf(row);
+    let drawnColumns = 0;
+    for (let idx = 0; idx < t.length - 1; idx++) {
+      const w = widths[idx] ?? 0;
+      if (w <= 0) continue;
+      if (drawnColumns > 0) {
         line.push(run(separator, DIM));
         x += sep;
       }
-      first = false;
-      c.x = x;
-      line.push(...c.runs);
-      c.w = widths[i];
-      if (widths[i] > w) line.push(run(" ".repeat(widths[i] - w), ""));
-      x += c.w;
+      const c = t[idx];
+      const startX = x;
+      if (c !== undefined) {
+        let partsDrawn = 0;
+        for (const p of c.parts) {
+          if (p.runs.length === 0) continue;
+          if (partsDrawn > 0) {
+            line.push(run(" · ", DIM));
+            x += partSep;
+          }
+          p.x = x;
+          p.w = runsWidth(p.runs);
+          c.hits.push({ name: p.name, x: p.x, w: p.w });
+          line.push(...p.runs);
+          x += p.w;
+          partsDrawn++;
+        }
+        const used = runsWidth(c.runs);
+        if (w > used) {
+          line.push(run(" ".repeat(w - used), ""));
+          x += w - used;
+        }
+        c.x = startX;
+        c.w = w;
+      } else {
+        line.push(run(" ".repeat(w), ""));
+        x += w;
+      }
+      drawnColumns++;
     }
-    // The right cells keep their room, but a narrow bar drops them whole from the right (keeping the
-    // main model first) rather than squeezing the last text cell past showing its words.
+
     const last = t.length > 0 ? t[t.length - 1] : null;
-    const lastW = last !== null ? runsWidth(last.runs) : 0;
-    const lastAt = last !== null && lastW > 0 ? (first ? 1 : x + sep) : x;
-    const want = last !== null && lastW > 0 ? Math.min(lastW, TEXT_MIN) : 0;
-    const keptWidth = (list: Cell[]): number => list.reduce((s, c, i) => s + runsWidth(c.runs) + (i > 0 ? sep : 0), 0);
-    const reserveOf = (list: Cell[]): number => (list.length > 0 ? keptWidth(list) + sep + 2 : 0);
-    let kept = right;
-    while (kept.length > 0 && cells - lastAt - reserveOf(kept) < want) kept = kept.slice(0, -1);
-    const reserve = reserveOf(kept);
-    if (last !== null && lastW > 0) {
-      if (!first) {
+    if (last !== null && last.runs.length > 0) {
+      if (drawnColumns > 0) {
         line.push(run(separator, DIM));
         x += sep;
       }
-      first = false;
-      last.x = x;
-      const room = Math.max(0, cells - x - reserve);
-      const runs = lastW > room ? clipRuns(last.runs, room) : last.runs;
+      const startX = x;
+      // A row with nothing in its right block lends it to a message too long for the middle.
+      const own = rightInfo[rowIndex];
+      const lends = own !== null && own.contentW === 0 && last.parts.some((p) => p.name === "message" && p.runs.length > 0);
+      const limitX = !hasRight || lends ? cells : sepStart;
+      const room = Math.max(0, limitX - startX);
+      const lastW = runsWidth(last.runs);
+      let runs = last.runs;
+      if (lastW > room) {
+        const lastPart = last.parts.length > 0 ? last.parts[last.parts.length - 1] : null;
+        const lastRun = lastPart !== null && lastPart.runs.length > 0 ? lastPart.runs[lastPart.runs.length - 1] : null;
+        const caret = lastRun !== null && /^ [▾▴]$/.test(lastRun.text) ? lastRun : null;
+        if (caret !== null && room > width(caret.text)) {
+          runs = [...clipRuns(last.runs.slice(0, last.runs.length - 1), room - width(caret.text)), caret];
+        } else {
+          runs = clipRuns(last.runs, room);
+        }
+      }
+      let cx = startX;
+      let partsDrawn = 0;
+      for (const p of last.parts) {
+        if (p.runs.length === 0) continue;
+        if (partsDrawn > 0) cx += partSep;
+        const pw = runsWidth(p.runs);
+        const visible = Math.max(0, Math.min(pw, startX + room - cx));
+        if (visible > 0) last.hits.push({ name: p.name, x: cx, w: visible });
+        cx += pw;
+        partsDrawn++;
+      }
+      last.x = startX;
+      last.w = runsWidth(runs);
       line.push(...runs);
-      last.w = Math.min(lastW, room);
       x += last.w;
     }
-    if (kept.length > 0) {
-      const fit = keptWidth(kept);
-      const gap = Math.max(2, cells - 1 - x - fit);
-      line.push(run(" ".repeat(gap), ""));
-      x += gap;
-      kept.forEach((c, i) => {
-        if (i > 0) {
-          line.push(run(separator, DIM));
-          x += sep;
+
+    const info = rightInfo[rowIndex];
+    if (info !== null) {
+      if (sepStart > x) {
+        line.push(run(" ".repeat(sepStart - x), ""));
+        x = sepStart;
+      }
+      if (x <= sepStart) {
+        line.push(run(separator, DIM));
+        x = sepStart + sep;
+        if (info.contentW > 0) {
+          let contentX = x;
+          if (info.label.length > 0 && labelW > 0) {
+            const first = info.cells[0];
+            const firstPart = first.parts[0];
+            const available = Math.max(0, cells - contentX);
+            if (firstPart !== undefined && available > 0) {
+              first.hits.push({ name: firstPart.name, x: contentX, w: Math.min(labelW, available) });
+            }
+            const padded = info.label + " ".repeat(Math.max(0, labelW - width(info.label)));
+            if (available > 0) {
+              const shown = Math.min(padded.length, available);
+              line.push(run(padded.slice(0, shown), DIM));
+              contentX += width(padded.slice(0, shown));
+            }
+            if (contentX < cells) {
+              const gap = Math.min(2, cells - contentX);
+              line.push(run(" ".repeat(gap), ""));
+              contentX += gap;
+            }
+          }
+          let drawnCells = 0;
+          // Too wide for the bar: the first part (the model's name) gives way, so the effort after it stays.
+          let over = Math.max(0, info.contentW - (cells - contentX));
+          for (const rc of info.nonEmpty) {
+            if (drawnCells > 0) {
+              if (contentX + sep > cells) break;
+              line.push(run(separator, DIM));
+              contentX += sep;
+            }
+            let partsDrawn = 0;
+            for (const p of rc.parts) {
+              if (p.runs.length === 0) continue;
+              if (partsDrawn > 0) {
+                if (contentX + partSep > cells) break;
+                line.push(run(" · ", DIM));
+                contentX += partSep;
+              }
+              const roomLeft = Math.max(0, cells - contentX);
+              if (roomLeft <= 0) break;
+              const pw = runsWidth(p.runs);
+              const shownW = Math.min(over > 0 ? Math.max(8, pw - over) : pw, roomLeft);
+              over = 0;
+              const shownRuns = pw > shownW ? clipRuns(p.runs, shownW) : p.runs;
+              p.x = contentX;
+              p.w = Math.min(shownW, runsWidth(shownRuns));
+              if (p.w > 0) rc.hits.push({ name: p.name, x: p.x, w: p.w });
+              line.push(...shownRuns);
+              contentX += runsWidth(shownRuns);
+              partsDrawn++;
+            }
+            rc.x = contentX;
+            drawnCells++;
+          }
+          x = contentX;
         }
-        c.x = x;
-        c.w = runsWidth(c.runs);
-        line.push(...c.runs);
-        x += c.w;
-      });
+      }
     }
     return line;
   });
+  return { lines, fits };
 };
-const isCells = (row: Cell[] | Run[]): row is Cell[] => row.length === 0 || "names" in row[0];
 
 harness.plugin({
   id: "status",
@@ -385,21 +591,37 @@ harness.plugin({
         });
     };
     presses.effort = openEffort;
+    /** The approval mode as the main row shows it: warnings for plan mode and full access. */
+    const modeDraw = (ctx: harness.SegmentContext): Run[] => {
+      const approval = api.agent.approval();
+      if (approval === "full") return [run("Full access", BAD)];
+      if (approval === "plan") return [run("plan mode", WARN)];
+      if (approval === "auto") return [run("auto", DIM)];
+      return SEGMENTS.mode(ctx);
+    };
+    /** The effort, unless the model chosen takes none (Haiku 4.5). */
+    const effortDraw = (ctx: harness.SegmentContext): Run[] => (api.agent.effort().length > 0 ? SEGMENTS.effort(ctx) : []);
     for (const name of Object.keys(SEGMENTS)) {
-      const draw =
-        name === "mode"
-          ? (ctx: harness.SegmentContext): Run[] => {
-              const approval = api.agent.approval();
-              if (approval === "full") return [run("Full access", BAD)];
-              if (approval === "plan") return [run("plan mode", WARN)];
-              if (approval === "auto") return [run("auto", DIM)];
-              return SEGMENTS.mode(ctx);
-            }
-          : name === "title"
-            ? title
-            : SEGMENTS[name];
+      const draw = name === "mode" ? modeDraw : name === "title" ? title : name === "effort" ? effortDraw : SEGMENTS[name];
       api.ui.segment({ name, draw, press: presses[name] });
     }
+    const dropSegment = (stage: number, name: string, text: string): boolean => {
+      for (let s = 0; s < stage && s < NARROW_STEPS.length; s++) {
+        const step = NARROW_STEPS[s];
+        if (step.segments === undefined || !step.segments.includes(name)) continue;
+        if (step.keepWarnings === true && WARNING_TEXT.includes(text)) continue;
+        return true;
+      }
+      return false;
+    };
+    const dropColumn = (stage: number, cell: Cell): boolean => {
+      if (cell.segments.length === 0) return false;
+      for (let s = 0; s < stage && s < NARROW_STEPS.length; s++) {
+        const cols = NARROW_STEPS[s].columns;
+        if (cols !== undefined && cell.segments.every((seg) => cols.includes(seg))) return true;
+      }
+      return false;
+    };
 
     /** A table of `specs` on the band from column `under` through `to`: its commands, its rows, its strip. */
     const table = (specs: Spec[][], id: string, under: string, to: string, order: number): { refresh(): void; rerun(): void } => {
@@ -439,64 +661,107 @@ harness.plugin({
       const draw = (cells: number): Run[][] => {
         const now = Date.now();
         const info = api.state.info();
-        const ctx: harness.SegmentContext = { info, folderName: api.state.active().folderName, message: api.state.message(), note: api.state.note(), busy: api.agent.running(), spinner: T.spinner(now), now };
-        let index = 0;
-        rows = [];
-        for (const line of specs) {
-          const only = line.length === 1 ? line[0] : null;
-          const command = only !== null && only.command.length > 0 ? commands.get(index) : undefined;
-          if (command !== undefined) {
-            // A line that is one command shows every line it printed.
-            for (const l of command.out) rows.push(l);
-            index += 1;
-            continue;
-          }
-          const row: Cell[] = [];
-          let right = false;
-          let i = 0;
-          while (i < line.length) {
-            const cell = line[i].cell;
-            const parts: Run[][] = [];
+        const at = (stage: number): (Cell[] | Run[])[] => {
+          const ctx: harness.SegmentContext = { info, folderName: api.state.active().folderName, message: api.state.message(), note: api.state.note(), busy: api.agent.running(), spinner: T.spinner(now), now };
+          const emptyRight = (): Cell => ({ parts: [], names: [], segments: [], runs: [], right: true, label: "", hits: [], x: 0, w: 0 });
+          const buildCell = (entries: { s: Spec; at: number }[], cellRight: boolean, firstRight: boolean): Cell => {
+            const parts: Part[] = [];
             const names: string[] = [];
-            let spacer = false;
-            while (i < line.length && line[i].cell === cell) {
-              const s = line[i];
-              const at = index;
-              i++;
-              index++;
-              if (s.segment === "spacer") {
-                spacer = true;
-                continue;
-              }
+            const segments: string[] = [];
+            let label = "";
+            entries.forEach((item, partIndex) => {
+              const s = item.s;
+              const name = s.command.length > 0 ? "command" : s.segment;
+              names.push(name);
+              segments.push(s.segment);
               let runs: Run[];
-              if (s.command.length > 0) runs = (commands.get(at)?.out[0] ?? []).slice();
+              if (s.command.length > 0) runs = (commands.get(item.at)?.out[0] ?? []).slice();
               else if (s.segment === "title") runs = title(ctx);
-              else if (SEGMENTS[s.segment] !== undefined) runs = SEGMENTS[s.segment](ctx);
+              else if (s.segment === "mode") runs = modeDraw(ctx);
+              else if (s.segment === "effort") runs = effortDraw(ctx);
+              else if (SEGMENTS[s.segment] !== undefined) runs = SEGMENTS[s.segment](ctx, stage);
               else {
                 const other = api.ui.drawSegment(s.segment, ctx);
                 runs = other !== null ? other : OPTIONAL_SEGMENTS.includes(s.segment) ? [] : [run("?" + s.segment, BAD)];
               }
-              if (runs.length > 0) {
-                const fg = safeColor(s.fg);
-                if (fg.length > 0) runs = runs.map((r) => ({ ...r, fg }));
-                if (s.label.length > 0) runs.unshift(run(s.label + " ", DIM));
+              // In a cell with the message, the counts give their place to it while there is one.
+              if (name === "tools" && ctx.message.length > 0 && entries.some((e) => e.s.segment === "message")) runs = [];
+              const fg = safeColor(s.fg);
+              if (fg.length > 0) runs = runs.map((r) => ({ ...r, fg }));
+              const text = runs.map((r) => r.text).join("");
+              if (dropSegment(stage, name, text)) return;
+              const part: Part = { spec: s, name, runs, x: 0, w: 0 };
+              if (cellRight && firstRight && partIndex === 0 && s.label.length > 0) {
+                label = s.label;
+              } else if (s.label.length > 0 && runs.length > 0) {
+                part.runs = [run(s.label + " ", DIM), ...runs];
               }
-              parts.push(runs);
-              names.push(s.command.length > 0 ? "command" : s.segment);
+              parts.push(part);
+            });
+            const joined: Run[] = [];
+            for (const part of parts) {
+              if (part.runs.length === 0) continue;
+              if (joined.length > 0) joined.push(run(" · ", DIM));
+              joined.push(...part.runs);
             }
-            if (spacer) right = true;
-            if (names.length === 0) continue;
-            const runs: Run[] = [];
-            for (const p of parts) {
-              if (p.length === 0) continue;
-              if (runs.length > 0) runs.push(run(" · ", DIM));
-              runs.push(...p);
+            return { parts, names, segments, runs: joined, right: cellRight, label, hits: [], x: 0, w: 0 };
+          };
+          let index = 0;
+          const out: (Cell[] | Run[])[] = [];
+          for (const line of specs) {
+            const only = line.length === 1 ? line[0] : null;
+            const command = only !== null && only.command.length > 0 ? commands.get(index) : undefined;
+            if (command !== undefined) {
+              for (const l of command.out) out.push(l);
+              index += 1;
+              continue;
             }
-            row.push({ runs, names, right, x: 0, w: 0 });
+            const row: Cell[] = [];
+            let right = false;
+            let rightCells = 0;
+            let i = 0;
+            while (i < line.length) {
+              const cellIndex = line[i].cell;
+              const entries: { s: Spec; at: number }[] = [];
+              let spacer = false;
+              while (i < line.length && line[i].cell === cellIndex) {
+                const s = line[i];
+                const atHere = index;
+                i++;
+                index++;
+                if (s.segment === "spacer") {
+                  spacer = true;
+                  continue;
+                }
+                entries.push({ s, at: atHere });
+              }
+              if (spacer) right = true;
+              if (entries.length === 0) continue;
+              const cellRight = right;
+              const cell = buildCell(entries, cellRight, rightCells === 0);
+              if (cellRight) rightCells++;
+              if (dropColumn(stage, cell)) continue;
+              row.push(cell);
+            }
+            if (right && rightCells === 0) row.push(emptyRight());
+            out.push(row);
           }
-          rows.push(row);
+          return out;
+        };
+        const layoutWidth = Math.max(20, cells - RIGHT_GAP);
+        let chosen: (Cell[] | Run[])[] = [];
+        let lines: Run[][] = [];
+        for (let stage = 0; stage <= NARROW_STEPS.length; stage++) {
+          const built = at(stage);
+          const result = layout(built, separator, layoutWidth);
+          if (result.fits || stage === NARROW_STEPS.length) {
+            chosen = built;
+            lines = result.lines;
+            break;
+          }
         }
-        return layout(rows, separator, Math.max(20, cells - RIGHT_GAP));
+        rows = chosen;
+        return lines;
       };
       const band = api.ui.band({
         id,
@@ -510,12 +775,14 @@ harness.plugin({
         press: (row, x) => {
           const r = rows[row];
           if (r === undefined || !isCells(r)) return;
-          const c = r.find((cell) => cell.w > 0 && x >= cell.x && x < cell.x + cell.w);
-          if (c === undefined) return;
-          for (const name of c.names) {
-            const own = presses[name];
-            if (own !== undefined) return own();
-            if (api.ui.pressSegment(name)) return;
+          for (const cell of r) {
+            for (const hit of cell.hits) {
+              if (x < hit.x || x >= hit.x + hit.w) continue;
+              const own = presses[hit.name];
+              if (own !== undefined) return own();
+              if (api.ui.pressSegment(hit.name)) return;
+              return;
+            }
           }
         },
       });

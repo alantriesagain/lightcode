@@ -53,6 +53,7 @@ export const generatedOf = (workers: harness.Worker[], configIds: string[]): Rec
         sessions: [],
         tools: [],
         skills: [],
+        models: [],
         forget: [],
         midTurn: agent !== "claude",
         own: agent === "light-agent",

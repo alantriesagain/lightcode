@@ -19,7 +19,8 @@
 // tool, the skill's name in its input, is a skill call for the Skills tab. Its section:
 // { "agents": { "opencode": { "name": "opencode", "command": ["opencode", "acp"],
 //   "sessions": ["opencode", "session", "list", "--format", "json"],
-//   "tools": ["opencode", "debug", "agent", "{mode}"], "skills": ["opencode", "debug", "skill"] } } };
+//   "tools": ["opencode", "debug", "agent", "{mode}"], "skills": ["opencode", "debug", "skill"],
+//   "models": ["opencode", "models", "--verbose"] } } };
 // an entry with the id of a default replaces it.
 // Four agents ship: opencode, the DeepSeek Harness (`dsh`, the `dsh --profile acp` command),
 // lightcode's own, the light agent (`{lightcode} --light-agent`, the running binary, `own: true`: the
@@ -31,7 +32,7 @@
 // This file keeps the plugin's registration and what only it uses: the run of a Task subagent
 // (SubagentRun) and its state. agents.ts holds the entries, rules.ts what a mode lets its tools do,
 // calls.ts a call's facts and diffs, shell.ts the entries' commands, sessions.ts the session list
-// and records, settings.ts the model, mode and effort, tasks.ts the subagent targets and box, and
+// and records, settings.ts the model, mode and effort, model-lists.ts the models a target's agent has, tasks.ts the subagent targets and box, and
 // acp-agent.ts the adapter itself.
 
 import { obj, str, list, parse } from "./json.ts";
@@ -41,7 +42,8 @@ import { generatedOf } from "./workers.ts";
 import type { Entry } from "./agents.ts";
 import { CATEGORY, NAME, resultOf } from "./calls.ts";
 import { quote } from "./shell.ts";
-import { sweep } from "./sessions.ts";
+import { keepState, sweep } from "./sessions.ts";
+import { ModelLists } from "./model-lists.ts";
 import { tasksOf, BoxRunner, TaskCalls } from "./tasks.ts";
 import type { TaskTarget } from "./tasks.ts";
 import { acpAgent } from "./acp-agent.ts";
@@ -187,6 +189,8 @@ class SubagentRun {
   private timeoutGen = 0;
   /** The idle timer's generation: a message to the run drops a pending idle stop. */
   private idleGen = 0;
+  /** Hears the config options its session gave, and the model they are for ("" before it was set). */
+  onOptions: ((options: unknown, model: string) => void) | null = null;
   private resolve: (text: string) => void = () => {};
   private reject: (error: Error) => void = () => {};
   readonly promise: Promise<string>;
@@ -595,6 +599,7 @@ class SubagentRun {
         return;
       }
       this.session = str(result.sessionId);
+      this.onOptions?.(result.configOptions, "");
       const options = list(result.configOptions).map(obj).filter((o): o is Msg => o !== null);
       for (const o of options) {
         const category = str(o.category);
@@ -611,9 +616,10 @@ class SubagentRun {
       this.setEffort(prompt);
       return;
     }
-    const then = (_result: Msg | null, error: string): void => {
-      if (error.length > 0) this.fail(error);
-      else this.setEffort(prompt);
+    const then = (result: Msg | null, error: string): void => {
+      if (error.length > 0) return this.fail(error);
+      this.onOptions?.(result?.configOptions, this.model);
+      this.setEffort(prompt);
     };
     if (this.modelConfig.length > 0) this.rpc("session/set_config_option", { sessionId: this.session, configId: this.modelConfig, value: this.model }, then);
     else this.rpc("session/set_model", { sessionId: this.session, modelId: this.model }, then);
@@ -982,47 +988,136 @@ harness.plugin({
     const section = api.settings.section();
     const agents = agentsOf(section);
     const tasks = tasksOf(section);
-    /** What the status bar's subagent select kept for a target (state.json), over config.json's: its model and effort. */
-    const targetOverrides = (name: string): { model: string; effort: string } => {
-      const kept = obj(api.settings.state());
-      const all = kept !== null ? obj(kept.subagentTargets) : null;
-      const one = all !== null ? obj(all[name]) : null;
-      return { model: one !== null ? str(one.model) : "", effort: one !== null ? str(one.effort) : "" };
+    const lists = new ModelLists(api);
+    /** What the status bar's subagent select kept for each target (state.json), over config.json's: its model and effort. Read once: the bar asks on every draw. */
+    const overrides: Record<string, { model: string; effort: string }> = {};
+    const keptTargets = obj(obj(api.settings.state())?.subagentTargets);
+    if (keptTargets !== null)
+      for (const name of Object.keys(keptTargets)) {
+        const one = obj(keptTargets[name]);
+        if (one !== null) overrides[name] = { model: str(one.model), effort: str(one.effort) };
+      }
+    const targetOverrides = (name: string): { model: string; effort: string } => overrides[name] ?? { model: "", effort: "" };
+    /** The effort chosen for a target, "" on a model known not to take it. */
+    const effortOn = (t: TaskTarget, model: string): string => {
+      const kept = targetOverrides(t.name).effort;
+      const effort = kept.length > 0 ? kept : t.effort;
+      const takes = lists.efforts(t.agent, model);
+      return takes !== null && !takes.includes(effort) ? "" : effort;
     };
     /** A target's model and effort as a subagent runs on them: what the select kept, else config.json's. */
     const targetEffective = (t: TaskTarget): { model: string; effort: string } => {
       const kept = targetOverrides(t.name);
-      return { model: kept.model.length > 0 ? kept.model : t.model, effort: kept.effort.length > 0 ? kept.effort : t.effort };
+      const model = kept.model.length > 0 ? kept.model : t.model;
+      return { model, effort: effortOn(t, model) };
     };
-    /** The model choices for a target: its own, those config.json lists for its agent, and (for the main agent) those it offers. */
-    const targetModels = (t: TaskTarget): string[] => {
-      const out: string[] = [];
-      const add = (m: string): void => {
-        if (m.length > 0 && !out.includes(m)) out.push(m);
+    type Row = { value: string; label: string; detail: string; header: boolean };
+    const heading = (label: string): Row => ({ value: "", label, detail: "", header: true });
+    /** The provider in a model's id: the part before "/", "" for none. */
+    const providerIn = (model: string): string => model.slice(0, Math.max(0, model.indexOf("/")));
+    /** The model rows for a target, `label` before each: the one it runs on, those config.json lists for its agent, then all its agent has, under a heading by provider when there are several (`group` before it). */
+    const targetModels = (t: TaskTarget, label: string, group: string): Row[] => {
+      const now = targetEffective(t).model;
+      const known = lists.models(t.agent).slice();
+      if (t.agent === api.agent.info().id) for (const m of api.agent.choices().models) if (!known.some((k) => k.value === m.value)) known.push({ value: m.value, name: m.name, efforts: null });
+      const row = (model: string, mark: string): Row => {
+        const name = known.find((k) => k.value === model)?.name ?? "";
+        return { value: "model:" + t.name + ":" + model, label: label + model, detail: [mark, name !== model ? name : ""].filter((d) => d.length > 0).join(" · "), header: false };
       };
-      add(targetEffective(t).model);
+      const near: string[] = now.length > 0 ? [now] : [];
       const plugins = obj(api.harness.info().config.effective.plugins);
-      const agentModels = plugins !== null ? obj(obj(plugins.models)?.agents) : null;
-      const listed = agentModels !== null ? agentModels[t.agent] : null;
-      for (const m of list(listed)) if (typeof m === "string") add(m);
-      if (t.agent === api.agent.info().id) for (const m of api.agent.choices().models) add(m.value);
+      const favorites = obj(obj(plugins?.models)?.agents)?.[t.agent];
+      for (const m of list(favorites)) if (typeof m === "string" && m.length > 0 && !near.includes(m)) near.push(m);
+      const out = near.map((m) => row(m, m === now ? "now" : "favorite"));
+      const rest = known.map((k) => k.value).filter((m) => !near.includes(m));
+      const providers = [...new Set(rest.map(providerIn))].sort();
+      for (const p of providers) {
+        if (providers.length > 1 && p.length > 0) out.push(heading(group.length > 0 ? group + " · " + p : p));
+        for (const m of rest.filter((x) => providerIn(x) === p).sort()) out.push(row(m, ""));
+      }
       return out;
     };
-    /** The effort choices for a target: its own and (for the main agent) those it offers. */
+    /** The effort choices for a target: its model's when they are known, else its own and (for the main agent) those it offers. */
     const targetEfforts = (t: TaskTarget): string[] => {
-      const out: string[] = [];
-      const add = (e: string): void => {
-        if (e.length > 0 && !out.includes(e)) out.push(e);
-      };
-      add(targetEffective(t).effort);
-      if (t.agent === api.agent.info().id) for (const e of api.agent.choices().efforts) add(e.value);
+      const e = targetEffective(t);
+      const takes = lists.efforts(t.agent, e.model);
+      if (takes !== null) return takes;
+      const out: string[] = e.effort.length > 0 ? [e.effort] : [];
+      if (t.agent === api.agent.info().id) for (const o of api.agent.choices().efforts) if (o.value.length > 0 && !out.includes(o.value)) out.push(o.value);
       return out;
     };
-    // The status table's targets cell: each target's model and effort, a Select that changes them.
+    /** Change one target's kept model or effort (state.json). */
+    const keepTarget = (kind: "model" | "effort", name: string, value: string): void => {
+      overrides[name] = { ...targetOverrides(name), [kind]: value };
+      keepState(api, "subagentTargets", overrides);
+      api.tell("subagents: " + name + " " + kind + " " + value);
+    };
+    /** Open a select of the targets' rows, which `rows` answers again when an agent's models arrive; a pick is kept. */
+    const pickTarget = (title: string, rows: () => Row[]): void => {
+      const items = rows();
+      if (!items.some((r) => !r.header)) {
+        const models = tasks.targets.map((t) => targetEffective(t).model).filter((m) => m.length > 0);
+        api.tell("subagents: " + (models.length > 0 ? models.join(", ") : "the target") + " has no effort to choose");
+        return;
+      }
+      const picking = api.ui.choose({ title, at: "dropdown", filter: true, items });
+      const folder = api.harness.info().trusted ? api.state.active().folder : api.fs.home();
+      for (const t of tasks.targets) {
+        // A test asks only the agents its config names, never the user's opencode.
+        const entry = agents[t.agent];
+        if (entry !== undefined && (api.state.real() || configIdsOf(section).includes(t.agent))) lists.refresh(entry, folder, () => void api.ui.chooseItems(title, rows()));
+      }
+      void picking.then((picked) => {
+        const [kind, name, ...rest] = picked.value.split(":");
+        const value = rest.join(":");
+        if (picked.key !== "enter" || (kind !== "model" && kind !== "effort") || value.length === 0) return;
+        keepTarget(kind, name, value);
+      });
+    };
+    const several = tasks.targets.length > 1;
+    /** The /subagents mode, read through the claude plugin's segment; "targets" when the main agent is another. */
+    const subagentMode = (ctx: harness.SegmentContext): string => {
+      const runs = api.ui.drawSegment("subagents-mode", ctx);
+      const text = runs !== null ? runs.map((r) => r.text).join("") : "";
+      return text.length > 0 ? text : "targets";
+    };
+    /** Whether lightcode's Task targets run now (not when Claude Code's own subagents are chosen). */
+    const targetsRun = (ctx: harness.SegmentContext): boolean => {
+      const mode = subagentMode(ctx);
+      return mode === "targets" || mode === "lightcode" || mode === "both";
+    };
+    const bothRun = (ctx: harness.SegmentContext): boolean => subagentMode(ctx) === "both";
+    /** A target's model without its provider prefix. */
+    const shortModel = (model: string): string => {
+      const at = model.lastIndexOf("/");
+      return at >= 0 ? model.slice(at + 1) : model;
+    };
+    /** The targets' box state: "unboxed", "bwrap", "vm", "container", "mixed", or "" without targets. */
+    const boxKind = (): string => {
+      if (tasks.targets.length === 0) return "";
+      const folder = api.state.active().folder;
+      let bwrap = false;
+      let vm = false;
+      let container = false;
+      for (const t of tasks.targets) {
+        if (api.process.container(t.agent, folder) !== null) {
+          container = true;
+          continue;
+        }
+        if (tasks.box === null || t.box.length === 0) return "unboxed";
+        if (t.box === "vm") vm = true;
+        else bwrap = true;
+      }
+      if ((bwrap && vm) || (container && (bwrap || vm))) return "mixed";
+      if (vm) return "vm";
+      if (bwrap) return "bwrap";
+      return "container";
+    };
+    /** The status table's targets cell, used on its own: each target's model and effort, a Select that changes them. */
     api.ui.segment({
       name: "targets",
-      draw: () => {
-        if (tasks.targets.length === 0) return [];
+      draw: (ctx) => {
+        if (tasks.targets.length === 0 || !targetsRun(ctx)) return [];
         const runs: { text: string; fg: string }[] = [{ text: "targets ", fg: harness.theme.dim }];
         tasks.targets.forEach((t, i) => {
           const e = targetEffective(t);
@@ -1033,29 +1128,67 @@ harness.plugin({
         });
         return runs;
       },
+      press: () =>
+        pickTarget("Subagent targets", () =>
+          tasks.targets.flatMap((t) => [
+            ...targetEfforts(t).map((level) => ({ value: "effort:" + t.name + ":" + level, label: t.name + " effort: " + level, detail: level === targetEffective(t).effort ? "now" : "", header: false })),
+            ...targetModels(t, t.name + " model: ", t.name),
+          ]),
+        ),
+    });
+    // The subagents row's target model: the first target's (name when there are several), its
+    // effort, and +N for the rest. In both modes it says Claude's own too.
+    api.ui.segment({
+      name: "target-model",
+      draw: (ctx) => {
+        if (tasks.targets.length === 0 || !targetsRun(ctx)) return [];
+        const t = tasks.targets[0];
+        const e = targetEffective(t);
+        let text = e.model.length > 0 ? shortModel(e.model) : t.agent;
+        if (tasks.targets.length > 1) text = t.name + " " + text;
+        const runs: { text: string; fg: string }[] = [];
+        if (bothRun(ctx)) runs.push({ text: "Claude's own + ", fg: harness.theme.dim });
+        runs.push({ text, fg: harness.theme.dim });
+        return runs;
+      },
+      // A cell that draws nothing has no press, so the targets run here.
       press: () => {
-        const items: { value: string; label: string; detail: string }[] = [];
-        for (const t of tasks.targets) {
-          const e = targetEffective(t);
-          for (const level of targetEfforts(t)) items.push({ value: "effort:" + t.name + ":" + level, label: t.name + " effort: " + level, detail: level === e.effort ? "now" : "" });
-          for (const model of targetModels(t)) items.push({ value: "model:" + t.name + ":" + model, label: t.name + " model: " + model, detail: model === e.model ? "now" : "" });
+        pickTarget("Subagent models", () => tasks.targets.flatMap((t) => [...(several ? [heading(t.name)] : []), ...targetModels(t, "", several ? t.name : "")]));
+      },
+    });
+    // The subagents row's effort: the first target's effort, then +N for the rest.
+    api.ui.segment({
+      name: "target-effort",
+      draw: (ctx) => {
+        if (tasks.targets.length === 0 || !targetsRun(ctx)) return [];
+        const t = tasks.targets[0];
+        const e = targetEffective(t);
+        const runs: { text: string; fg: string }[] = [];
+        if (e.effort.length > 0) runs.push({ text: e.effort, fg: harness.theme.think });
+        if (tasks.targets.length > 1) {
+          if (runs.length > 0) runs.push({ text: " · ", fg: harness.theme.dim });
+          runs.push({ text: "+" + String(tasks.targets.length - 1), fg: harness.theme.dim });
         }
-        void api.ui.choose({ title: "Subagent targets", at: "dropdown", filter: true, items }).then((picked) => {
-          if (picked.key !== "enter" || picked.value.length === 0) return;
-          const parts = picked.value.split(":");
-          const kind = parts[0] ?? "";
-          const name = parts[1] ?? "";
-          const value = parts.slice(2).join(":");
-          if ((kind !== "model" && kind !== "effort") || name.length === 0 || value.length === 0) return;
-          const kept = obj(api.settings.state()) ?? {};
-          const all = obj(kept.subagentTargets) ?? {};
-          const one = obj(all[name]) ?? {};
-          one[kind] = value;
-          all[name] = one;
-          kept.subagentTargets = all;
-          api.settings.setState(kept);
-          api.tell("subagents: " + name + " " + kind + " " + value);
-        });
+        return runs;
+      },
+      // A cell that draws nothing has no press, so the targets run here.
+      press: () => {
+        pickTarget("Subagent efforts", () =>
+          tasks.targets.flatMap((t) => [
+            ...(several ? [heading(t.name)] : []),
+            ...targetEfforts(t).map((level) => ({ value: "effort:" + t.name + ":" + level, label: level, detail: level === targetEffective(t).effort ? "now" : "", header: false })),
+          ]),
+        );
+      },
+    });
+    // The subagents row's box: boxed or unboxed (the warning), without the kind the box segment names.
+    api.ui.segment({
+      name: "subagents-box",
+      draw: (ctx) => {
+        if (tasks.targets.length === 0 || !targetsRun(ctx)) return [];
+        const kind = boxKind();
+        if (kind === "unboxed") return [{ text: "unboxed", fg: harness.theme.warn }];
+        return kind.length > 0 ? [{ text: "boxed", fg: harness.theme.ok }] : [];
       },
     });
     for (const run of liveRuns.values()) run.stopQuietly("the acp plugin stopped");
@@ -1065,24 +1198,13 @@ harness.plugin({
     api.ui.segment({
       name: "box",
       draw: () => {
-        if (tasks.targets.length === 0) return [];
-        const folder = api.state.active().folder;
-        let bwrap = false;
-        let vm = false;
-        let container = false;
-        for (const t of tasks.targets) {
-          if (api.process.container(t.agent, folder) !== null) {
-            container = true;
-            continue;
-          }
-          if (tasks.box === null || t.box.length === 0) return [{ text: "unboxed", fg: harness.theme.warn }];
-          if (t.box === "vm") vm = true;
-          else bwrap = true;
-        }
-        if ((bwrap && vm) || (container && (bwrap || vm))) return [{ text: "boxed: mixed", fg: harness.theme.ok }];
-        if (vm) return [{ text: "boxed: vm", fg: harness.theme.ok }];
-        if (bwrap) return [{ text: "boxed: bwrap", fg: harness.theme.ok }];
-        return [{ text: "boxed: container", fg: harness.theme.ok }];
+        const kind = boxKind();
+        if (kind === "unboxed") return [{ text: "unboxed", fg: harness.theme.warn }];
+        if (kind === "mixed") return [{ text: "boxed: mixed", fg: harness.theme.ok }];
+        if (kind === "vm") return [{ text: "boxed: vm", fg: harness.theme.ok }];
+        if (kind === "bwrap") return [{ text: "boxed: bwrap", fg: harness.theme.ok }];
+        if (kind === "container") return [{ text: "boxed: container", fg: harness.theme.ok }];
+        return [];
       },
     });
     /** The ACP main's calls of lightcode's Task tool that are in flight, which the Task tool runs under. */
@@ -1214,13 +1336,13 @@ harness.plugin({
         const synthetic = ctx.toolUseId.length === 0 && claimed.length === 0;
         const id = ctx.toolUseId.length > 0 ? ctx.toolUseId : claimed.length > 0 ? claimed : "task-" + Date.now().toString(36) + "-" + ctx.callId;
         const startRun = (cwd: string, worktree: string, boxFolder: string, onClose?: () => void): Promise<string> => {
-          const kept = targetOverrides(target.name);
-          const model = str(args.model).length > 0 ? str(args.model) : kept.model.length > 0 ? kept.model : target.model;
-          const effort = kept.effort.length > 0 ? kept.effort : target.effort;
+          const model = str(args.model).length > 0 ? str(args.model) : targetEffective(target).model;
+          const effort = effortOn(target, model);
           const run = new SubagentRun(api, entry, target, box, boxFolder, cwd, worktree, model, effort, id, description, synthetic, args.run_in_background === true, tasks.timeoutMs, () => {
             runs.delete(id);
             if (onClose !== undefined) onClose();
           }, (idle) => idleChanged(id, idle));
+          run.onOptions = (options, on) => lists.learn(target.agent, options, on);
           if (!run.createCard()) throw new Error("the main agent cannot take a subagent card");
           runs.set(id, run);
           ctx.onCancel(() => run.cancel());

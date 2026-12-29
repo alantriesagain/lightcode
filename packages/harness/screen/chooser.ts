@@ -29,6 +29,8 @@ const contentWidth = (items: SelectItem[]): number => {
 
 export class Chooser extends View {
   readonly select = new Select();
+  /** Whose list it is ("<plugin>:<title>"), for rows that arrive while it is open. */
+  name = "";
   private readonly keys: string[];
   private readonly x: number;
   private readonly y: number;
@@ -60,12 +62,19 @@ export class Chooser extends View {
   pick(text: string): boolean {
     const items = this.select.items.value;
     for (let i = 0; i < items.length; i++) {
-      if (!items[i].label.includes(text)) continue;
+      if (items[i].header || !items[i].label.includes(text)) continue;
       this.select.cursor.value = i;
       this.finish(items[i].value, "enter");
       return true;
     }
     return false;
+  }
+
+  /** Other rows for the list while it is open. */
+  replace(items: SelectItem[]): void {
+    if (this.done) return;
+    this.select.rows.value = Math.max(1, Math.min(12, items.length));
+    this.select.replace(items);
   }
 
   /** Dismiss it, answering nothing. */

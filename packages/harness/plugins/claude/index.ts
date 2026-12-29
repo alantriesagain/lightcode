@@ -67,6 +67,25 @@ const SKIP_RECORDS = ['{"type":"file-history-snapshot"', '{"type":"file-history-
 
 // The agent: the CLI's process, the session's history, the bookkeeping kept in lightcode's store.
 
+/** How long the list of models the CLI gave is used before it is asked again, and how long it may take to answer. */
+const MODELS_MS = 3600000;
+const MODELS_ANSWER_MS = 20000;
+/** The efforts it takes on a model it has not said them for. */
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** The models an answer to `initialize` lists, or those kept from one: each id or alias, its name and the efforts it takes. */
+const modelsOf = (v: unknown): harness.AgentOption[] => {
+  const out: harness.AgentOption[] = [];
+  for (const x of list(v)) {
+    const m = rec(x);
+    // "default" is the account's own choice among the others, no name for --model.
+    if (m === null || str(m.value).length === 0 || m.value === "default") continue;
+    const efforts = list(m.supportedEffortLevels ?? m.efforts).filter((e): e is string => typeof e === "string");
+    out.push({ value: str(m.value), name: str(m.displayName) || str(m.name) || str(m.value), efforts });
+  }
+  return out;
+};
+
 const claudeAgent = (api: harness.Api, id: string, projects: string, config: string, keepSubagents: boolean): harness.AgentAdapter => {
   const app = api.state.app();
   let proc: harness.ProcessHandle | null = null;
@@ -548,6 +567,68 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     api.settings.setState(next);
   };
 
+  /** The models Claude Code said it has (state.json keeps them, so a list opens with them at once), and when. */
+  const keptModels = rec(rec(api.settings.state())?.models);
+  let models = modelsOf(keptModels?.list);
+  let modelsAt = typeof keptModels?.at === "number" ? keptModels.at : 0;
+  let askingModels = false;
+  /** The program the last start ran, for the next question ("" for the one found on PATH). */
+  let executable = "";
+
+  /**
+   * Ask Claude Code which models it has when the last answer is old: a process of its own, given
+   * the SDK's `initialize` request and no message, so nothing reaches a model. It runs in the home
+   * folder with hooks and MCP servers off, and keeps no session.
+   */
+  const refreshModels = (): void => {
+    // A test runs the program it names, never the user's.
+    const program = api.state.real() ? executableOf(executable) : api.fs.env("LIGHTCODE_CLAUDE_TEST_MODELS");
+    if (askingModels || program.length === 0 || Date.now() - modelsAt < MODELS_MS) return;
+    askingModels = true;
+    const boxed = api.process.container(id, api.state.active().folder) !== null;
+    const words = [program, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}'];
+    const p = api.process.spawn(words, { cwd: boxed ? api.state.active().folder : api.fs.home(), container: id }, {
+      lines: (ls) => {
+        for (const l of ls) {
+          if (!l.includes('"control_response"')) continue;
+          let answer: Rec | null = null;
+          try {
+            answer = rec(rec(JSON.parse(l))?.response);
+          } catch {
+            continue;
+          }
+          const got = modelsOf(rec(answer?.response)?.models);
+          if (got.length > 0) learnModels(got);
+          p.stop(1000);
+        }
+      },
+      exit: () => {
+        askingModels = false;
+      },
+    });
+    if (!p.started) {
+      askingModels = false;
+      return;
+    }
+    p.write('{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}');
+    api.after(MODELS_ANSWER_MS, () => {
+      if (askingModels) p.kill();
+    });
+  };
+
+  const learnModels = (got: harness.AgentOption[]): void => {
+    models = got;
+    modelsAt = Date.now();
+    const next: Rec = {};
+    const kept = rec(api.settings.state());
+    if (kept !== null) for (const key of Object.keys(kept)) next[key] = kept[key];
+    next.models = { at: modelsAt, list: got };
+    api.settings.setState(next);
+    emit({ type: "choices", models: got });
+    flush();
+    api.ui.chooseItems(SUBAGENT_MODEL, subagentModelRows());
+  };
+
   /** The choice in one short phrase, for /subagents: the status line shows about forty characters. */
   const describeSubagents = (choice: SubagentChoice, t: SubagentTasks): string => {
     const names = t.targets.map((x) => x.name).join(", ");
@@ -570,6 +651,12 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     return out;
   };
 
+  /** The models Claude Code listed that /subagents does not name already. */
+  const listedModels = (t: SubagentTasks): string[] => {
+    const known = subagentChoices(t);
+    return models.map((m) => "claude " + m.value).filter((v) => !known.includes(v));
+  };
+
   /** The choice a value names, null for none. Claude Code takes any model alias or id, as /model does. */
   const subagentChoiceOf = (typed: string, t: SubagentTasks): SubagentChoice | null => {
     if (typed === "claude") return { mode: "claude", model: "" };
@@ -587,7 +674,8 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
       const t = subagentTasks();
       const now = chosenSubagents();
       const current = now.mode === "claude" ? (now.model.length > 0 ? "claude " + now.model : "claude") : now.mode;
-      return subagentChoices(t)
+      refreshModels();
+      return [...subagentChoices(t), ...listedModels(t)]
         .filter((value) => value.startsWith(typed.trim()))
         .map((value) => ({ value, label: value, detail: value === current ? "now" : value === "claude" ? "Claude Code's own, inheriting its model" : value.startsWith("claude ") ? "Claude Code's own, on " + value.slice("claude ".length) : value === "lightcode" ? "lightcode's Task on the targets" : "Claude Code's own and lightcode's Task" }));
     },
@@ -621,35 +709,115 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     },
   });
 
-  // The status table's subagents cell: the /subagents choice and the effort its own subagents inherit
-  // (the main agent's), a Select when pressed. Only the chosen agent says it.
+  // The /subagents choices: a Select under the Subagents cell or the subagents label.
+  const chooseSubagents = (): void => {
+    if (api.agent.info().id !== id) return;
+    const t = subagentTasks();
+    const now = chosenSubagents();
+    const current = now.mode === "claude" ? (now.model.length > 0 ? "claude " + now.model : "claude") : now.mode;
+    const items = subagentChoices(t).map((value) => ({ value, label: value, detail: value === current ? "now" : "" }));
+    void api.ui.choose({ title: "Subagents", at: "dropdown", filter: true, items }).then((picked) => {
+      if (picked.key === "enter" && picked.value.length > 0) api.commands.run("/subagents " + picked.value);
+    });
+  };
+
+  // The models Claude Code's own subagents run on (the CLI's aliases, the config's models and those
+  // the CLI lists), without the modes /subagents chooses.
+  const subagentModelNames = (): string[] => {
+    const out: string[] = [];
+    const t = subagentTasks();
+    for (const value of [...subagentChoices(t), ...listedModels(t)]) {
+      if (!value.startsWith("claude ")) continue;
+      const model = value.slice("claude ".length);
+      if (!out.includes(model)) out.push(model);
+    }
+    const now = chosenSubagents();
+    if (now.model.length > 0 && !out.includes(now.model)) out.push(now.model);
+    return out;
+  };
+
+  /** The subagent model select's title, and its rows: the main agent's model, the one chosen, the rest. */
+  const SUBAGENT_MODEL = "Subagent model";
+  const subagentModelRows = (): { value: string; label: string; detail: string }[] => {
+    const now = chosenSubagents();
+    const names = subagentModelNames();
+    const rows = [{ value: "claude", label: "same model", detail: now.model.length === 0 ? "now" : "" }];
+    for (const model of [...names.filter((m) => m === now.model), ...names.filter((m) => m !== now.model)]) {
+      const name = models.find((m) => m.value === model)?.name ?? "";
+      rows.push({ value: "claude " + model, label: model, detail: [now.model === model ? "now" : "", name !== model ? name : ""].filter((d) => d.length > 0).join(" · ") });
+    }
+    return rows;
+  };
+
+  // The status table's subagents cell, used on its own: the /subagents choice and what it runs.
   api.ui.segment({
     name: "subagents",
     draw: () => {
       if (api.agent.info().id !== id) return [];
       const now = chosenSubagents();
-      // The targets cell names the targets; this one only says which of the two runs.
       const label = now.mode === "claude" ? "Claude's own" : now.mode === "both" ? "Claude's own + Task" : "Task";
       const runs: harness.Run[] = [
-        { text: "agents ", fg: harness.theme.dim },
+        { text: "subagents ", fg: harness.theme.dim },
         { text: label, fg: harness.theme.link },
       ];
-      if (now.mode === "claude" || now.mode === "both") {
-        if (now.model.length > 0) runs.push({ text: " " + now.model, fg: harness.theme.dim });
+      if (now.mode === "claude") {
+        runs.push({ text: " " + (now.model.length > 0 ? now.model : "same model"), fg: harness.theme.dim });
+        const effort = api.agent.effort();
+        if (effort.length > 0) runs.push({ text: " " + effort, fg: harness.theme.think });
+      } else if (now.mode === "both") {
         const effort = api.agent.effort();
         if (effort.length > 0) runs.push({ text: " " + effort, fg: harness.theme.think });
       }
       return runs;
     },
+    press: chooseSubagents,
+  });
+
+  // The mode the /subagents choice picked, for the acp plugin's targets segments.
+  api.ui.segment({
+    name: "subagents-mode",
+    draw: () => (api.agent.info().id !== id ? [] : [{ text: chosenSubagents().mode, fg: harness.theme.dim }]),
+  });
+
+  // The subagents row's label: pressing it opens the /subagents choice.
+  api.ui.segment({
+    name: "subagents-label",
+    draw: () => [],
+    press: chooseSubagents,
+  });
+
+  // The subagents row's model and effort when Claude Code's own subagents run: the chosen model or
+  // same model, and the main agent's effort (inherited, pressed to say so).
+  api.ui.segment({
+    name: "subagents-model",
+    draw: () => {
+      if (api.agent.info().id !== id) return [];
+      const now = chosenSubagents();
+      if (now.mode !== "claude") return [];
+      return [{ text: now.model.length > 0 ? now.model : "same model", fg: harness.theme.dim }];
+    },
     press: () => {
       if (api.agent.info().id !== id) return;
-      const t = subagentTasks();
-      const now = chosenSubagents();
-      const current = now.mode === "claude" ? (now.model.length > 0 ? "claude " + now.model : "claude") : now.mode;
-      const items = subagentChoices(t).map((value) => ({ value, label: value, detail: value === current ? "now" : "" }));
-      void api.ui.choose({ title: "Subagents", at: "dropdown", filter: true, items }).then((picked) => {
+      const picking = api.ui.choose({ title: SUBAGENT_MODEL, at: "dropdown", filter: true, items: subagentModelRows() });
+      refreshModels();
+      void picking.then((picked) => {
         if (picked.key === "enter" && picked.value.length > 0) api.commands.run("/subagents " + picked.value);
       });
+    },
+  });
+  api.ui.segment({
+    name: "subagents-effort",
+    draw: () => {
+      if (api.agent.info().id !== id) return [];
+      const now = chosenSubagents();
+      if (now.mode !== "claude") return [];
+      const effort = api.agent.effort();
+      return effort.length > 0 ? [{ text: effort, fg: harness.theme.think }] : [];
+    },
+    press: () => {
+      if (api.agent.info().id !== id) return;
+      const effort = api.agent.effort();
+      api.tell("subagents: effort follows the main agent's" + (effort.length > 0 ? " (" + effort + ")" : ""));
     },
   });
 
@@ -659,6 +827,7 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     folder = api.fs.realpath(o.cwd);
     givenFolder = o.cwd;
     reader.folder = folder;
+    executable = o.executable;
     const command = [executableOf(o.executable), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose"];
     if (o.model.length > 0) command.push("--model", o.model);
     const resume = o.resume.length > 0 ? o.resume : resumed.length > 0 ? resumed : o.args.includes("--no-session-persistence") ? "" : api.agent.sessionId();
@@ -828,7 +997,8 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
   return {
     id,
     name: "Claude",
-    choices: { anyModel: true, efforts: ["low", "medium", "high", "xhigh", "max"].map((e) => ({ value: e, name: e })), modes: ["default", "acceptEdits", "plan", "bypassPermissions"].map((m) => ({ value: m, name: m })), models: [] },
+    choices: { anyModel: true, efforts: EFFORTS.map((e) => ({ value: e, name: e })), modes: ["default", "acceptEdits", "plan", "bypassPermissions"].map((m) => ({ value: m, name: m })), models },
+    refreshModels,
     start(o) {
       return start(o);
     },

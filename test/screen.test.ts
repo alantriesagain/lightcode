@@ -120,7 +120,7 @@ const main = async (): Promise<void> => {
   eq("the tabs on the top edge of the side column, with their badges", tabs(lines), "Files 2 Git Peers");
   ok("and the switch: all files, changed ones", has(lines, " All 3 │ Changed 2 "));
   ok("the tools column beside the chat: its Tools, Available and Agents tabs on its top edge", app.shell.xOf("tools") === app.shell.widthOf("chat") && tabs(lines, "tools") === "Tools Available Agents");
-  ok("the calls' status beside them on the band", has(lines, "R 0 W 0 X 0 A 0"));
+  ok("the status band has the session and the who-is-running block", has(lines, "main") && has(lines, "subagents") && !has(lines, "R 0"));
   const secondTab = lines[1].indexOf("Available");
   const tabHit = hitTest(root, secondTab, 1);
   if (tabHit !== null) {

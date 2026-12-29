@@ -112,6 +112,20 @@ const commandAppOf = (v: unknown): CommandApp | null => {
   return app;
 };
 
+/** The rows of a dropdown as a plugin gives them: a value, its label (the value when left out) and detail, or a group's heading. */
+const itemsOf = (v: unknown): SelectItem[] => {
+  const items: SelectItem[] = [];
+  for (const x of list(v)) {
+    if (x === null || typeof x !== "object" || Array.isArray(x)) continue;
+    const r = x as { value?: unknown; label?: unknown; detail?: unknown; header?: unknown };
+    const value = str(r.value);
+    const label = str(r.label).length > 0 ? str(r.label) : value;
+    if (label.length === 0) continue;
+    items.push(r.header === true ? SelectItem.heading(label) : new SelectItem(value, label, str(r.detail)));
+  }
+  return items;
+};
+
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
   const h = rt.host;
@@ -362,21 +376,22 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       const labels: string[] = [];
       const values: string[] = [];
       const choices: unknown[] = [];
-      const items: SelectItem[] = [];
+      const at = str(a[4]);
       for (const v of list(a[2])) {
         if (v === null || typeof v !== "object" || Array.isArray(v)) continue;
-        const r = v as { value?: unknown; label?: unknown; detail?: unknown };
+        const r = v as { value?: unknown; label?: unknown; detail?: unknown; header?: unknown };
         const value = str(r.value);
         const label = str(r.label).length > 0 ? str(r.label) : value;
         if (label.length === 0) continue;
+        if (r.header === true) {
+          continue;
+        }
         labels.push(label);
         values.push(value);
-        items.push(new SelectItem(value, label, str(r.detail)));
         const choice: unknown = { label: label, description: str(r.detail) };
         choices.push(choice);
       }
       const filtering = a[3] === true;
-      const at = str(a[4]);
       if (at === "dropdown") {
         const keys = strs(a[5]);
         const anchor = h.screen.chooseAnchor !== null ? h.screen.chooseAnchor() : { x: 2, y: 2 };
@@ -385,10 +400,11 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
         const reply = new Promise<string>((resolve) => {
           settle = resolve;
         });
-        const chooser = new Chooser(items, filtering, keys, anchor.x, anchor.y, (c) => {
+        const chooser = new Chooser(itemsOf(a[2]), filtering, keys, anchor.x, anchor.y, (c) => {
           h.screen.closeChooser();
           settle(chosenText(c.value, c.key));
         });
+        chooser.name = owner + ":" + title;
         rt.settle(owner, fn, reply);
         h.screen.showChooser(chooser);
         return answer(null);
@@ -402,6 +418,13 @@ export const answerUi = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer 
       rt.settle(owner, fn, reply);
       h.conversation.ask(ask, request);
       return answer(null);
+    }
+    case "ui.chooseItems": {
+      // The rows of the plugin's own dropdown, changed while it is open: a list that arrived.
+      const chooser = h.screen.chooser;
+      if (chooser === null || chooser.name !== str(a[0]) + ":" + str(a[1])) return answer(false);
+      chooser.replace(itemsOf(a[2]));
+      return answer(true);
     }
     case "ui.notice":
       // A notice in the chat, as /help answers: idle, after the last turn.
@@ -499,6 +522,7 @@ export const NAMESPACE_UI = new PreludePart("ui", `        panel: (p) => {
         write: (text) => call("ui.write", String(text)),
         notice: (text, detail) => call("ui.notice", String(text), String(detail ?? "")),
         choose: (options) => later("ui.choose", id, String(options?.title ?? ""), Array.isArray(options?.items) ? options.items : [], options?.filter === true, String(options?.at ?? "panel"), Array.isArray(options?.keys) ? options.keys.map(String) : []),
+        chooseItems: (title, items) => call("ui.chooseItems", id, String(title), Array.isArray(items) ? items : []),
         moveColumn: (column, index) => call("ui.moveColumn", id, String(column), Number(index)),
         bell: () => call("ui.bell"),
         notify: (title, body, protocol) => call("ui.notify", String(title), String(body), String(protocol)),

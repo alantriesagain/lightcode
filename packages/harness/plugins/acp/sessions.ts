@@ -58,9 +58,16 @@ const freshOf = (api: harness.Api): Fresh[] => {
   return out;
 };
 
-export const rememberFresh = (api: harness.Api, f: Fresh): void => api.settings.setState({ fresh: [...freshOf(api).filter((k) => k.id !== f.id), f] });
+/** Keep `value` as `key` of the plugin's state, beside what it keeps under the others. */
+export const keepState = (api: harness.Api, key: string, value: unknown): void => {
+  const next = obj(api.settings.state()) ?? {};
+  next[key] = value;
+  api.settings.setState(next);
+};
 
-export const dropFresh = (api: harness.Api, sid: string): void => api.settings.setState({ fresh: freshOf(api).filter((k) => k.id !== sid) });
+export const rememberFresh = (api: harness.Api, f: Fresh): void => keepState(api, "fresh", [...freshOf(api).filter((k) => k.id !== f.id), f]);
+
+export const dropFresh = (api: harness.Api, sid: string): void => keepState(api, "fresh", freshOf(api).filter((k) => k.id !== sid));
 
 /** This process's id (Linux), 0 when unknown; whether process `pid` runs. */
 export const ownPid = (api: harness.Api): number => parseInt((api.fs.text("/proc/self/stat") ?? "").split(" ")[0], 10) || 0;

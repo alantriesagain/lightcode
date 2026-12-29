@@ -26,6 +26,8 @@ export class ImageBlock {
 export class Option {
   value: string;
   name: string;
+  /** The efforts a model takes when the agent says them by model ([] for none); null when it does not say. */
+  efforts: string[] | null = null;
 
   constructor(value: string, name: string) {
     this.value = value;
@@ -39,6 +41,22 @@ export class Choices {
   models: Option[] = [];
   efforts: Option[] = [];
   modes: Option[] = [];
+
+  /**
+   * The efforts to choose from on `model`. An agent that takes any model name lists what it knows
+   * of each: the model's own ("opus[1m]" is "opus" with another window), the agent's when unknown.
+   */
+  effortsOn(model: string): Option[] {
+    if (!this.anyModel) return this.efforts;
+    const bare = model.replace(/\[[^\]]*\]$/, "");
+    for (const o of this.models) {
+      if (o.value !== model && o.value !== bare) continue;
+      const levels = o.efforts;
+      if (levels === null) break;
+      return levels.map((e: string) => new Option(e, e));
+    }
+    return this.efforts;
+  }
 }
 
 export class Agent {
@@ -70,6 +88,9 @@ export class Agent {
   starting(): boolean {
     return false;
   }
+
+  /** Ask again which models there are, for an agent that knows only by asking; a `choices` event brings them. */
+  refreshModels(): void {}
 
   /** The models, efforts and modes it offers. */
   choices(): Choices {

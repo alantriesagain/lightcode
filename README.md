@@ -163,10 +163,16 @@ the others give way.
 
 Under the columns, the status band, in parts as wide as the columns above. Across the chat and
 tools columns, the session as a table (the config's lines are its rows; cell i of each row as wide
-as the widest, so like things stack; each row's last cell, the text, grows): folder, context,
-cache; branch, the 5-hour limit, the time and cost, the calls by kind (read, write, run, agents),
-and what Claude is doing for how long (✻ while it thinks); model and effort, the weekly limit, the
-mode and the box, the thinking tokens, and the app's messages. Across the files and code columns,
+as the widest, so like things stack; each row's last cell, the text, grows): the session column
+(folder and branch, the time, cost and thinking tokens, the cache); the limits column (context,
+the 5-hour and weekly limits); what is happening now (the title, what Claude is doing for how long,
+and the app's message, else the calls in words like `1 read · 25 commands · 2 agents`); and the
+who-is-running block at the right edge, lined up on every row: `main` (model, effort, approval
+mode) and `subagents` (what the `/subagents` choice runs, its model and effort, `boxed` or
+`unboxed`). Narrow bars drop detail in order until the middle column keeps 24 cells: thinking and
+cache, token counts and reset countdowns, boxed and the approval mode, the limits column, then the
+session column; the models and efforts stay from 60 cells, and warnings such as plan mode, Full
+access and unboxed stay with them. Across the files and code columns,
 the changes (the branch among them): how many files and lines against the base, the open file and
 where its view is among its changes, then every changed file newest first with its lines added and
 removed, how long ago it changed, ● when Claude edited it; a press opens one, and `[` `]` (files
@@ -218,8 +224,13 @@ MCP servers only through an extension.
 Claude's subagents can run on an ACP target instead: the acp section's `tasks.targets` gives a
 `Task` tool (Claude sees `mcp__lightcode__Task`) whose `subagent_type` picks an entry, a model, an
 effort (the model's when none is set) and what it is for, streams the run under the call and answers
-with its last words. The status bar's targets cell names each target's model and effort, and a press
-on it opens a Select that keeps a changed model or effort for later runs. With
+with its last words. The status bar's subagents row names each target's model and effort (the
+first target's name too when several run, then `+N`, and `boxed` or `unboxed`); a press on the
+model or effort opens a Select of models or efforts (a group per target when several, the current
+one marked `now`) that keeps a changed model or effort for later runs. The models are those the
+target's agent has: its entry's `models` command prints them (`opencode models --verbose` for
+opencode), and an agent without one gives them with its first subagent's session. The efforts are
+the chosen model's. With
 `run_in_background` it starts and answers at once; `TaskStop` and `SendMessage` manage it by the id
 it returns, and its end comes back as a message to the main agent. A main agent that gives no
 tool-use id, such as an ACP agent, gets a card the tool makes itself. `cwd` names the folder it
@@ -277,7 +288,9 @@ status tables are the status plugin's section, `{"separator": " │ ", "lines": 
 column when set): each line
 lists its cells, a cell being a segment (`project branch model effort mode title context
 limit5h limitWeek cache activity tools calls thinking cost duration queued note message`, or one another
-plugin registers; `spacer` pushes the cells after it to the right edge), a list of them (joined by "
+plugin registers: `model`, `subagents`, `subagents-label`, `subagents-model`,
+`subagents-effort`, `subagents-box`, `subagents-mode`, `targets`, `target-model`, `target-effort`
+and `box`; `spacer` puts the cells after it in the right block, whose rows line up), a list of them (joined by "
 · "), an object that restyles one (`{"segment": "cost", "fg": "#98c379", "label": "spent"}`), or a
 command (`{"command": "~/.claude/statusline.sh", "interval": 5}`) that gets Claude Code's status
 line JSON on stdin, so Claude Code status line scripts work as they are (a line that is only a
@@ -285,7 +298,11 @@ command shows every line it prints); `scripts/statusline.sh` is one. F5 cycles t
 models plugin's `"list"` (`"agents"` holds another agent's, by its id; its `"effort"` holds the
 efforts to start from, `"default"`, by `"providers"` and by `"models"`, under those chosen). Typing `/model` lists the
 agent's models above the composer, narrowed by each word typed (`/model dee pro`); ↑↓ choose and
-Enter switches. A command's name completes the same way after "/", and `/effort` its levels. The CLI protocol it relies on, measured with recorded fixtures, is in
+Enter switches. A press on the model in the status bar opens the same list as a Select: the model in
+use, the config's favorites, then the rest, by provider when there are several, searched by id or
+name with words in any order. Claude Code is asked for its models by a process of its own that gets
+no message (at most once an hour, when a list opens; the last answer is kept), and `/model` takes any
+other alias or id too. The efforts offered are the chosen model's. A command's name completes the same way after "/", and `/effort` its levels. The CLI protocol it relies on, measured with recorded fixtures, is in
 `PROTOCOL.md`; the manual checklist, driven in a pseudo-terminal, is in
 `test/checklist/`.
 

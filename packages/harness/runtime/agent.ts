@@ -31,6 +31,7 @@ const WITHDRAW = slotOf(AGENT_SLOTS, "withdraw");
 const SIDE_QUESTION = slotOf(AGENT_SLOTS, "sideQuestion");
 const TO_AGENT_PART = slotOf(AGENT_SLOTS, "toAgentPart");
 const RESTART_AT_TURN_END = slotOf(AGENT_SLOTS, "restartAtTurnEnd");
+const REFRESH_MODELS = slotOf(AGENT_SLOTS, "refreshModels");
 export const FNS = AGENT_SLOTS.length;
 
 /** A session's history read into the conversation (a resume, the part before, a subagent's) may take this long. */
@@ -58,7 +59,13 @@ const optionsOf = (v: unknown): Option[] | null => {
     if (typeof x !== "object" || x === null) continue;
     const o = x as ProcessEvent;
     if (typeof o.value !== "string") continue;
-    out.push(new Option(o.value, typeof o.name === "string" && o.name.length > 0 ? o.name : o.value));
+    const option = new Option(o.value, typeof o.name === "string" && o.name.length > 0 ? o.name : o.value);
+    if (Array.isArray(o.efforts)) {
+      const efforts: string[] = [];
+      for (const e of o.efforts as unknown[]) if (typeof e === "string" && e.length > 0) efforts.push(e);
+      option.efforts = efforts;
+    }
+    out.push(option);
   }
   return out;
 };
@@ -279,6 +286,10 @@ export class JsAgent extends Agent {
     const error = this.ensureStarted();
     if (error.length > 0) return error;
     return this.text(this.call(SIDE_QUESTION, "[" + json(question) + "]"));
+  }
+
+  override refreshModels(): void {
+    if (this.fns[REFRESH_MODELS] >= 0) this.call(REFRESH_MODELS, "[]");
   }
 
   override setEffort(level: string): void {

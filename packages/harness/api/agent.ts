@@ -4,7 +4,7 @@
 // requests lightcode's own tools put to the user.
 import { PreludePart } from "@lightstart/plugins/prelude.ts";
 import type { JsRuntime } from "../runtime/runtime.ts";
-import { Option } from "../conversation/agent.ts";
+import { Choices, Option } from "../conversation/agent.ts";
 import { programCounts } from "../conversation/command.ts";
 import { agentDescription, agentStatus, agentType, agentsOf } from "../conversation/agents.ts";
 import { skillRuns } from "../conversation/skills.ts";
@@ -17,6 +17,9 @@ import { str, num, list, json, answer, answerText, objectText, listText } from "
 import { trail } from "@lightstart/lib/log.ts";
 import { deliverAgentPart } from "./agent-part.ts";
 import { noteDeviceAgent } from "../services/default-agent.ts";
+
+/** Whether the agent names efforts, and none for the model chosen. */
+const takesNoEffort = (offered: Choices, model: string): boolean => offered.efforts.length > 0 && offered.effortsOn(model).length === 0;
 
 /** Plugin call `name` with its arguments `a`, answered; null for a call of another namespace. */
 export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnswer | null => {
@@ -87,7 +90,8 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       if (agent !== null) agent.sawEvents(a[1]);
       // A turn that ended withdrew the requests of lightcode's tools in it.
       c.settleAsks(false);
-      if (n > 0) c.changed();
+      // What the agent offers is no part of the conversation's model, but its followers draw it.
+      if (n > 0 || events.some((e) => typeof e === "object" && e !== null && (e as { type?: unknown }).type === "choices")) c.changed();
       if (c.model.endCount !== ended) h.session.turnEnded.value = h.session.turnEnded.peek() + 1;
       return answer(n);
     }
@@ -155,11 +159,14 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
     case "agent.info":
       return answerText(objectText(["id", "name"], [json(h.conversation.agent.id()), json(h.conversation.agent.name())]));
     case "agent.choices": {
-      // What the agent offers: each list as [{ value, name }].
+      // What the agent offers: each list as [{ value, name }], the efforts those of the model chosen.
       const offered = h.conversation.agent.choices();
       const options = (list: Option[]): string => listText(list.map((o: Option) => objectText(["value", "name"], [json(o.value), json(o.name)])));
-      return answerText(objectText(["models", "efforts", "modes"], [options(offered.models), options(offered.efforts), options(offered.modes)]));
+      return answerText(objectText(["anyModel", "models", "efforts", "modes"], [offered.anyModel ? "true" : "false", options(offered.models), options(offered.effortsOn(h.conversation.modelName)), options(offered.modes)]));
     }
+    case "agent.refreshModels":
+      h.conversation.agent.refreshModels();
+      return answer(null);
     case "agent.modelName":
       return answer(h.conversation.modelName);
     case "agent.useModel":
@@ -179,7 +186,8 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
     case "agent.running":
       return answer(h.conversation.running);
     case "agent.effort":
-      // The effort the agent reports, else the one asked for.
+      // The effort the agent reports, else the one asked for; none on a model the agent says takes none.
+      if (takesNoEffort(h.conversation.agent.choices(), h.conversation.modelName)) return answer("");
       return answer(h.conversation.model.effort.length > 0 ? h.conversation.model.effort : h.conversation.effort);
     case "agent.setEffort":
       h.conversation.setEffort(str(a[0]));
@@ -297,6 +305,7 @@ export const NAMESPACE_AGENTS = new PreludePart("agents", `        register: (a)
             opt(a.sideQuestion, (question) => a.sideQuestion(question) ?? ""),
             opt(a.toAgentPart, (plugin, type, data) => a.toAgentPart(plugin, type, data) === true),
             opt(a.restartAtTurnEnd, () => { a.restartAtTurnEnd(); }),
+            opt(a.refreshModels, () => { a.refreshModels(); }),
           ], a.eager === true, String(a.device ?? ""));
         },
         unregister: (agentId) => call("agents.unregister", id, String(agentId)),
@@ -313,6 +322,7 @@ export const NAMESPACE_CONVERSATION = new PreludePart("conversation", `        a
 /** The `agent` namespace of the plugin API, its JS side: the calls these answers take. */
 export const NAMESPACE_AGENT = new PreludePart("agent", `        info: () => call("agent.info"),
         choices: () => call("agent.choices"),
+        refreshModels: () => call("agent.refreshModels"),
         modelName: () => call("agent.modelName"),
         useModel: (name) => call("agent.useModel", String(name)),
         setModel: (name) => call("agent.setModel", String(name)),

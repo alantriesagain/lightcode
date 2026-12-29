@@ -3,7 +3,10 @@
 // /model sets any (for an agent that lists its models, one of them, by its id or a part of its id or
 // name that names one), and as it is typed lists the agent's models that hold every word typed, the
 // one it runs on first, then the config's, then the rest; /effort sets the agent's effort (the
-// status table's effort cell opens its Select). The "model" segment names the model the session runs
+// status table's effort cell opens its Select). The Select groups the rest by provider, is
+// searched by id or name with words in any order, and takes in a list that arrives while it is
+// open: Claude Code says which models it has only when asked (its plugin keeps the last answer),
+// and still takes any alias or id typed. The "model" segment names the model the session runs
 // on ("Opus 5.5 1M").
 //
 // What is chosen is kept (state.json): the model, as the agent's default from then on (unless
@@ -90,7 +93,12 @@ harness.plugin({
       return now === "claude" ? models : (others[now] ?? []);
     };
     const offered = (): harness.AgentOption[] => agent.choices().models;
-    const current = (): string => (offered().length > 0 ? agent.reportedModel() || agent.modelName() : agent.modelName());
+    /** Whether the agent runs only the models it lists: Claude Code lists some and takes any name. */
+    const fixed = (): boolean => {
+      const c = agent.choices();
+      return !c.anyModel && c.models.length > 0;
+    };
+    const current = (): string => (fixed() ? agent.reportedModel() || agent.modelName() : agent.modelName());
     /** The provider of `model`: the part of its id before "/", else the agent. */
     const providerOf = (model: string): string => {
       const at = model.indexOf("/");
@@ -114,10 +122,11 @@ harness.plugin({
       agent.setEffort(level);
     };
     // An agent whose efforts are known now (Claude Code's) starts on the one kept; one that lists its models says them with its session.
-    if (!held && agent.choices().efforts.length > 0 && offered().length === 0) follow(agent.modelName());
+    if (!held && agent.choices().efforts.length > 0 && !fixed()) follow(agent.modelName());
     api.on("conversationChanged", () => {
       // An agent listing its models reports the one it runs on: the effort kept for it follows.
-      if (offered().length === 0) return;
+      if (openRows.length > 0) refill();
+      if (!fixed()) return;
       const model = agent.reportedModel();
       if (model.length === 0 || model === seen) return;
       if (held) {
@@ -132,13 +141,13 @@ harness.plugin({
       chosen[agent.info().id] = name;
       keep();
       // Claude Code's efforts are known: the one kept for the model goes now; another agent reports the model once it switched.
-      if (offered().length === 0) follow(name);
+      if (!fixed()) follow(name);
       const claude = agent.info().id === "claude";
       api.tell("model " + agent.modelLabel() + (agent.started() ? (claude ? ": the prompt cache starts over" : "") : " from the next message"));
     };
     const cycle = (): void => {
       const info = agent.info();
-      const offers = offered().map((o) => o.value);
+      const offers = fixed() ? offered().map((o) => o.value) : [];
       const list = offers.length > 0 ? listFor().filter((m) => offers.includes(m)) : listFor();
       if (list.length === 0) {
         api.tell(offers.length > 0 ? "F5 cycles the models config.json lists for " + info.name + " (models.agents." + info.id + "); /model <name> picks one of its " + String(offers.length) : "model: " + (current() || "the agent's default"));
@@ -170,29 +179,63 @@ harness.plugin({
         return true;
       },
     });
-    /** The agent's models (the config's list, for one that takes any name) that hold every word of `typed`: the one it runs on, the config's, the rest. */
+    /** The agent's models (with the config's and the one it runs on, for one that takes any name) that hold every word of `typed`: the one it runs on, the config's, the rest. */
     const choosable = (typed: string): { value: string; label: string; detail: string }[] => {
       const now = current();
       const favorites = listFor();
       const offers = offered();
-      const all = offers.length > 0 ? offers.slice() : favorites.map((m) => ({ value: m, name: "" }));
-      if (offers.length === 0 && now.length > 0 && !favorites.includes(now)) all.unshift({ value: now, name: "" });
+      const all = offers.slice();
+      if (!fixed())
+        for (const value of [...favorites, now]) {
+          if (value.length === 0 || all.some((o) => o.value === value)) continue;
+          // "opus[1m]" is "opus" with another window: it goes by that name.
+          const base = offers.find((o) => o.value === value.replace(/\[[^\]]*\]$/, ""));
+          all.push({ value, name: base === undefined ? "" : base.name + (value.endsWith("[1m]") ? " 1M" : "") });
+        }
+      // An agent that takes any name lists its models in the order it recommends them.
+      const listed = fixed() ? [] : offers.map((o) => o.value);
       const words = typed.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
       const rank = (v: string): number => (v === now ? 0 : favorites.includes(v) ? 1 : 2);
       return all
         .filter((o) => words.every((w) => o.value.toLowerCase().includes(w) || o.name.toLowerCase().includes(w)))
-        .sort((a, b) => rank(a.value) - rank(b.value) || (rank(a.value) === 1 ? favorites.indexOf(a.value) - favorites.indexOf(b.value) : a.value.localeCompare(b.value)))
+        .sort((a, b) => rank(a.value) - rank(b.value) || (rank(a.value) === 1 ? favorites.indexOf(a.value) - favorites.indexOf(b.value) : listed.length > 0 ? listed.indexOf(a.value) - listed.indexOf(b.value) : a.value.localeCompare(b.value)))
         .map((o) => ({ value: o.value, label: o.value, detail: [o.value === now ? "now" : favorites.includes(o.value) ? "F5" : "", o.name.length > 0 && o.name !== o.value ? o.name : ""].filter((d) => d.length > 0).join(" · ") }));
     };
-    /** The model select: the agent's models (the config's list for one that takes any name), the one it runs on first. */
-    function openModel(): void {
+    /** The select's rows: the model it runs on and the config's, then the rest, under a heading by provider when there are several. */
+    const modelRows = (): { value: string; label: string; detail: string; header?: boolean }[] => {
       const rows = choosable("");
+      const now = current();
+      const favorites = listFor();
+      const near = rows.filter((r) => r.value === now || favorites.includes(r.value));
+      const rest = rows.filter((r) => !near.includes(r));
+      const providers = [...new Set(rest.map((r) => providerOf(r.value)))];
+      if (providers.length < 2) return [...near, ...rest];
+      const out: { value: string; label: string; detail: string; header?: boolean }[] = near;
+      for (const p of providers) out.push({ value: "", label: p, detail: "", header: true }, ...rest.filter((r) => providerOf(r.value) === p));
+      return out;
+    };
+    /** The rows of the select while it is open, as text ("" while it is not): a list that arrives changes them. */
+    let openRows = "";
+    const refill = (): void => {
+      const rows = modelRows();
+      const text = JSON.stringify(rows);
+      if (text === openRows) return;
+      openRows = text;
+      api.ui.chooseItems("Model", rows);
+    };
+    /** The model select: the agent's models, the one it runs on first. */
+    function openModel(): void {
+      const rows = modelRows();
       if (rows.length === 0) {
         cycle();
         return;
       }
       const now = current();
-      void api.ui.choose({ title: "Model", at: "dropdown", filter: true, items: rows }).then((picked) => {
+      const picking = api.ui.choose({ title: "Model", at: "dropdown", filter: true, items: rows });
+      openRows = JSON.stringify(rows);
+      agent.refreshModels();
+      void picking.then((picked) => {
+        openRows = "";
         if (picked.key === "enter" && picked.value.length > 0 && picked.value !== now) switchTo(picked.value);
       });
     }
@@ -200,10 +243,13 @@ harness.plugin({
       name: "/model",
       usage: "<name>",
       help: "the model: type to list the agent's (F5 switches between the config's)",
-      complete: choosable,
+      complete: (typed) => {
+        agent.refreshModels();
+        return choosable(typed);
+      },
       app: { title: "Model", value: current, order: 10 },
       run: (arg) => {
-        const offers = offered();
+        const offers = fixed() ? offered() : [];
         if (arg.length === 0) {
           api.tell("model: " + (agent.reportedModel() || agent.modelName() || "the agent's default") + (offers.length > 0 ? " (" + String(offers.length) + " offered: /model <part of a name>)" : ""));
           return;

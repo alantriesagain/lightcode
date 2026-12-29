@@ -21,6 +21,8 @@ export interface Entry {
   tools: string[];
   /** A command that prints the agent's skills as JSON (a list of name, description and location; [] for none). */
   skills: string[];
+  /** A command that prints the agent's models: an id a line, each followed by what it says of it as JSON when it does (opencode's `models --verbose`; [] for none). */
+  models: string[];
   /** A command that deletes the session named in it as {session} (a side question's fork; [] for none). */
   forget: string[];
   /** Whether the agent takes a prompt into the turn that runs (opencode does): a message queued meanwhile goes after its next call. */
@@ -45,6 +47,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     sessions: ["opencode", "session", "list", "--format", "json"],
     tools: ["opencode", "debug", "agent", "{mode}"],
     skills: ["opencode", "debug", "skill"],
+    models: ["opencode", "models", "--verbose"],
     forget: ["opencode", "session", "delete", "{session}"],
     midTurn: true,
     own: false,
@@ -59,6 +62,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     sessions: [],
     tools: [],
     skills: [],
+    models: [],
     forget: [],
     midTurn: false,
     own: false,
@@ -73,6 +77,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     sessions: ["{lightcode}", "--light-agent-sessions"],
     tools: ["{lightcode}", "--light-agent-tools", "{mode}"],
     skills: ["{lightcode}", "--light-agent-skills"],
+    models: [],
     forget: ["{lightcode}", "--light-agent-forget", "{session}"],
     midTurn: true,
     own: true,
@@ -87,6 +92,7 @@ export const DEFAULT_AGENTS: Record<string, Entry> = {
     sessions: [],
     tools: [],
     skills: [],
+    models: [],
     forget: ["codex", "delete", "{session}"],
     midTurn: false,
     own: false,
@@ -121,7 +127,7 @@ export const agentsOf = (section: unknown): Record<string, Entry> => {
     const device = str(e?.device);
     // A device entry may leave its command to the plugin: it starts `lightcode --serve-agent` there.
     if (e === null || (command.length === 0 && device.length === 0)) continue;
-    out[id] = { id, name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: agentId(str(e.serves)), selfContainer: id === "codex" || e.selfContainer === true };
+    out[id] = { id, name: str(e.name).length > 0 ? str(e.name) : id, command, sessions: words(e.sessions), tools: words(e.tools), skills: words(e.skills), models: words(e.models), forget: words(e.forget), midTurn: e.midTurn === true, own: e.own === true, device, serves: agentId(str(e.serves)), selfContainer: id === "codex" || e.selfContainer === true };
   }
   return out;
 };
