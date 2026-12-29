@@ -61,7 +61,7 @@ const main = async (): Promise<void> => {
   const token = w.js.mcp.tokenFor("claude");
   const post = (body: string): Promise<string> => send(url, token, body);
   const listed = await post('{"jsonrpc":"2.0","id":0,"method":"tools/list"}');
-  ok("Claude sees the Task tools", listed.includes('"name":"Task"') && listed.includes('"name":"TaskStop"') && listed.includes('"name":"SendMessage"'));
+  ok("Claude sees the Task tools", listed.includes('"name":"Task"') && listed.includes('"name":"TaskStop"') && listed.includes('"name":"TaskStatus"') && listed.includes('"name":"SendMessage"'));
 
   c.model.openTurn("main", 0, true);
   const call = c.model.block("", "tc", TOOL, "toolu-task", "Task", "");

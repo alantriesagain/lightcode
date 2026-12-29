@@ -44,6 +44,8 @@ import { CATEGORY, NAME, resultOf } from "./calls.ts";
 import { quote } from "./shell.ts";
 import { keepState, sweep } from "./sessions.ts";
 import { ModelLists } from "./model-lists.ts";
+import { RunWatch, spell, watchEvery } from "./watch.ts";
+import { Reports } from "./reports.ts";
 import { tasksOf, BoxRunner, TaskCalls } from "./tasks.ts";
 import type { TaskTarget } from "./tasks.ts";
 import { acpAgent } from "./acp-agent.ts";
@@ -86,17 +88,30 @@ const MCP_FORWARD =
 const IDLE_MS = 120000;
 const MAX_IDLE_RUNS = 6;
 
+/** How often a run says in the log how it stands and saves its steps, so both outlive a crash. */
+const PROGRESS_MS = 300000;
+/** The words and log lines of a run its failure carries to the main agent. */
+const LAST_WORDS = 2000;
+const LAST_LINES = 5;
+
 /** A test seam: an update handler failure injected to exercise the run's failure path. */
 let crashOnUpdate = false;
 /** A test seam: how long an idle background run keeps its process. */
 let idleMs = IDLE_MS;
 
+/** Write a line in the run's log, once the plugin runs. */
+let noteLine: (text: string) => void = () => {};
+
 /** Run one step of settling a call, going on when it throws: a host call failing must not stop the next step. */
 function attempt(work: () => void): void {
   try {
     work();
-  } catch {
-    // The next step still runs.
+  } catch (e) {
+    try {
+      noteLine("acp: a step of ending a subagent failed: " + (e instanceof Error ? e.message : String(e)));
+    } catch {
+      // The log is failing too; the next step still runs.
+    }
   }
 }
 
@@ -140,6 +155,20 @@ class SubagentRun {
   private readonly synthetic: boolean;
   private readonly background: boolean;
   private readonly timeoutMs: number;
+  private readonly quietMs: number;
+  private readonly reports: Reports;
+  /** When it was last heard from, from its start to its answer. */
+  private watch: RunWatch;
+  private progressAt = 0;
+  /** Whether a background run's call was answered: its end is a message from then on. */
+  private answered = false;
+  private savedLines = 0;
+  /** The calls under way, by the agent's id: what each does, whether the user approves it, since when, and the timeout it asked for. */
+  private readonly under = new Map<string, { what: string; asks: boolean; at: number; timeoutMs: number }>();
+  /** The permissions it waits for the user to answer. */
+  private asking = 0;
+  /** The last lines of its log. */
+  private lastLines: string[] = [];
   private readonly onDone: () => void;
   private readonly onIdle: (idle: boolean) => void;
   private proc: harness.ProcessHandle | null = null;
@@ -195,7 +224,7 @@ class SubagentRun {
   private reject: (error: Error) => void = () => {};
   readonly promise: Promise<string>;
 
-  constructor(api: harness.Api, entry: Entry, target: TaskTarget, box: BoxRunner | null, boxFolder: string, cwd: string, worktree: string, model: string, effort: string, callId: string, description: string, synthetic: boolean, background: boolean, timeoutMs: number, onDone: () => void, onIdle: (idle: boolean) => void) {
+  constructor(api: harness.Api, entry: Entry, target: TaskTarget, box: BoxRunner | null, boxFolder: string, cwd: string, worktree: string, model: string, effort: string, callId: string, description: string, synthetic: boolean, background: boolean, limits: { quietMs: number; timeoutMs: number }, reports: Reports, onDone: () => void, onIdle: (idle: boolean) => void) {
     this.api = api;
     this.entry = entry;
     this.target = target;
@@ -209,7 +238,10 @@ class SubagentRun {
     this.description = description;
     this.synthetic = synthetic;
     this.background = background;
-    this.timeoutMs = timeoutMs;
+    this.timeoutMs = limits.timeoutMs;
+    this.quietMs = Math.min(limits.quietMs, limits.timeoutMs);
+    this.reports = reports;
+    this.watch = new RunWatch(this.quietMs, this.timeoutMs, Date.now());
     this.onDone = onDone;
     this.onIdle = onIdle;
     this.promise = new Promise<string>((resolve, reject) => {
@@ -243,6 +275,101 @@ class SubagentRun {
     }
   }
 
+  /** Watch the run from now to its answer (`timeoutGen` moves when it ends). */
+  private startWatch(): void {
+    const gen = ++this.timeoutGen;
+    this.watch = new RunWatch(this.quietMs, this.timeoutMs, Date.now());
+    this.progressAt = Date.now();
+    const next = (): void =>
+      this.api.after(watchEvery(this.quietMs), () => {
+        if (gen !== this.timeoutGen || this.closed) return;
+        this.guard("its watch", () => this.look());
+        if (gen === this.timeoutGen && !this.closed) next();
+      });
+    next();
+  }
+
+  /** The call it has been in the longest, null between calls. */
+  private current(): { what: string; at: number; timeoutMs: number } | null {
+    let first: { what: string; at: number; timeoutMs: number } | null = null;
+    for (const c of this.under.values()) if (first === null || c.at < first.at) first = c;
+    return first;
+  }
+
+  /** Whether the user has something of it to approve: a permission it asked for, or a host action. */
+  private waitsForUser(): boolean {
+    if (this.asking > 0) return true;
+    for (const c of this.under.values()) if (c.asks) return true;
+    return false;
+  }
+
+  /** What it does now, in a few words. */
+  private doing(now: number): string {
+    if (this.waitsForUser()) return "waiting for a permission";
+    const c = this.current();
+    if (c !== null) return "in " + c.what.split("\n")[0].slice(0, 200) + " (" + spell(now - c.at) + ")";
+    return this.busy ? "between calls" : "starting";
+  }
+
+  /** How it stands, for TaskStatus and the log. */
+  status(): string {
+    const now = Date.now();
+    if (this.idle()) return "done, waiting for a message";
+    return "working for " + spell(this.watch.ran(now)) + ", last heard " + spell(this.watch.quiet(now)) + " ago, " + this.doing(now);
+  }
+
+  /** The name it was given and its last words, for TaskStatus. */
+  about(): { description: string; said: string } {
+    return { description: this.description, said: this.reply.slice(-600).trim() };
+  }
+
+  private look(): void {
+    const now = Date.now();
+    let commandMs = 0;
+    for (const c of this.under.values()) commandMs = Math.max(commandMs, c.timeoutMs);
+    const verdict = this.watch.look(now, this.waitsForUser(), commandMs);
+    if (verdict === "stuck") return this.stopFor("quiet for " + spell(this.watch.quiet(now)) + ", " + this.doing(now));
+    if (verdict === "over") return this.stopFor("still working after " + spell(this.watch.ran(now)) + ", " + this.doing(now));
+    if (verdict === "quiet") {
+      const text = "quiet for " + spell(this.watch.quiet(now)) + ", " + this.doing(now);
+      this.api.note("acp: subagent " + this.callId + " " + text);
+      this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "running", summary: text });
+      this.flush();
+    }
+    if (verdict === "long") {
+      this.api.note("acp: subagent " + this.callId + " " + this.status());
+      if (this.background) this.reports.send(this.callId, this.session0(), "[background subagent " + this.callId + " still works]\nIt is " + this.status() + ". It goes on; TaskStop stops it, TaskStatus says how it stands.");
+    }
+    if (now - this.progressAt < PROGRESS_MS) return;
+    this.progressAt = now;
+    this.api.note("acp: subagent " + this.callId + " " + this.status());
+    if (this.history.length !== this.savedLines) attempt(() => this.persist());
+  }
+
+  /** The session it reports to: the one it was started in. */
+  private session0(): string {
+    if (this.runSession.length === 0) this.runSession = this.api.agent.sessionId();
+    return this.runSession;
+  }
+
+  /** Stop it for a limit, saying what it did and what it had said. */
+  private stopFor(why: string): void {
+    this.api.note("acp: subagent " + this.callId + " stopped: " + why);
+    this.fail("The subagent was stopped: " + why + "." + this.left());
+  }
+
+  /** What a run that failed leaves for the main agent: its last words, its log's last lines, where its steps are. */
+  private left(): string {
+    const said = this.reply.trim();
+    const sid = this.session0();
+    const part = (s: string): string => s.replace(/[^A-Za-z0-9_.-]/g, "_");
+    return (
+      (said.length > 0 ? "\n\nIts last words:\n" + said.slice(-LAST_WORDS) : "") +
+      (this.lastLines.length > 0 ? "\n\nIts log's last lines:\n" + this.lastLines.join("\n") : "") +
+      (sid.length > 0 && this.history.length > 0 ? "\n\nIts steps: .lightcode/tasks/" + part(sid) + "/" + part(this.callId) + ".jsonl. What it changed in the files stays." : "")
+    );
+  }
+
   private flush(): void {
     if (this.out.length === 0) return;
     const batch = this.out;
@@ -256,7 +383,8 @@ class SubagentRun {
     if (this.runSession.length === 0) this.runSession = this.api.agent.sessionId();
     const sid = this.runSession;
     if (sid.length === 0 || this.history.length === 0) return;
-    this.api.store.saveTaskTranscript(sid, this.callId, this.history.join("\n") + "\n");
+    this.savedLines = this.history.length;
+    if (!this.api.store.saveTaskTranscript(sid, this.callId, this.history.join("\n") + "\n")) this.api.note("acp: subagent " + this.callId + ": its steps could not be saved");
   }
 
   /** Run `work`, reporting a failure through the run's own failure path rather than the process's handler. */
@@ -384,6 +512,8 @@ class SubagentRun {
     this.runSession = this.api.agent.sessionId();
     this.busy = true;
     this.reported = false;
+    // Watched from here: a box or an agent that hangs before its first prompt is stuck too.
+    this.startWatch();
     this.emit({ type: "facts", id: this.callId, category: "agent", summary: this.target.name + ": " + this.description, agentType: this.target.name, agentTask: this.description, agentPrompt: prompt });
     this.emit({ type: "task", id: this.callId, taskId: this.callId, description: this.description, agentType: this.target.name, background: this.background });
     this.flush();
@@ -465,6 +595,8 @@ class SubagentRun {
       // Each batch goes under the card as it comes, so the run streams and no one call carries all of it.
       lines: (lines) =>
         this.guard("its output", () => {
+          // The card said it was quiet; it is not any more.
+          if (this.watch.heard(Date.now()) && !this.closed && !this.reported) this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "running", summary: this.description });
           for (const l of lines) this.line(l);
           this.flush();
         }),
@@ -472,15 +604,11 @@ class SubagentRun {
       error: (text) => this.guard("its error output", () => this.stderr(text)),
     });
     if (!p.started) {
-      this.releaseVm();
-      const text = "cannot start " + words.join(" ");
-      this.closed = true;
-      this.onDone();
-      if (this.background) this.notify(text, true);
-      this.reject(new Error(text));
+      this.fail("cannot start " + words.join(" "));
       return this.promise;
     }
     this.proc = p;
+    this.api.note("acp: subagent " + this.callId + " started on " + this.target.name + (this.model.length > 0 ? " " + this.model : "") + (boxKind.length > 0 ? ", boxed: " + boxKind : "") + ": " + this.description);
     this.rpc("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: this.api.state.app().name, version: String(harness.version) } }, (_result, error) => {
       if (error.length > 0) {
         this.fail(error);
@@ -488,6 +616,7 @@ class SubagentRun {
       }
       this.newSession(prompt);
     });
+    if (this.background) this.answered = true;
     if (this.background) return Promise.resolve("subagent started: " + this.callId + (this.worktree.length > 0 ? "\nworktree: " + this.worktree : ""));
     return this.promise;
   }
@@ -512,6 +641,8 @@ class SubagentRun {
   cancel(): void {
     if (this.closed) return;
     this.releaseVm();
+    this.api.note("acp: subagent " + this.callId + " stopped by its caller after " + spell(this.watch.ran(Date.now())));
+    this.reports.keep(this.callId, "stopped" + (this.reply.length > 0 ? "\n" + this.reply : ""));
     this.closed = true;
     this.busy = false;
     this.timeoutGen++;
@@ -535,6 +666,7 @@ class SubagentRun {
   stopQuietly(why: string): void {
     this.releaseVm();
     const unsettled = !this.reported && !this.closed;
+    if (unsettled) this.api.note("acp: subagent " + this.callId + " stopped: " + why);
     this.closed = true;
     this.busy = false;
     this.timeoutGen++;
@@ -555,11 +687,6 @@ class SubagentRun {
     return this.runSession.length > 0 && this.runSession !== session;
   }
 
-  timeout(): void {
-    if (this.closed || !this.busy) return;
-    this.fail("The subagent took too long.");
-  }
-
   /** A prompt or the start failed: the card says so, and a background run tells the main agent. */
   private fail(text: string): void {
     if (this.closed || this.reported) return;
@@ -576,9 +703,9 @@ class SubagentRun {
     attempt(() => this.persist());
     this.stopProcess(1000);
     attempt(() => this.onDone());
-    if (this.background) {
-      attempt(() => this.notify(text, true));
-    } else this.reject(new Error(text));
+    // A background run's end is a message once its call was answered; until then it is the call's answer.
+    if (this.background && this.answered) attempt(() => this.notify(text, true));
+    else this.reject(new Error(text));
   }
 
   private rpc(method: string, params: unknown, then: (result: Msg | null, error: string) => void): void {
@@ -653,12 +780,8 @@ class SubagentRun {
     this.cacheRead = 0;
     this.cacheWrite = 0;
     this.refused = "";
-    const gen = ++this.timeoutGen;
-    this.api.after(this.timeoutMs, () =>
-      this.guard("its timer", () => {
-        if (gen === this.timeoutGen && this.busy) this.timeout();
-      }),
-    );
+    this.under.clear();
+    this.startWatch();
     this.rpc("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text }] }, (result, error) => {
       if (error.length > 0) {
         this.promptDone(error, true);
@@ -712,7 +835,6 @@ class SubagentRun {
     this.waitingIdle();
   }
 
-  /** Tell the main agent a background run finished or failed, when it is running to hear it. */
   /** A chunk of its stderr: each line goes into the log and under the call as a log notice. */
   private stderr(text: string): void {
     this.api.note(this.entry.name + ": " + text.trimEnd());
@@ -733,20 +855,20 @@ class SubagentRun {
   private logLine(text: string): void {
     const t = text.trimEnd();
     if (t.length === 0) return;
+    this.lastLines.push(t.slice(0, 500));
+    if (this.lastLines.length > LAST_LINES) this.lastLines.shift();
     // A notice with tone "log": the model keeps the last 200 under the call, and the subagent view draws them.
     this.emit({ type: "notice", parent: this.callId, tone: "log", text: t });
   }
 
+  /** Tell the main agent a background run finished or failed: a message it has now, or as soon as it can. */
   private notify(text: string, error: boolean): void {
     const status = error ? "failed" : "finished";
+    this.reports.keep(this.callId, status + "\n" + text);
     // A run of a session left since it started tells only the log: the agent now running never started it.
-    const elsewhere = this.api.agent.sessionId() !== this.runSession;
-    this.api.note("background subagent " + this.callId + " " + status + (elsewhere ? " in another session" : ""));
-    if (elsewhere) return;
-    if (!this.api.agent.started()) return;
-    const line = "[background subagent " + this.callId + " " + status + "]\n" + text;
-    const r = this.api.agent.send(line, { from: "task" });
-    if (r.error.length > 0) this.api.note("background subagent " + this.callId + ": " + r.error);
+    const elsewhere = this.api.agent.sessionId() !== this.session0();
+    this.api.note("background subagent " + this.callId + " " + status + (elsewhere ? " in another session" : "") + " after " + spell(this.watch.ran(Date.now())));
+    if (!elsewhere) this.reports.send(this.callId, this.session0(), "[background subagent " + this.callId + " " + status + "]\n" + text);
   }
 
   private line(text: string): void {
@@ -802,8 +924,9 @@ class SubagentRun {
         cacheWrite: this.cacheWrite,
         outcome: outcome,
       });
-    } catch {
+    } catch (e) {
       // The records are best effort: a failed write must not stop the run from settling.
+      this.api.note("acp: subagent " + this.callId + ": its record was not written: " + (e instanceof Error ? e.message : String(e)));
     }
   }
 
@@ -869,7 +992,19 @@ class SubagentRun {
       }
     }
     const status = str(u.status);
-    if (status !== "completed" && status !== "failed") return;
+    if (status !== "completed" && status !== "failed") {
+      const asked = input !== null && typeof input.timeout === "number" ? input.timeout : 0;
+      const before = this.under.get(id);
+      // A later update may leave out what the first said.
+      this.under.set(id, {
+        what: summary.length > 0 ? summary : before?.what ?? "a call",
+        asks: before?.asks ?? (kind !== "execute" && title.includes("HostAction")),
+        at: before?.at ?? Date.now(),
+        timeoutMs: Math.max(asked, before?.timeoutMs ?? 0),
+      });
+      return;
+    }
+    this.under.delete(id);
     this.emit({ type: "result", id: key, ...resultOf(this.output(u), u.rawOutput), error: status === "failed" });
     this.emit({ type: "finish", key });
     this.inputs.delete(id);
@@ -916,16 +1051,19 @@ class SubagentRun {
       const chosen = options.find((o) => o.detail === want[0]) ?? options.find((o) => o.detail === want[1]);
       if (!allowed) this.refused = title;
       this.api.note("acp: subagent " + kind + " " + title + ": " + (allowed ? "allowed" : "rejected") + " by mode " + mode);
-      const answer: unknown = chosen !== undefined ? { outcome: { outcome: "selected", optionId: chosen.id } } : { outcome: "cancelled" };
+      const answer: unknown = chosen !== undefined ? { outcome: { outcome: "selected", optionId: chosen.id } } : { outcome: { outcome: "cancelled" } };
       if (this.proc !== null) this.proc.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: answer }));
       return;
     }
     const question = title + " asks for permission";
     this.api.note("subagent " + this.callId + " asks: " + title);
+    this.asking++;
     this.api.conversation
       .ask({ category: "question", name: "Task", permission: true, questions: [{ question, header: "Permission", options: options.map((o) => ({ label: o.label, description: o.detail })) }] }, this.callId)
-      .then((reply) =>
-        this.guard("its permission", () => {
+      .then(
+        (reply) => this.guard("its permission", () => {
+          this.asking = Math.max(0, this.asking - 1);
+          this.watch.heard(Date.now());
           const label = reply.state === "answered" && reply.answers.length > 0 && reply.answers[0].labels.length > 0 ? reply.answers[0].labels[0] : "";
           const chosen = options.find((o) => o.label === label);
           // The run's answer says a permission was refused, whether or not it went on after it.
@@ -934,6 +1072,14 @@ class SubagentRun {
           const answer: unknown = chosen !== undefined ? { outcome: { outcome: "selected", optionId: chosen.id } } : { outcome: { outcome: "cancelled" } };
           if (this.proc !== null) this.proc.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: answer }));
         }),
+        (e: unknown) =>
+          this.guard("its permission", () => {
+            // Nobody can be asked: the agent hears a refusal instead of waiting for good.
+            this.asking = Math.max(0, this.asking - 1);
+            this.refused = title;
+            this.api.note("subagent " + this.callId + " permission: could not ask: " + (e instanceof Error ? e.message : String(e)));
+            if (this.proc !== null) this.proc.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "cancelled" } } }));
+          }),
       );
   }
 
@@ -953,7 +1099,8 @@ class SubagentRun {
       attempt(() => this.onDone());
       return;
     }
-    const text = this.entry.name + " ended (exit code " + String(code) + ")";
+    this.api.note("acp: subagent " + this.callId + " " + this.entry.name + " ended (exit code " + String(code) + ") before its answer");
+    const text = this.entry.name + " ended (exit code " + String(code) + ")" + this.left();
     if (this.busy) {
       this.promptDone(text, true);
       return;
@@ -962,7 +1109,7 @@ class SubagentRun {
     this.reported = true;
     this.idleGen++;
     this.onIdle(false);
-    this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "stopped", summary: text });
+    this.emit({ type: "taskUpdate", id: this.callId, taskId: this.callId, status: "stopped", summary: text.split("\n")[0] });
     this.reportRun(this.busy ? "failed" : "stopped");
     attempt(() => this.flush());
     attempt(() => this.persist());
@@ -982,6 +1129,7 @@ harness.plugin({
   id: "acp",
   defaults: () => ({ agents: DEFAULT_AGENTS }),
   activate(api) {
+    noteLine = (text) => api.note(text);
     crashOnUpdate = api.fs.env("LIGHTCODE_ACP_TEST_CRASH") === "update";
     const idleEnv = Number(api.fs.env("LIGHTCODE_ACP_TEST_IDLE_MS"));
     idleMs = idleEnv > 0 ? idleEnv : IDLE_MS;
@@ -1267,6 +1415,7 @@ harness.plugin({
     if (tasks.targets.length === 0) return;
     /** The live runs by id: a background run can be messaged or stopped after its call answered. */
     const runs = liveRuns;
+    const reports = new Reports(api);
     /** The idle background runs, oldest first, so the pool stops its oldest past MAX_IDLE_RUNS. */
     const idleRuns: string[] = [];
     const idleChanged = (id: string, idle: boolean): void => {
@@ -1304,7 +1453,7 @@ harness.plugin({
     const names = tasks.targets.map((t) => t.name);
     api.tools.add({
       name: "Task",
-      description: "Run a subagent in another agent and model, in this folder or the one `cwd` names (a boxed target only in a folder its box shares). Targets: " + tasks.targets.map((t) => t.name + " (" + t.agent + (t.model.length > 0 ? " " + t.model : "") + (t.effort.length > 0 ? " effort " + t.effort : "") + ")").join(", ") + ". The subagent is not Claude: it runs on the target's model, its steps show under the call, and its final answer is the result. With run_in_background it starts and answers at once; the call id is its id for TaskStop and SendMessage, and its end comes back as a message.",
+      description: "Run a subagent in another agent and model, in this folder or the one `cwd` names (a boxed target only in a folder its box shares). Targets: " + tasks.targets.map((t) => t.name + " (" + t.agent + (t.model.length > 0 ? " " + t.model : "") + (t.effort.length > 0 ? " effort " + t.effort : "") + ")").join(", ") + ". The subagent is not Claude: it runs on the target's model, its steps show under the call, and its final answer is the result. With run_in_background it starts and answers at once; the call id is its id for TaskStop, TaskStatus and SendMessage, and its end comes back as a message.",
       category: "agent",
       input: { type: "object", properties: { description: { type: "string", description: "A short label for the call." }, prompt: { type: "string", description: "The whole task for the subagent." }, subagent_type: { type: "string", enum: names, description: "Which target to run." }, model: { type: "string", description: "A model for this call, overriding the target's." }, cwd: { type: "string", description: "The folder it works in, absolute or relative to the session's; the session's folder when left out." }, name: { type: "string", description: "A display name." }, isolation: { type: "string", enum: ["worktree"], description: "Run it in a git worktree of its folder." }, run_in_background: { type: "boolean", description: "Start it and answer at once; it goes on after this turn." } }, required: ["description", "prompt"] },
       call: (args, ctx) => {
@@ -1338,7 +1487,7 @@ harness.plugin({
         const startRun = (cwd: string, worktree: string, boxFolder: string, onClose?: () => void): Promise<string> => {
           const model = str(args.model).length > 0 ? str(args.model) : targetEffective(target).model;
           const effort = effortOn(target, model);
-          const run = new SubagentRun(api, entry, target, box, boxFolder, cwd, worktree, model, effort, id, description, synthetic, args.run_in_background === true, tasks.timeoutMs, () => {
+          const run = new SubagentRun(api, entry, target, box, boxFolder, cwd, worktree, model, effort, id, description, synthetic, args.run_in_background === true, tasks, reports, () => {
             runs.delete(id);
             if (onClose !== undefined) onClose();
           }, (idle) => idleChanged(id, idle));
@@ -1436,6 +1585,24 @@ harness.plugin({
         if (run === undefined) throw new Error("no subagent " + id);
         run.cancel();
         return "stopped " + id;
+      },
+    });
+    api.tools.add({
+      name: "TaskStatus",
+      description: "How the subagents started with Task stand: how long each has worked, when it was last heard from and what it does now; for one that ended, its report. Their ends come back as messages, so ask when one seems lost or late, not to wait for one.",
+      input: { type: "object", properties: { task_id: { type: "string", description: "The id Task answered; left out, every subagent running." } } },
+      call: (args) => {
+        const id = str(args.task_id);
+        const line = (key: string, run: SubagentRun): string => {
+          const { description, said } = run.about();
+          return key + " (" + description + "): " + run.status() + (said.length > 0 ? "\n  its last words: " + said : "");
+        };
+        if (id.length === 0) return runs.size > 0 ? [...runs.entries()].map(([key, run]) => line(key, run)).join("\n") : "no subagent runs";
+        const run = runs.get(id);
+        const last = reports.last(id);
+        if (run !== undefined && (run.working() || last.length === 0)) return line(id, run);
+        if (last.length > 0) return id + " " + last;
+        throw new Error("no subagent " + id);
       },
     });
     api.tools.add({

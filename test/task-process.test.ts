@@ -1,6 +1,6 @@
 // ffi: @lightstart/plugins/native/ffi.json
-// Every end of a Task run stops the ACP agent process it started: the final answer, a failure, the
-// timeout and TaskStop, and an idle background run's process goes after its idle time.
+// Every end of a Task run stops the ACP agent process it started: the final answer, a failure, a
+// silence past the limit and TaskStop, and an idle background run's process goes after its idle time.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
@@ -79,7 +79,7 @@ const main = async (): Promise<void> => {
 
   writeFileSync(pidFile, "");
   const timed = await task("timed", "time out", "slow", "");
-  ok("a timed out run reports it", timed.includes("took too long"));
+  ok("a silent run is stopped and says why", timed.includes("was stopped: quiet for") && timed.includes("Its last words") && timed.includes("Working"));
   await gone();
 
   writeFileSync(pidFile, "");

@@ -10,13 +10,20 @@ import { agentDescription, agentStatus, agentType, agentsOf } from "../conversat
 import { skillRuns } from "../conversation/skills.ts";
 import { applyEvents, applySubagentEvents } from "../conversation/events.ts";
 import { Ask } from "../conversation/requests.ts";
-import { attachImages } from "../conversation/attach.ts";
+import { Attached, attachImages } from "../conversation/attach.ts";
 import { FNS, JsAgent } from "../runtime/agent.ts";
 import { HostAnswer } from "@lightstart/plugins/engine.ts";
 import { str, num, list, json, answer, answerText, objectText, listText } from "./values.ts";
 import { trail } from "@lightstart/lib/log.ts";
 import { deliverAgentPart } from "./agent-part.ts";
 import { noteDeviceAgent } from "../services/default-agent.ts";
+
+/** `text` with nothing attached. */
+const plainText = (text: string): Attached => {
+  const out = new Attached();
+  out.text = text;
+  return out;
+};
 
 /** Whether the agent names efforts, and none for the model chosen. */
 const takesNoEffort = (offered: Choices, model: string): boolean => offered.efforts.length > 0 && offered.effortsOn(model).length === 0;
@@ -223,7 +230,8 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
         if (typeof named === "string") from = named;
       }
       if (from.length === 0) h.session.messageSending.emit(undefined);
-      const attached = attachImages(str(a[0]), h.workspace.folder);
+      // A task's report is an agent's words, not the user's: a picture its Markdown names is no file to attach, nor a reason to refuse it.
+      const attached = from === "task" ? plainText(str(a[0])) : attachImages(str(a[0]), h.workspace.folder);
       if (attached.error.length > 0) return answerText(objectText(["error", "images"], [json(attached.error), "0"]));
       const error = h.conversation.send(attached.text, attached.images, from);
       return answerText(objectText(["error", "images"], [json(error.length > 0 ? "cannot start " + h.conversation.agent.name() + ": " + error : ""), String(attached.images.length)]));

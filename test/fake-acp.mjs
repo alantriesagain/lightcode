@@ -483,6 +483,37 @@ const prompt = (id, sessionId, params) => {
   } else if (first === "slow") {
     update(sessionId, { sessionUpdate: "agent_message_chunk", content: text("Working…") });
     slow = { id, session: sessionId };
+  } else if (first === "chatty") {
+    // Works on for `n` steps of 250 ms, saying something at each.
+    const steps = Number(words.split(" ")[1] ?? "8");
+    const step = (n) => {
+      update(sessionId, { sessionUpdate: "agent_message_chunk", content: text("step " + String(n) + " ") });
+      if (n < steps) setTimeout(() => step(n + 1), 250);
+      else end("end_turn");
+    };
+    step(1);
+  } else if (first === "picture") {
+    // A report whose Markdown names a picture that is not there.
+    update(sessionId, { sessionUpdate: "agent_message_chunk", content: text("The shot: ![shot](/nowhere/shot.png) is the proof.") });
+    end("end_turn");
+  } else if (first === "pause") {
+    // Quiet long enough to be warned of, then heard again.
+    setTimeout(() => {
+      update(sessionId, { sessionUpdate: "agent_message_chunk", content: text("Back.") });
+      setTimeout(() => end("end_turn"), 600);
+    }, 1150);
+  } else if (first === "hosted") {
+    // A host action the user takes their time to approve, its update leaving out the title.
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_hosted", title: "lightcode_HostAction", kind: "other", status: "pending" });
+    update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_hosted", status: "in_progress" });
+    setTimeout(() => {
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call_hosted", status: "completed" });
+      update(sessionId, { sessionUpdate: "agent_message_chunk", content: text("Approved.") });
+      end("end_turn");
+    }, 3000);
+  } else if (first === "mute") {
+    // In a command that never ends, saying nothing more.
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId: "call_mute", title: "sleep", kind: "execute", status: "in_progress", rawInput: { command: "sleep 9999" } });
   } else if (first === "broken") {
     // A protocol line no JSON parser takes, as a damaged hand-off could send one.
     process.stdout.write('{"jsonrpc":"2.0","method":"session/update","params":{broken\n');

@@ -602,6 +602,7 @@ targets:
         },
         "box": { "script": "box/box.mjs", "kind": "bwrap", "idleMinutes": 10, "proxyPort": 8888, "memory": 4096, "projects": [], "allow": [] },
         "maxConcurrent": 4,
+        "quietMs": 1200000,
         "timeoutMs": 1800000
       }
     }
@@ -627,8 +628,16 @@ starts that entry in the session's folder,
 streams its thought, words, calls, plans and diffs under the Task call, puts
 its permission asks in the request panel under the call, marks the call in the Agents tab, and
 answers the main agent with its last words. `run_in_background` starts the run and answers at once;
-its call id is the `task_id` for `TaskStop` and `SendMessage`, and its end comes back as a message
-to the main agent. `replaceClaudeSubagents` (when `plugins.claude.keepSubagents` is not true) makes
+its call id is the `task_id` for `TaskStop`, `TaskStatus` and `SendMessage`, and its end comes back as a message
+to the main agent; one the agent cannot take then waits and goes when it can. A run is watched from
+its start by when its agent last said anything: quiet for `quietMs` (20 minutes by default, more while a
+command that asked for a longer timeout runs) it is stuck and stops, and its failure says what it was
+doing, its last words, its log's last lines and where its steps are. One still heard from works on
+past `timeoutMs`: the main agent hears that it still works each time that much has passed, and it stops
+at four times it. Time spent waiting for the user's permission or with the computer asleep does not
+count. `TaskStatus` says how each run stands (how long, last heard, what it does now), or how one
+ended. The run's log has its start, how it stands every five minutes, a silence at half the limit, and its
+end; its steps are saved every five minutes too. `replaceClaudeSubagents` (when `plugins.claude.keepSubagents` is not true) makes
 the session run on lightcode's Task, starting Claude with
 `--disallowedTools Task,Agent,TaskStop,SendMessage` so its own subagent tools step aside.
 `/subagents` picks what the session's subagents run on and keeps the choice in state.json:
@@ -908,7 +917,7 @@ phase, the agent's events) and the screen as it was.
 | `status` | the session table under the chat and the calls' under the tools column, their segments and command cells: the right block after a spacer lines up on every row, narrow bars drop detail in order until the middle column keeps 24 cells, and a press acts on the segment under the pointer | `separator`, `lines`, `toolsLines` | |
 | `models` | F5, `/model`, `/effort`, the `model` segment (its press opens a list of the agent's models, the config's first) | `list` (Claude Code's favorites), `agents` (another agent's, by id), `effort` (`default`, by `providers`, by `models`) | the model chosen, by agent; the effort chosen, by model, provider and overall |
 | `claude` | Claude Code as the agent: its CLI over stream-json, its records read into the conversation, its transcripts resumed and listed, its status line data, its skills (from disk before it starts); `/subagents` (Claude Code's own, lightcode's Task, or both) and the subagents row's label, model and effort | `id`, `projects`, `configDir`, `keepSubagents` | the subagents in use: the mode and its model; the models the CLI listed last |
-| `acp` | the agents spoken to over ACP, opencode, the DeepSeek Harness and Codex by default: their session, started with lightcode, their turns, calls, diffs, todo lists, subagents, permissions, model, effort and mode (config options), and sessions; lightcode's MCP server offered to them; `Task`, `TaskStop` and `SendMessage`, subagents over configured ACP targets, in the foreground or background; the targets and box status segments | `agents`, `tasks` | sessions made and not written to, deleted when left; the model and effort chosen for each target; the models each agent listed last |
+| `acp` | the agents spoken to over ACP, opencode, the DeepSeek Harness and Codex by default: their session, started with lightcode, their turns, calls, diffs, todo lists, subagents, permissions, model, effort and mode (config options), and sessions; lightcode's MCP server offered to them; `Task`, `TaskStop`, `TaskStatus` and `SendMessage`, subagents over configured ACP targets, in the foreground or background; the targets and box status segments | `agents`, `tasks` | sessions made and not written to, deleted when left; the model and effort chosen for each target; the models each agent listed last |
 | `ask` | lightcode's tools for an agent without its own: `AskUser` (questions in the request panel), `PresentPlan` (a plan to approve, leaving plan mode) | `names` | |
 | `note` | the session's journal: the `Note` tool records a decision and why, a finding, an outcome, a blocker, or what the user asked to remember, one short note per call; `/note <text>` keeps the user's own note under the `user` tag | | |
 | `folders` | `/add-folder [path]` adds a folder the agent may write in (a `~` expanded, a relative path from the session's first folder) and says the agent gets it when its turn ends; with no path it lists the session's folders | | |

@@ -36,6 +36,9 @@ interface TasksConfig {
   targets: TaskTarget[];
   box: BoxConfig | null;
   maxConcurrent: number;
+  /** How long a run may stay quiet before it counts as stuck. */
+  quietMs: number;
+  /** After how long the main agent hears that a run still works. */
   timeoutMs: number;
   worktreeSetup: string[];
   worktreeSetupTimeoutMs: number;
@@ -43,7 +46,7 @@ interface TasksConfig {
 
 export const tasksOf = (section: unknown): TasksConfig => {
   const t = obj(obj(section)?.tasks);
-  const out: TasksConfig = { replace: t?.replaceClaudeSubagents === true, targets: [], box: null, maxConcurrent: 4, timeoutMs: 1800000, worktreeSetup: [], worktreeSetupTimeoutMs: 300000 };
+  const out: TasksConfig = { replace: t?.replaceClaudeSubagents === true, targets: [], box: null, maxConcurrent: 4, quietMs: 1200000, timeoutMs: 1800000, worktreeSetup: [], worktreeSetupTimeoutMs: 300000 };
   const b = obj(t?.box);
   let kind: "bwrap" | "vm" = "bwrap";
   if (b !== null && str(b.script).length > 0) {
@@ -67,6 +70,7 @@ export const tasksOf = (section: unknown): TasksConfig => {
     }
   if (typeof t?.maxConcurrent === "number" && t.maxConcurrent > 0) out.maxConcurrent = Math.floor(t.maxConcurrent);
   if (typeof t?.timeoutMs === "number" && t.timeoutMs >= 1000) out.timeoutMs = Math.floor(t.timeoutMs);
+  if (typeof t?.quietMs === "number" && t.quietMs >= 1000) out.quietMs = Math.floor(t.quietMs);
   out.worktreeSetup = list(t?.worktreeSetup).filter((w): w is string => typeof w === "string" && w.length > 0);
   if (typeof t?.worktreeSetupTimeoutMs === "number" && t.worktreeSetupTimeoutMs >= 1000) out.worktreeSetupTimeoutMs = Math.floor(t.worktreeSetupTimeoutMs);
   return out;

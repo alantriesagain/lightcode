@@ -850,7 +850,7 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     const subagents = chosenSubagents();
     const offered = subagentTasks().offered;
     if (offered && subagents.mode === "lightcode") command.push("--disallowedTools", "Task,Agent,TaskStop,SendMessage");
-    else if (offered && subagents.mode === "claude") command.push("--disallowedTools", "mcp__" + app.mcpServer + "__Task,mcp__" + app.mcpServer + "__TaskStop,mcp__" + app.mcpServer + "__SendMessage");
+    else if (offered && subagents.mode === "claude") command.push("--disallowedTools", "mcp__" + app.mcpServer + "__Task,mcp__" + app.mcpServer + "__TaskStop,mcp__" + app.mcpServer + "__TaskStatus,mcp__" + app.mcpServer + "__SendMessage");
     // Recorded once per session by default, the prompt would stay as the first launch had it: off, a changed prompt.md reaches a resumed session.
     if (o.systemPrompt.length > 0) command.push("--append-system-prompt", o.systemPrompt, "--system-prompt-snapshot", "off");
     // Claude Code enforces them: a deny rule blocks in every mode, an ask rule prompts (here, over stdio) in every mode.

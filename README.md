@@ -231,7 +231,7 @@ one marked `now`) that keeps a changed model or effort for later runs. The model
 target's agent has: its entry's `models` command prints them (`opencode models --verbose` for
 opencode), and an agent without one gives them with its first subagent's session. The efforts are
 the chosen model's. With
-`run_in_background` it starts and answers at once; `TaskStop` and `SendMessage` manage it by the id
+`run_in_background` it starts and answers at once; `TaskStop`, `TaskStatus` and `SendMessage` manage it by the id
 it returns, and its end comes back as a message to the main agent. A main agent that gives no
 tool-use id, such as an ACP agent, gets a card the tool makes itself. `cwd` names the folder it
 works in (absolute, or relative to the session's), the session's folder when left out; a boxed

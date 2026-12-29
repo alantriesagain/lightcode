@@ -122,7 +122,7 @@ const main = async (): Promise<void> => {
   eq("choosing Claude's own says it, and when it applies", said(sonnetApp.w), "subagents: Claude's own on sonnet");
   sonnetApp.c.send("go", []);
   const sonnetArgs = await recorded(join(sonnetFolder, "args.txt"));
-  eq("lightcode's Task is hidden", after(sonnetArgs, "--disallowedTools"), "mcp__lightcode__Task,mcp__lightcode__TaskStop,mcp__lightcode__SendMessage");
+  eq("lightcode's Task is hidden", after(sonnetArgs, "--disallowedTools"), "mcp__lightcode__Task,mcp__lightcode__TaskStop,mcp__lightcode__TaskStatus,mcp__lightcode__SendMessage");
   const sonnetSettings = settingsOf(sonnetArgs);
   const sonnetEnv = rec(sonnetSettings !== null ? sonnetSettings.env : null);
   eq("the subagent model reaches Claude Code", typeof sonnetEnv?.CLAUDE_CODE_SUBAGENT_MODEL === "string" ? sonnetEnv.CLAUDE_CODE_SUBAGENT_MODEL : "", "sonnet");
@@ -193,7 +193,7 @@ const main = async (): Promise<void> => {
   ok("at the turn's end the CLI stops to take the choice", await until(() => !openTurnApp.c.started, 10000));
   openTurnApp.c.send("again", []);
   const resumedArgs = await recorded(openTurnArgs);
-  eq("the next start resumes the session and hides lightcode's Task", after(resumedArgs, "--resume") + " | " + after(resumedArgs, "--disallowedTools"), openTurnSid + " | mcp__lightcode__Task,mcp__lightcode__TaskStop,mcp__lightcode__SendMessage");
+  eq("the next start resumes the session and hides lightcode's Task", after(resumedArgs, "--resume") + " | " + after(resumedArgs, "--disallowedTools"), openTurnSid + " | mcp__lightcode__Task,mcp__lightcode__TaskStop,mcp__lightcode__TaskStatus,mcp__lightcode__SendMessage");
   const resumedSettings = settingsOf(resumedArgs);
   const resumedEnv = rec(resumedSettings !== null ? resumedSettings.env : null);
   eq("and carries the subagent model", typeof resumedEnv?.CLAUDE_CODE_SUBAGENT_MODEL === "string" ? resumedEnv.CLAUDE_CODE_SUBAGENT_MODEL : "", "sonnet");
