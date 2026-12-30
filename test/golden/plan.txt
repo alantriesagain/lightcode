@@ -22,5 +22,5 @@ Now I'll add "delta" to the file.
 
 Done. Added "delta" as a new line at the end of notes.txt.
 
-  ✓ 9.0s · $0.1485
+  ✓ 9.0s · $0.1485 · copy
 

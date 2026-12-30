@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { DEFAULT_STYLE, frames, KeyEvent, layout, mount, setValue, TRoot, unmount } from "@lightstart/light/native/tui";
+import { TEXT } from "@lightstart/harness/conversation/model.ts";
 import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 const main = async (): Promise<void> => {
@@ -61,6 +62,28 @@ const main = async (): Promise<void> => {
   w.host.roles.chat.submit("/clipboard 7");
   eq("a number past the history is told", screen.message.peek(), "no copy 7: 3 in the history");
 
+  // /copy copies a reply as Markdown, /copy <n> the nth newest, completing replies like /clipboard.
+  const model = w.host.conversation.model;
+  model.openTurn("q1", 0, true);
+  model.block("", "r1", TEXT, "", "", "first *reply*");
+  model.closeTurn(null);
+  model.openTurn("q2", 0, true);
+  model.block("", "r2", TEXT, "", "", "second reply\nmore");
+  model.closeTurn(null);
+  const copyCommand = w.host.kernel.commands.find("/copy");
+  if (copyCommand === null || copyCommand.onComplete === null) {
+    ok("the clipboard plugin mounted its /copy command", false);
+    done();
+    return;
+  }
+  const shownCopy = (arg: string): string => copyCommand.onComplete === null ? "" : copyCommand.onComplete(arg).map((s) => s.value + "|" + s.label + "|" + s.detail).join(" ");
+  eq("completions list the replies newest first with first line and size", shownCopy(""), "1|second reply|2 lines 2|first *reply*|13 characters");
+  eq("a text filters the replies", shownCopy("FIRST"), "2|first *reply*|13 characters");
+  w.host.roles.chat.submit("/copy");
+  eq("/copy copies the latest reply and says so", screen.clipboardHistory()[0] + "|" + screen.message.peek(), "second reply\nmore|copied the reply as Markdown");
+  w.host.roles.chat.submit("/copy 2");
+  eq("/copy <n> copies the nth newest reply", screen.clipboardHistory()[0], "first *reply*");
+
   unmount(w.shell);
   closeLightcode(w);
 
@@ -68,6 +91,8 @@ const main = async (): Promise<void> => {
   const w2 = await openLightcode({ folder: empty });
   w2.host.roles.chat.submit("/clipboard");
   eq("an empty history says so", w2.host.screen.message.peek(), "nothing copied yet");
+  w2.host.roles.chat.submit("/copy");
+  eq("/copy with no replies says so", w2.host.screen.message.peek(), "no reply to copy yet");
   closeLightcode(w2);
   rmSync(empty, { recursive: true, force: true });
 

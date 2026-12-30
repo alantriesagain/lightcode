@@ -4,10 +4,12 @@ import { ChatSource } from "@lightstart/harness/chat/chat-pane.ts";
 import { ChatHost } from "@lightstart/harness/chat/host.ts";
 import { ChatTarget, ToolsTarget } from "@lightstart/harness/chat/roles.ts";
 import { Conversation } from "@lightstart/harness/conversation/conversation.ts";
+import { TEXT } from "@lightstart/harness/conversation/model.ts";
 import { PromptHistory } from "@lightstart/harness/conversation/history.ts";
 import { ScreenController } from "@lightstart/harness/screen/screen.ts";
 import { Kernel } from "@lightstart/kernel/kernel.ts";
-import { done, eq } from "@lightstart/test/assert.ts";
+import { copyRows } from "@lightstart/light/native/tui";
+import { done, eq, ok } from "@lightstart/test/assert.ts";
 
 class FakeHost extends ChatHost {
   readonly conversation: Conversation;
@@ -79,4 +81,25 @@ for (let i = 0; i < source.count(); i++) {
   if (line !== null) lines.push(line.runs.map((r) => r.text).join(""));
 }
 eq("the first queued message is queued, not sent", String(lines.filter((l) => l.includes("queued")).length), "2");
+
+{
+  const h = new FakeHost();
+  const m = h.conversation.model;
+  m.openTurn("keep *this* literally", 0, true);
+  m.block("", "reply", TEXT, "", "", "**bold** and `code` and [link](https://e.com)");
+  m.closeTurn(null);
+  const src = new ChatSource(h);
+  src.invalidate();
+  src.prepare(80);
+  const at = (needle: string): number => {
+    for (let i = 0; i < src.count(); i++) if (src.line(i, 80).runs.map((r) => r.text).join("").includes(needle)) return i;
+    return -1;
+  };
+  const prompt = at("keep *this*");
+  const reply = at("bold");
+  ok("both the prompt and the reply are drawn", prompt >= 0 && reply >= 0);
+  eq("a prompt copies as typed", copyRows(src, prompt, 0, prompt, -1, 80), "keep *this* literally");
+  eq("selection in the transcript gives Markdown", copyRows(src, reply, 0, reply, -1, 80), "**bold** and `code` and [link](https://e.com)");
+}
+
 done();

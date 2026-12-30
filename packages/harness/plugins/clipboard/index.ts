@@ -1,6 +1,8 @@
 // Clipboard history: /clipboard pastes the newest copy into the composer, /clipboard <n> the nth
 // (1 is the newest), and its completions list the copies with their first line and size. With
-// nothing copied yet it says so; a copy pasted goes to the front of the history again.
+// nothing copied yet it says so; a copy pasted goes to the front of the history again. /copy
+// copies the latest agent reply as Markdown, /copy <n> the nth newest, with the replies listed
+// the same way.
 
 harness.plugin({
   id: "clipboard",
@@ -62,6 +64,47 @@ harness.plugin({
           return;
         }
         paste(text);
+      },
+    });
+
+    api.commands.add({
+      name: "/copy",
+      usage: "[n]",
+      help: "copy a reply as Markdown",
+      complete: (arg) => {
+        const query = arg.trim().toLowerCase();
+        const out: { value: string; label: string; detail: string }[] = [];
+        const replies = api.agent.replies();
+        for (let i = 0; i < replies.length; i++) {
+          const text = replies[i].text;
+          const number = String(i + 1);
+          if (query.length > 0 && !number.startsWith(query) && !text.toLowerCase().includes(query)) continue;
+          out.push({ value: number, label: label(text), detail: size(text) });
+        }
+        return out;
+      },
+      run: (arg) => {
+        const replies = api.agent.replies();
+        if (replies.length === 0) {
+          api.tell("no reply to copy yet");
+          return;
+        }
+        const wanted = arg.trim();
+        let n = 1;
+        if (wanted.length > 0) {
+          n = Number(wanted);
+          if (!Number.isInteger(n) || n < 1) {
+            api.tell("/copy [n]: copy a reply as Markdown");
+            return;
+          }
+        }
+        const reply = replies[n - 1];
+        if (reply === undefined) {
+          api.tell("no reply " + String(n) + ": " + String(replies.length) + " replies");
+          return;
+        }
+        // A copy that fails says why in the status bar itself.
+        if (api.clipboard.copy(reply.text).length === 0) api.tell("copied the reply as Markdown");
       },
     });
   },

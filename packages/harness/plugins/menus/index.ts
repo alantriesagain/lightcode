@@ -21,6 +21,7 @@ harness.plugin({
     commandAction(api, "menus.new", "/new");
     commandAction(api, "menus.resume", "/resume");
     commandAction(api, "menus.compact", "/compact");
+    commandAction(api, "menus.copyReply", "/copy");
     commandAction(api, "menus.changed", "/files changed");
     api.keys.action({ id: "menus.column.left", run: () => moveActive(api, -1) });
     api.keys.action({ id: "menus.column.right", run: () => moveActive(api, 1) });
@@ -29,6 +30,7 @@ harness.plugin({
       ["Session", "New session", "menus.new"],
       ["Session", "Resume", "menus.resume"],
       ["Session", "Compact", "menus.compact"],
+      ["Session", "Copy last reply", "menus.copyReply"],
       ["Session", "-", ""],
       ["Session", "Quit", "app.quit"],
       ["Pane", "Chat", "app.focus.chat"],

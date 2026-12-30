@@ -14,6 +14,7 @@ import { Bridge, OK } from "@lightstart/plugins/engine.ts";
 import { cells } from "../api/values.ts";
 import { PANEL_SLOTS, slotOf } from "./slots.ts";
 import { renderMarkdown } from "@lightstart/tui-markdown/markdown.ts";
+import { copyMarkdown } from "@lightstart/tui-markdown/copy.ts";
 import { ImageResolver, imageService } from "../services/images.ts";
 import { palette } from "@lightstart/tui/palette.ts";
 
@@ -185,6 +186,10 @@ export class MarkdownRows extends LineSource {
     this.width = width;
     this.builtFolder = this.folder;
     this.lines = renderMarkdown(this.text.replace(/\s+$/, ""), Math.max(1, width - 1), [new Run(" ", "")], palette.messageFg, [], this.resolver());
+  }
+
+  override copyText(from: number, fromCell: number, to: number, toCell: number, width: number): string | null {
+    return copyMarkdown(this, from, fromCell, to, toCell, width);
   }
 
   count(): number {

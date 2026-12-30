@@ -235,6 +235,13 @@ export class Turn {
   }
 }
 
+/** A turn's reply as the agent wrote it: its text items, joined by a blank line. */
+export const replyMarkdown = (turn: Turn): string => {
+  const parts: string[] = [];
+  for (const item of turn.body.children) if (item.kind === TEXT && item.text.length > 0) parts.push(item.text);
+  return parts.join("\n\n");
+};
+
 export class Pending {
   text: string;
   images: number;

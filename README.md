@@ -67,7 +67,7 @@ forward, Ctrl+K, Ctrl+U and Ctrl+W kill (Ctrl+Y yanks the last kill back), Ctrl+
 clipboard's image (else its text), Ctrl+/ undoes, Esc
 interrupts,
 Shift+Tab toggles plan mode, `@` completes a path (Tab takes it; `@image.png` attaches the image),
-`/resume`, `/new`, `/compact [instructions]`, `/model <name>`, `/effort <level>`, `/plan`
+`/resume`, `/new`, `/compact [instructions]`, `/copy [n]` (copies the latest or nth newest reply as Markdown), `/model <name>`, `/effort <level>`, `/plan`
 (plan is not kept for the next run: a restart starts on the mode it was entered from),
 `/agent <id>` (a new session with another agent, kept in config.json) and `/handoff <id>` (this
 session continues with another agent: the light agent gets its transcript, and Claude Code, opencode or
@@ -93,7 +93,9 @@ chosen (`/effort`) is kept for the model, for its provider (the part of its id b
 agent) and overall: a model switched to gets the effort last chosen for it, else for its provider,
 else anywhere, when the agent offers it. `--model` and `--effort` hold for their launch. The chat holds the messages and Claude's replies (and its thinking, one line each);
 the calls Claude made between two replies are one dim line (`· 3 tools · Read ×2, Bash`, one call
-`· Bash npm test`) whose press shows them in the Tools tab. A press on a link in the chat or in a Markdown page in the code column opens http, https and mail links with the system's opener, and shows a file link (a folder-relative or absolute path, optionally ending in `:12`, `:12:3` or `#L12`) in the code column at that line; a bare fragment does nothing and a missing file is said. Images in the chat's Markdown replies, plans and notices, in a Markdown page in the code column, under a prompt with pasted images, and in an expanded call or its page in the code column draw as real pixels in kitty and Ghostty and as half-block rows elsewhere (`LIGHT_GRAPHICS=0` turns real pixels off): a local path resolves against the session's folder, shows `[image: alt]` while loading and `[image: alt] · why` when it fails, and a press opens the file with the system's opener. An http or https image is never fetched on its own: it shows `[image: alt] press to load from <host>`, and a press downloads it once (at most three http or https redirects, 15 s, 32 MB, saved under the store) and then draws it; a press after it loaded opens the saved file. A linked image follows its link, and data:, file: and other schemes stay alt text. Tool result images come from the call's input image file when it names one, else base64 data is written once to the store's `pastes` folder under a content hash. While Claude works, the chat's last line
+`· Bash npm test`) whose press shows them in the Tools tab. A turn ends with a line of its time and
+cost (`✓ 2.0s · $0.0112`); when the turn has reply text it ends with `· copy` in the link color, and
+a press on `copy` copies the reply as Markdown. A press on a link in the chat or in a Markdown page in the code column opens http, https and mail links with the system's opener, and shows a file link (a folder-relative or absolute path, optionally ending in `:12`, `:12:3` or `#L12`) in the code column at that line; a bare fragment does nothing and a missing file is said. Images in the chat's Markdown replies, plans and notices, in a Markdown page in the code column, under a prompt with pasted images, and in an expanded call or its page in the code column draw as real pixels in kitty and Ghostty and as half-block rows elsewhere (`LIGHT_GRAPHICS=0` turns real pixels off): a local path resolves against the session's folder, shows `[image: alt]` while loading and `[image: alt] · why` when it fails, and a press opens the file with the system's opener. An http or https image is never fetched on its own: it shows `[image: alt] press to load from <host>`, and a press downloads it once (at most three http or https redirects, 15 s, 32 MB, saved under the store) and then draws it; a press after it loaded opens the saved file. A linked image follows its link, and data:, file: and other schemes stay alt text. Tool result images come from the call's input image file when it names one, else base64 data is written once to the store's `pastes` folder under a content hash. While Claude works, the chat's last line
 says what it is doing (starting, thinking, writing, the tool it runs, compacting), for how long this
 step and the turn, over the messages queued for it; a message sent while Claude is idle shows as
 sent at once. After `/compact`, the chat says how much context it freed and the context meter drops
@@ -147,8 +149,11 @@ edits, and `w` or the box at its foot to wrap long lines (at a space, under thei
 In the composer, ↑ on its first line walks back through the messages written in this folder (kept
 in `.lightcode/history.jsonl`, rotated aside past 4 MB, nothing dropped) and ↓ comes forward to the
 message being written; Ctrl+K cuts to the line's end and copies what it cut. A drag in the chat,
-the code column or a tab selects, and its release copies the selection (the code column copies the
-file's own text, without line numbers). Copying asks the terminal through OSC 52, or runs xclip,
+the code column or a tab selects, and its release copies the selection. In the chat and in a
+Markdown page of the code column, Markdown lines copy as Markdown: bold, italic, strikethrough,
+underline, links, inline code, headings, lists, tasks, quotes, tables, fenced code blocks, rules and
+images keep their Markdown, a selection inside a code span, a code block or a URL copies as plain text, and
+a prompt copies as typed; the code column copies the file's own text, without line numbers. Copying asks the terminal through OSC 52, or runs xclip,
 xsel or wl-copy where the terminal does not take OSC 52 (VTE's, as Guake and GNOME Terminal);
 config.json's `"clipboard"` (`"auto"`, `"osc52"`, `"xclip"`) decides otherwise. Ctrl+V reads an
 image back through wl-paste (Wayland) or xclip (X11), writes it under the store's `pastes` folder,

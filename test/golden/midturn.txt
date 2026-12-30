@@ -41,11 +41,11 @@
 39
 40
 
-  ✓ 1.9s · $0.0097
+  ✓ 1.9s · $0.0097 · copy
 
 › Also, after that, say the word BANANA.
 
 BANANA
 
-  ✓ 1.3s · $0.0139
+  ✓ 1.3s · $0.0139 · copy
 

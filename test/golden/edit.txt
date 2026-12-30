@@ -8,5 +8,5 @@ I'll create the file and then edit it.
 
 Done.
 
-  ✓ 6.0s · $0.0181
+  ✓ 6.0s · $0.0181 · copy
 

@@ -7,7 +7,7 @@ I've launched a general-purpose agent to read notes.txt and report the first
 line. It's running in the background—I'll be notified when it completes and will
 share what it found with you.
 
-  ✓ 4.8s · $0.0787
+  ✓ 4.8s · $0.0787 · copy
 
 ◇ Claude continued on its own
 
@@ -16,5 +16,5 @@ is:
 
 alpha
 
-  ✓ 1.4s · $0.0924
+  ✓ 1.4s · $0.0924 · copy
 

@@ -18,7 +18,7 @@ import { programCounts } from "./command.ts";
 import { clipText, expandTabs, wrap } from "@lightstart/tui/text.ts";
 import { ImageDraw, renderMarkdown } from "@lightstart/tui-markdown/markdown.ts";
 import { ImageResolver } from "../services/images.ts";
-import { EDIT, Item, NOTICE, PLAN, PROMPT, QUESTION, REQUEST, TEXT, THINKING, TOOL, Turn } from "./model.ts";
+import { EDIT, Item, NOTICE, PLAN, PROMPT, QUESTION, REQUEST, replyMarkdown, TEXT, THINKING, TOOL, Turn } from "./model.ts";
 
 /** How many lines of a tool's output an expanded card shows. */
 const OUTPUT_LINES = 40;
@@ -321,6 +321,15 @@ export const itemLines = (item: Item, ctx: RenderContext, indent: Run[], width: 
 };
 
 
+/** What a press on a turn's result line's "copy" acts on: the turn whose reply it copies. */
+export class CopyReply {
+  readonly turn: Turn;
+
+  constructor(turn: Turn) {
+    this.turn = turn;
+  }
+}
+
 /** What a press on a turn's "· N tools" line acts on: the first of the calls it stands for. */
 export class CallGroup {
   readonly first: string;
@@ -519,7 +528,16 @@ export const turnLines = (turn: Turn, ctx: RenderContext, width: number): Line[]
     if (result.costUsd > 0) parts.push("$" + result.costUsd.toFixed(4));
     if (parts.length > 0) {
       out.push(new Line());
-      out.push(line([], "  " + (result.isError ? "✗ " : "✓ ") + parts.join(" · "), result.isError ? palette.bad : palette.dim));
+      const l = new Line();
+      const color = result.isError ? palette.bad : palette.dim;
+      l.add("  " + (result.isError ? "✗ " : "✓ ") + parts.join(" · "), color);
+      if (replyMarkdown(turn).length > 0) {
+        l.add(" · ", color);
+        l.add("copy", palette.link);
+        l.tag = new CopyReply(turn);
+      }
+      l.decor = l.runs.length;
+      out.push(l);
     }
   }
   for (const item of turn.after.children) {

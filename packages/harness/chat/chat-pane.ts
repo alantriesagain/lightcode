@@ -14,19 +14,21 @@ import { palette } from "@lightstart/tui/palette.ts";
 import { clock } from "@lightstart/tui/duration.ts";
 import { spinnerAt } from "@lightstart/light/native/tui/ticks.ts";
 import { activityOf, stepOf } from "../conversation/activity.ts";
-import { ChatModel, Item, Turn } from "../conversation/model.ts";
+import { ChatModel, Item, replyMarkdown, Turn } from "../conversation/model.ts";
 import { ChatHost } from "./host.ts";
 import { Command } from "@lightstart/kernel/commands.ts";
 import { Composer } from "./composer.ts";
 import { RequestPanel } from "./request-panel.ts";
 import { NAMES, PATHS, VALUES, atToken, findSuggestions, SuggestStrip } from "./suggest.ts";
-import { CallGroup, PromptImages, chipAt, promptLines, turnLines } from "../conversation/render.ts";
+import { CallGroup, CopyReply, PromptImages, chipAt, promptLines, turnLines } from "../conversation/render.ts";
 import { Line, LinePress, LineView, hrefAt, targetAt } from "@lightstart/tui/line-view.ts";
 import { followLink } from "./links.ts";
 import { ImageResolver, ImageUse, imageService } from "../services/images.ts";
 import { ModelSource } from "../conversation/model-source.ts";
 import { type CustomEvent, type ChangeEvent, type SubmitEvent, TInput, View, graphemes, html, insertText, setValue, signal } from "@lightstart/light/native/tui";
 import { clipText } from "@lightstart/tui/text.ts";
+import { stringWidth } from "@lightstart/light/native/tui/width.ts";
+import { copyMarkdown } from "@lightstart/tui-markdown/copy.ts";
 
 /** The tag of the "load earlier" line. */
 export class EarlierMarker {}
@@ -197,6 +199,10 @@ export class ChatSource extends ModelSource {
     this.total = total + this.tail.length;
   }
 
+  override copyText(from: number, fromCell: number, to: number, toCell: number, width: number): string | null {
+    return copyMarkdown(this, from, fromCell, to, toCell, width);
+  }
+
   override count(): number {
     return this.total;
   }
@@ -337,6 +343,16 @@ export class ChatPane extends View {
     if (press instanceof LinePress) this.press(press.index, press.column);
   }
 
+  /** The column where a result line's "copy" word starts, or -1. */
+  private copyColumn(line: Line): number {
+    let at = 0;
+    for (const run of line.runs) {
+      if (run.text === "copy") return at;
+      at += stringWidth(run.text);
+    }
+    return -1;
+  }
+
   private press(index: number, column: number): void {
     const line = this.view.lineAt(index);
     if (line === null) return;
@@ -351,6 +367,14 @@ export class ChatPane extends View {
       return;
     }
     const tag = line.tag;
+    if (tag instanceof CopyReply) {
+      const at = this.copyColumn(line);
+      if (at >= 0 && column >= at && column < at + 4) {
+        const text = replyMarkdown(tag.turn);
+        if (text.length > 0 && this.host.screen().copy(text).length === 0) this.host.screen().tell("copied the reply as Markdown");
+      }
+      return;
+    }
     if (tag instanceof EarlierMarker) {
       this.loadEarlier();
       return;

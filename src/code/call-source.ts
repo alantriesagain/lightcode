@@ -8,6 +8,7 @@ import { ChatModel } from "@lightstart/harness/conversation/model.ts";
 import { callPage } from "@lightstart/harness/conversation/render.ts";
 import { Line } from "@lightstart/light/native/tui/lines.ts";
 import { ConversationHolder, ModelSource } from "@lightstart/harness/conversation/model-source.ts";
+import { copyMarkdown } from "@lightstart/tui-markdown/copy.ts";
 
 export class CallSource extends ModelSource {
   /** The call's tool use id. */
@@ -44,5 +45,9 @@ export class CallSource extends ModelSource {
     const state = callState(item);
     const ms = callMs(item, Date.now());
     this.lines = callPage(item, this.ctx, width, ms >= 0 ? state + " · " + span(ms) : state);
+  }
+
+  override copyText(from: number, fromCell: number, to: number, toCell: number, width: number): string | null {
+    return copyMarkdown(this, from, fromCell, to, toCell, width);
   }
 }

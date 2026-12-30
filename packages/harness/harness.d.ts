@@ -1494,6 +1494,8 @@ declare namespace harness {
        * ("" when it ended ok), and how many have ended. A plugin hears each end on `turnEnded`.
        */
       lastTurn(): { outcome: string; reason: string; ended: number };
+      /** The last 20 replies with text, newest first, each with when its reply arrived and its Markdown source. */
+      replies(): { at: number; text: string }[];
       /** The session's subagents, in the order they were called. */
       agents(): Agent[];
       /** Ask the agent a side question (/btw), answered in the chat and kept out of the conversation; "" or why not. */

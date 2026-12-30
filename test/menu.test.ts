@@ -51,6 +51,8 @@ const main = async (): Promise<void> => {
   ok("the columns start under it", lines[1].includes(" Chat "));
   const bar = w.shell.menuBar.menus.value;
   eq("the built-in menus come first, then the plugin's", bar.map((m) => m.title).join(" "), "Session Pane View Help Test");
+  const sessionLabels = bar[0].items.map((i) => i.label);
+  ok("the Session menu has Copy last reply after Compact", sessionLabels.indexOf("Copy last reply") === sessionLabels.indexOf("Compact") + 1);
   const quit = bar[0].items.find((i) => i.label === "Quit");
   ok("the built-in Quit row shows the key bound to app.quit", quit !== undefined && quit.keys === w.host.kernel.keys.label("app.quit") && quit.enabled);
   const test = bar[4];

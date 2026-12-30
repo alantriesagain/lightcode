@@ -17,6 +17,7 @@ import { str, num, list, json, answer, answerText, objectText, listText } from "
 import { trail } from "@lightstart/lib/log.ts";
 import { deliverAgentPart } from "./agent-part.ts";
 import { noteDeviceAgent } from "../services/default-agent.ts";
+import { replyMarkdown } from "../conversation/model.ts";
 
 /** `text` with nothing attached. */
 const plainText = (text: string): Attached => {
@@ -147,6 +148,18 @@ export const answerAgent = (rt: JsRuntime, name: string, a: unknown[]): HostAnsw
       const runs: string[] = [];
       for (const r of skillRuns(m)) runs.push(objectText(["name", "callId", "state", "startedMs", "endedMs", "calls"], [json(r.name), json(r.callId), json(r.state), String(r.startedMs), String(r.endedMs), String(r.calls)]));
       return answerText(objectText(["known", "partial", "skills", "runs"], [json(m.skillsKnown), json(m.skillsPartial), "[" + skills.join(",") + "]", "[" + runs.join(",") + "]"]));
+    }
+    case "agent.replies": {
+      // The last 20 replies with text, newest first, with when each reply arrived and its Markdown source.
+      const m = h.conversation.model;
+      const out: string[] = [];
+      for (let i = m.turns.length - 1; i >= 0 && out.length < 20; i--) {
+        const t = m.turns[i];
+        const text = replyMarkdown(t);
+        if (text.length === 0) continue;
+        out.push(objectText(["at", "text"], [String(t.replyAt > 0 ? t.replyAt : t.at), json(text)]));
+      }
+      return answerText("[" + out.join(",") + "]");
     }
     case "agent.agents": {
       // The session's subagents: each call's id, kind, task, where it stands, and what it is doing or said.
@@ -359,6 +372,7 @@ export const NAMESPACE_AGENT = new PreludePart("agent", `        info: () => cal
         startMs: () => call("agent.startMs"),
         queued: () => call("agent.queued"),
         lastTurn: () => call("agent.lastTurn"),
+        replies: () => call("agent.replies"),
         agents: () => call("agent.agents"),
         sideQuestion: (question) => call("agent.sideQuestion", String(question)),
         tools: () => call("agent.tools"),

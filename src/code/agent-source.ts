@@ -8,6 +8,7 @@ import { itemLines, promptLines } from "@lightstart/harness/conversation/render.
 import { Line, Run } from "@lightstart/light/native/tui/lines.ts";
 import { wrap } from "@lightstart/tui/text.ts";
 import { ConversationHolder, ModelSource } from "@lightstart/harness/conversation/model-source.ts";
+import { copyMarkdown } from "@lightstart/tui-markdown/copy.ts";
 
 /** What it handed back, at most this many lines. */
 const RESULT_LINES = 40;
@@ -55,5 +56,9 @@ export class AgentSource extends ModelSource {
       if (all.length > RESULT_LINES) note("  … " + String(all.length - RESULT_LINES) + " more lines");
     }
     this.lines = out;
+  }
+
+  override copyText(from: number, fromCell: number, to: number, toCell: number, width: number): string | null {
+    return copyMarkdown(this, from, fromCell, to, toCell, width);
   }
 }

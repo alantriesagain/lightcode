@@ -11,9 +11,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModel, Item, NOTICE, TOOL, Turn } from "@lightstart/harness/conversation/model.ts";
-import { itemLines, RenderContext, turnLines } from "@lightstart/harness/conversation/render.ts";
+import { ChatModel, Item, NOTICE, TEXT, TOOL, Turn, TurnResult } from "@lightstart/harness/conversation/model.ts";
+import { CopyReply, itemLines, RenderContext, turnLines } from "@lightstart/harness/conversation/render.ts";
 import { stamp } from "@lightstart/tui/duration.ts";
+import { palette } from "@lightstart/tui/palette.ts";
 import { findCall } from "@lightstart/harness/conversation/calls.ts";
 import { closeLightcode, openLightcode } from "./support/app.ts";
 import { Line, LineSource } from "@lightstart/light/native/tui/lines.ts";
@@ -512,6 +513,44 @@ const main = async (): Promise<void> => {
     w.code.pane.onPress?.(pageRow, pageCol);
     await until(() => w.code.pane.path.peek() === "src/second.txt");
     ok("a press on a link in the Markdown page opens the file at its line", w.code.pane.position().includes("L70"));
+  }
+
+  {
+    // A press on the result line's "copy" word copies the reply as Markdown through the screen.
+    const host = new LinkTestHost();
+    const m = host.conversation.model;
+    m.openTurn("hello", 0, true);
+    m.block("", "reply", TEXT, "", "", "**the** reply");
+    const result = new TurnResult();
+    result.durationMs = 2000;
+    result.costUsd = 0.0112;
+    m.closeTurn(result);
+    const pane = new ChatPane(host);
+    const root = new TRoot();
+    mount(pane, root);
+    frames.flush();
+    layout(root, 80, 24, DEFAULT_STYLE);
+    pane.source.invalidate();
+    pane.source.prepare(80);
+    pane.view.refresh();
+    frames.flush();
+    layout(root, 80, 24, DEFAULT_STYLE);
+    const copied: string[] = [];
+    host.screenController.clipboard.mode = "osc52";
+    host.screenController.clipboard.onWrite = (osc: string) => copied.push(Buffer.from(osc.slice("\x1b]52;c;".length, osc.length - 1), "base64").toString("utf8"));
+    let row = -1;
+    for (let i = 0; i < pane.source.count(); i++) if (pane.source.line(i, 80).tag instanceof CopyReply) row = i;
+    ok("the result line carries a CopyReply tag", row >= 0);
+    const line = pane.source.line(row, 80);
+    const copyAt = line.runs.findIndex((r) => r.text === "copy");
+    let col = 0;
+    for (let i = 0; i < copyAt; i++) col += line.runs[i].text.length;
+    ok("the result line has the copy word in the link color", copyAt >= 0 && line.runs[copyAt].fg === palette.link);
+    pane.view.press(row, 0);
+    eq("a press elsewhere on the result line copies nothing", String(copied.length), "0");
+    pane.view.press(row, col + 1);
+    eq("a press on copy copies the reply as Markdown", copied[copied.length - 1] ?? "", "**the** reply");
+    eq("and says so", host.screenController.message.peek(), "copied the reply as Markdown");
   }
 
   closeLightcode(w);
