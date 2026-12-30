@@ -165,7 +165,8 @@ Under the columns, the status band, in parts as wide as the columns above. Acros
 tools columns, the session as a table (the config's lines are its rows; cell i of each row as wide
 as the widest, so like things stack; each row's last cell, the text, grows): the session column
 (folder and branch, the time, cost and thinking tokens, the cache); the limits column (context,
-the 5-hour and weekly limits); what is happening now (the title, what Claude is doing for how long,
+the 5-hour and weekly limits; a press on the context sets how full it gets before Claude Code
+compacts it, as `/autocompact` does); what is happening now (the title, what Claude is doing for how long,
 and the app's message, else the calls in words like `1 read · 25 commands · 2 agents`); and the
 who-is-running block at the right edge, lined up on every row: `main` (model, effort, approval
 mode) and `subagents` (what the `/subagents` choice runs, its model and effort, `boxed` or

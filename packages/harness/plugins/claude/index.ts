@@ -709,6 +709,59 @@ const claudeAgent = (api: harness.Api, id: string, projects: string, config: str
     },
   });
 
+  // When Claude Code compacts on its own: its /autocompact, which keeps the size for the model in the
+  // user's settings and applies it to the session. The sizes are windows: it compacts 33k before each.
+  const AUTO_COMPACT = ["auto", "600k", "800k", "1m"];
+  const autoCompactSizes = (): string[] => {
+    const window = status.f.contextSize ?? 0;
+    return AUTO_COMPACT.filter((v) => v === "auto" || window === 0 || (v === "1m" ? 1000000 : Number(v.slice(0, -1)) * 1000) <= window);
+  };
+  /** The size in force ("" when Claude does not say) and the tokens it compacts at (0 for unknown). */
+  const autoCompactNow = (then: (size: string, at: number) => void): void => {
+    let answered = false;
+    const answer = (size: string, at: number): void => {
+      if (answered) return;
+      answered = true;
+      then(size, at);
+    };
+    ask('{"subtype":"get_context_usage"}', (r) => {
+      const window = r !== null && typeof r.maxTokens === "number" ? r.maxTokens : 0;
+      const at = r !== null && typeof r.autoCompactThreshold === "number" ? r.autoCompactThreshold : 0;
+      const source = str(r?.autocompactSource);
+      if (source.length === 0) answer("", at);
+      else if (source !== "settings") answer("auto", at);
+      else answer(window === 1000000 ? "1m" : String(Math.round(window / 1000)) + "k", at);
+    });
+    // A CLI that does not answer leaves the list without its mark.
+    api.after(500, () => answer("", 0));
+  };
+  const chooseAutoCompact = (): void => {
+    autoCompactNow((size, at) => {
+      const about: Record<string, string> = { auto: "Claude Code's choice for the model", "600k": "at about 567k tokens", "800k": "at about 767k tokens", "1m": "at about 967k tokens, the whole window" };
+      const sizes = autoCompactSizes();
+      if (size.length > 0 && !sizes.includes(size)) sizes.push(size);
+      const now = at > 0 ? "now, at about " + String(Math.round(at / 1000)) + "k tokens" : "now";
+      const items = sizes.map((value) => ({ value, label: value, detail: value === size ? now : (about[value] ?? "") }));
+      void api.ui.choose({ title: "Compact automatically", at: "dropdown", items: [...items, { value: "/compact", label: "Compact now", detail: "" }] }).then((picked) => {
+        if (picked.key !== "enter" || picked.value.length === 0) return;
+        api.commands.run(picked.value === "/compact" ? "/compact" : "/autocompact " + picked.value);
+      });
+    });
+  };
+  api.commands.add({
+    name: "/autocompact",
+    usage: "[auto | <size>]",
+    help: "how full the context gets before Claude Code compacts: auto, or a size such as 800k",
+    complete: (typed) => autoCompactSizes().filter((value) => value.startsWith(typed.trim())).map((value) => ({ value, label: value, detail: "" })),
+    run: (arg) => {
+      const main = api.agent.info();
+      if (main.id !== id) return api.tell(main.name + " decides itself when it compacts");
+      if (arg.trim().length === 0) return chooseAutoCompact();
+      const sent = api.agent.send("/autocompact " + arg.trim());
+      if (sent.error.length > 0) api.tell(sent.error);
+    },
+  });
+
   // The /subagents choices: a Select under the Subagents cell or the subagents label.
   const chooseSubagents = (): void => {
     if (api.agent.info().id !== id) return;

@@ -7,9 +7,9 @@
 // cache, activity and its clock, tools, calls, thinking, cost, time, queued, the message or the
 // message alone); a cell can also run the user's command, which gets Claude Code's status line JSON
 // on stdin and prints colored lines. A press on a cell runs its segment's press (the mode toggles
-// plan mode, the title opens the sessions picker, the main model and effort, the subagents and the
-// targets open a Select). The message cells read the status message as the core draws, so a new
-// message redraws the table by itself.
+// plan mode, the title opens the sessions picker, the context when to compact, the main model and
+// effort, the subagents and the targets open a Select). The message cells read the status message
+// as the core draws, so a new message redraws the table by itself.
 
 type Run = harness.Run;
 
@@ -561,6 +561,9 @@ harness.plugin({
       },
       title: () => {
         api.commands.run("/resume");
+      },
+      context: () => {
+        api.commands.run("/autocompact");
       },
     };
     /** The title as a select field: the session's name and the caret of its picker, up while it is open. */

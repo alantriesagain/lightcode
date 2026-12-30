@@ -102,7 +102,8 @@ export class Status {
         this.messages.delete(oldest.value);
       }
       const usage = rec(msg.usage);
-      if (usage === null) return;
+      // What the CLI answers on its own ("<synthetic>": a command's output) made no request: the context and the cache stand.
+      if (usage === null || model.startsWith("<")) return;
       const input = num(usage.input_tokens);
       const read = num(usage.cache_read_input_tokens);
       const write = num(usage.cache_creation_input_tokens);
