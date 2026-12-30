@@ -77,7 +77,7 @@ const drawImageRows = (ctx: RenderContext, owner: Item, src: string, alt: string
       const p = r === 0 ? prefix : rest;
       l.decor = p.length;
       for (const run of p) l.runs.push(run.restyle(run.text));
-      l.image = new LineImage(draw.pixels, draw.width, draw.height, r, src, href, Math.max(1, cols));
+      l.image = new LineImage(draw.pixels, draw.width, draw.height, r, src, href, Math.max(1, cols), draw.graphic);
       out.push(l);
     }
     return;

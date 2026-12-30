@@ -9,6 +9,8 @@ import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ImageListener, ImageState, setImageLoader } from "@lightstart/light/native/tui/image.ts";
+import { terminalGraphics } from "@lightstart/light/native/tui/graphics.ts";
+import type { TerminalGraphics } from "@lightstart/light/native/tui/graphics.ts";
 import { ImageStore, TuiImageLoader } from "@lightstart/tui-image";
 import { ImageDraw, ImageSource } from "@lightstart/tui-markdown/markdown.ts";
 import { resolveUrl } from "../hub/link-meta.ts";
@@ -44,6 +46,10 @@ class LocalRecord {
   state: ImageState = ImageState.loading();
   readonly listener: ImageListener;
   started = false;
+  /** Whether the record is being asked again for a graphic, keeping its old state while the new decode runs. */
+  reasking = false;
+  /** Whether a decode started without graphics finished and needs asking again when it does. */
+  reaskAfterLoad = false;
   /** When it was last drawn or asked for. */
   usedAt = 0;
   readonly watchers = new Map<string, Watch>();
@@ -53,7 +59,10 @@ class LocalRecord {
     this.cols = cols;
     this.rows = rows;
     this.listener = new ImageListener(() => {
-      this.state = this.listener.state;
+      const next = this.listener.state;
+      if (this.reasking && next.status === "loading") return;
+      this.reasking = false;
+      this.state = next;
       changed(this);
     });
   }
@@ -343,6 +352,8 @@ export class ImageService {
   readonly store: ImageStore;
   private readonly local = new Map<string, LocalRecord>();
   private readonly remote = new Map<string, RemoteRecord>();
+  private watchedGraphics: TerminalGraphics | null = null;
+  private unwatchGraphics: (() => void) | null = null;
 
   constructor(root: string, decoder: string[]) {
     this.root = root;
@@ -400,7 +411,50 @@ export class ImageService {
   }
 
   private localChanged(rec: LocalRecord): void {
+    if (rec.reaskAfterLoad && rec.state.status === "ready" && rec.state.graphic === null && this.graphicsNowOn()) {
+      rec.reaskAfterLoad = false;
+      this.reask(rec);
+      return;
+    }
     this.fireAll(rec.watchers);
+  }
+
+  /** Whether the terminal currently draws graphics as pixels. */
+  private graphicsNowOn(): boolean {
+    const g = terminalGraphics();
+    return g !== null && g.on.value;
+  }
+
+  /** Follow the installed terminal graphics state, attaching once it exists. */
+  private watchGraphics(): void {
+    const g = terminalGraphics();
+    if (g === this.watchedGraphics) return;
+    const stop = this.unwatchGraphics;
+    this.unwatchGraphics = null;
+    if (stop !== null) stop();
+    this.watchedGraphics = g;
+    if (g === null) return;
+    this.unwatchGraphics = g.on.subscribe((on: boolean) => {
+      if (on) this.graphicsTurnedOn();
+    });
+  }
+
+  /** Ask a local record again at the graphics cell size, keeping its old state until the new one arrives. */
+  private reask(rec: LocalRecord): void {
+    if (rec.reasking) return;
+    rec.reasking = true;
+    this.store.request(rec.path, rec.cols, rec.rows, rec.listener);
+  }
+
+  /** Graphics just turned on: re-ask local records decoded without them, and once for those still loading. */
+  private graphicsTurnedOn(): void {
+    const ready: LocalRecord[] = [];
+    this.local.forEach((r: LocalRecord) => {
+      if (!r.started || r.reasking) return;
+      if (r.state.status === "ready" && r.state.graphic === null) ready.push(r);
+      else if (r.state.status === "loading") r.reaskAfterLoad = true;
+    });
+    for (const rec of ready) this.reask(rec);
   }
 
   private remoteRecord(url: string): RemoteRecord {
@@ -464,10 +518,15 @@ export class ImageService {
     return localStatusOf(rec.state);
   }
 
+  private drawnLocal(rec: LocalRecord, alt: string): Answer {
+    if (!rec.reasking && rec.started && rec.state.status === "ready" && rec.state.graphic !== null && !rec.state.graphic.ready) this.reask(rec);
+    return this.drawLocal(rec, alt);
+  }
+
   private drawLocal(rec: LocalRecord, alt: string): Answer {
     const state = rec.state;
     if (state.status === "ready" && state.pixels !== null && state.width > 0 && state.height > 0) {
-      return new Answer(ImageDraw.ready(state.pixels, state.width, state.height), "ready");
+      return new Answer(ImageDraw.ready(state.pixels, state.width, state.height, state.graphic), "ready");
     }
     if (state.status === "failed") {
       return new Answer(ImageDraw.textOf("[image: " + alt + "] · " + state.message), "failed:" + state.message);
@@ -486,7 +545,7 @@ export class ImageService {
     }
     if (rec.status === "loaded") {
       const local = this.localRecord(rec.file, cols, rows);
-      const base = this.drawLocal(local, alt);
+      const base = this.drawnLocal(local, alt);
       const status = "remote:loaded:" + localStatusOf(local.state);
       return new Answer(base.draw, status);
     }
@@ -509,13 +568,15 @@ export class ImageService {
   }
 
   private look(src: string, alt: string, cols: number, rows: number, folder: string): Answer {
+    this.watchGraphics();
     const target = this.targetOf(src, folder);
     if (target.remote) return this.drawRemote(target.url, alt, cols, rows);
-    return this.drawLocal(this.localRecord(target.path, cols, rows), alt);
+    return this.drawnLocal(this.localRecord(target.path, cols, rows), alt);
   }
 
   /** Start what a use needs (a local decode, or watching a remote download) and report changes. */
   arm(src: string, cols: number, rows: number, folder: string, ownerId: string, knownStatus: string, callback: (() => void) | null): void {
+    this.watchGraphics();
     const target = this.targetOf(src, folder);
     if (!target.remote) {
       this.armLocal(target.path, cols, rows, ownerId, knownStatus, callback);

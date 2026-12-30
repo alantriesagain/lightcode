@@ -677,7 +677,7 @@ composer turns a pasted path into the chip as it arrives, `@lightstart/harness/c
 left in the text as its path, which the agent reads itself, shown as `[File #N]` while composing. A
 press on an image's chip opens the file with the system's viewer (`xdg-open`, `open`, or `cmd
 start`). Images in the chat and code column's Markdown, pasted prompt images, and tool result
-images draw as half-block rows in the same view: a local file resolves against the session's folder
+images draw as real pixels in kitty and Ghostty and as half-block rows elsewhere (`LIGHT_GRAPHICS=0` turns real pixels off) in the same view: a local file resolves against the session's folder
 (a missing or broken one says why), a press opens it, and an http or https image asks before
 loading, downloading only on a press into the store's remote folder (http or https only, at most
 three redirects, 15 s, 32 MB) and keeping it for the run. Tool results show the local image file
